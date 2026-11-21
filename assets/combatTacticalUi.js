@@ -267,6 +267,46 @@
   function locate(name) {
     focusName = name; redraw(); scene()?.centerCameraOn?.(15, 15, true);
   }
+  function offMapParty(draw) {
+    if (!draw?.dungeon || !Number.isFinite(draw.viewRadius)) return [];
+    const centerX = Math.floor(draw.pos.x), centerY = Math.floor(draw.pos.y);
+    return (root.combatCharacters || []).filter(actor => {
+      if (!actor || !['pc', 'npc'].includes(actor.type) || actor.discoveryState === 'pending') return false;
+      if (root.isDungeonActorPresent && !root.isDungeonActorPresent(actor)) return false;
+      if (actor.mazeRoomKey && root.DungeonInhabitants?.roomKey(actor.mazeRoomKey) !== root.DungeonInhabitants?.roomKey(draw.dungeon.geoKey)) return false;
+      const point = root.getPartyEntryRenderMazePosition?.(actor);
+      const x = Number.isFinite(point?.x) ? point.x : actor.mazeX;
+      const y = Number.isFinite(point?.y) ? point.y : actor.mazeY;
+      return Number.isFinite(x) && Number.isFinite(y) &&
+        (Math.abs(x - centerX) > draw.viewRadius || Math.abs(y - centerY) > draw.viewRadius);
+    }).map(actor => ({ name: actor.name, distance: Math.round(Math.hypot(actor.mazeX - draw.pos.x, actor.mazeY - draw.pos.y)) }));
+  }
+  function updateOffMapParty(draw) {
+    if (typeof document !== 'object') return;
+    const popup = document.getElementById('combat-popup');
+    if (!popup) return;
+    let bar = document.getElementById('combat-offmap-party');
+    if (!bar) {
+      bar = document.createElement('div'); bar.id = 'combat-offmap-party';
+      bar.setAttribute('aria-label', 'Party members outside the combat map view');
+      popup.appendChild(bar);
+    }
+    const missing = active ? offMapParty(draw) : [];
+    bar.hidden = !missing.length;
+    const signature = JSON.stringify(missing);
+    if (bar._signature === signature) return;
+    bar._signature = signature;
+    bar.replaceChildren();
+    if (!missing.length) return;
+    const label = document.createElement('span'); label.textContent = 'Off map:'; bar.appendChild(label);
+    for (const actor of missing) {
+      const button = document.createElement('button'); button.type = 'button';
+      button.textContent = `${actor.name} (${actor.distance} tiles)`;
+      button.title = `Center combat map on ${actor.name}`;
+      button.addEventListener('click', () => locate(actor.name));
+      bar.appendChild(button);
+    }
+  }
   function cellRect(gfx, draw, tile, fill, stroke, alpha = .12, inset = 1) {
     const x = (tile.x + .5 - draw.pos.x) * draw.cs, y = (tile.y + .5 - draw.pos.y) * draw.cs;
     if (fill !== null) { gfx.fillStyle(fill, alpha); gfx.fillRect(x - draw.cs / 2 + 1, y - draw.cs / 2 + 1, draw.cs - 2, draw.cs - 2); }
@@ -279,6 +319,7 @@
     // Movement remains selectable; do not tint the floor with reachable-square fills.
   }
   function drawOverlay(scene, draw) {
+    updateOffMapParty(draw);
     if (!draw || !scene?.make?.graphics) return;
     const gfx = scene.make.graphics({ add: false }), actors = occupants(draw);
     const edges = scene.actorRT ? scene.make.graphics({ add: false }) : gfx;
@@ -366,7 +407,7 @@
   }
   root.addEventListener?.('resize', () => layout());
   root.addEventListener?.('keydown', keyMove, true);
-  return { receive, receiveLog, mapCenter, locate, ledgerContent, combatBounds, changeFloor, layout, move, keyMove, click, draw, drawOverlay, bind, occupants, tileAt, dimensions, setMapZoom, cellScale, actorPoint, active: () => active,
+  return { receive, receiveLog, mapCenter, locate, offMapParty, updateOffMapParty, ledgerContent, combatBounds, changeFloor, layout, move, keyMove, click, draw, drawOverlay, bind, occupants, tileAt, dimensions, setMapZoom, cellScale, actorPoint, active: () => active,
     resized(width) { document.getElementById('combat-popup')?.classList.toggle('combat-stacked', active && width < 480); redraw(); },
     refreshHealth() { if (active) ledger(); redraw(); },
     angle(value) { if (!active) return value; if (angle === null) angle = value; return angle; } };

@@ -20,6 +20,7 @@ body,
 body :is(button, input, select, textarea, dialog, [role="dialog"], [role="dialog"] *,
   [id$="-popup"], [id$="-popup"] *, [id$="-header"],
   #game-menu, #game-menu *, #party-icon-dock, #party-icon-dock *,
+  #current-tasks-console, #current-tasks-console *,
   #chatbotcontainer, #chatbotcontainer *, #dungeon-action-notice, #dungeon-action-notice *,
   .popup-container, .popup-container *, .combat-target-controls, .combat-target-controls *,
   #holodek-audio-panel, #holodek-audio-panel *,
@@ -28,7 +29,7 @@ body :is(button, input, select, textarea, dialog, [role="dialog"], [role="dialog
   font-family: var(--game-ui-font) !important;
 }
 
-#phaser-header, #game-log-header, #combat-header, .inventory-header,
+#phaser-header, #game-log-header, #current-tasks-heading, #combat-header, .inventory-header,
 .exploration-map-header {
   font-size: var(--game-ui-heading-size) !important;
   line-height: 1.65;

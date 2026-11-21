@@ -485,7 +485,7 @@ function compileGeneratedTask(task, database, roomKey) {
     next.actionRequirements=bindings;
     next.hardRequirements=[{check:'at_coords',value:monsters[0]?.placement||items[0].placement}];
     if(monsters[0])next.researchReturn={actor:monsters[0].name,roomKey:monsters[0].placement};
-    next.desc=`Read chapter 1 of ${sources}.`+(monsters[0]?` Report to ${monsters[0].name} in ${place(monsters[0].placement)}.`:' Record the findings through the quest conversation.');
+    next.desc=`Read chapter 1 of ${sources}.`+(monsters[0]?` Then speak with ${monsters[0].name} in ${place(monsters[0].placement)} to choose the outcome.`:' Then record the findings through the quest conversation.');
   } else if (type === 'defeat') {
     if (kind !== 'defeat_monster' || !monsters.length || items.length || monsters.some(e => e.allegiance !== 'Hostile')) return null;
     next.hardRequirements = monsters.map(e => ({ check: 'monster_hp_zero', value: e.name }));

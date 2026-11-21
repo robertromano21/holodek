@@ -1,11 +1,12 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const S=require('../retort/questScenes'),Q=require('../retort/questProgress'),I=require('../assets/dungeonInhabitants');
+const Journal=require('../retort/adventureJournal');
 const W=require('../assets/questWritings'),Read=require('../retort/readableActions');
 const {createPopulationService}=require('../retort/roomPopulation');
 const sheet=(name,hp=20,state='Neutral')=>`${name}\nFemale\nHuman\nArchivist\nLevel: 2\nAC: 10\nXP: 0\nHP: ${hp}\nMaxHP: 20\nEquipped: Weapon: None, Armor: None, Shield: None, Other: None\nAttack: 0\nDamage: 0\nArmor: 0\nMagic: 0\nState: ${state}`;
-function fixture(kind='npc',type='Fetch',guard=false) {
-  const roomKey='1,0,0',name='Edrin Farrows',item='shardbreaker maul',metadata={name:item,type:'weapon',damage_modifier:4};
+function fixture(kind='npc',type='Fetch',guard=false,name='Edrin Farrows') {
+  const roomKey='1,0,0',item='shardbreaker maul',metadata={name:item,type:'weapon',damage_modifier:4};
   const p=I.createPopulation(roomKey,[{name,hp:20,allegiance:'Neutral',encounterId:'scribe'},
     ...(guard?[{name:'Stone Sentinel',hp:20,allegiance:'Hostile',encounterId:'guard'}]:[])]);
   for(const [i,a]of Object.values(p.actors).entries()){a.position=a.home={x:3+i,y:2};a.sheet=sheet(a.name,20,a.allegiance);a.hp=20;}
@@ -13,8 +14,10 @@ function fixture(kind='npc',type='Fetch',guard=false) {
   const db={[roomKey]:{name:'Hall of Records',objects:[metadata,{name:'chronicle of ancient vows',type:'book'}],
     inhabitants:p,monsters:{inRoom:Object.values(p.actors).map(a=>a.sheet).join('\n'),state:guard?'Mixed':'Neutral'},
     readables:[{id:'book:1',name:'chronicle of ancient vows',kind:'book',title:'Ancient Vows',chapters:[{title:'The first vow',text:'A promise recorded in stone.'}]}]}};
-  const base=Q.compileGeneratedTask({id:'test-'+kind,type,actionKind:type==='Deliver'?'deliver_item':'take_item',
-    requiredElements:[{type:'weapon',name:item,placement:roomKey},...(type==='Deliver'?[{type:'monster',name,placement:roomKey}]:[])]},db,roomKey);
+  const base=Q.compileGeneratedTask({id:'test-'+kind,type,
+    actionKind:type==='Deliver'?'deliver_item':type==='Research'?'read_book':'take_item',
+    requiredElements:[type==='Research'?{type:'book',name:'chronicle of ancient vows',placement:roomKey}:
+      {type:'weapon',name:item,placement:roomKey},...(['Deliver','Research'].includes(type)?[{type:'monster',name,placement:roomKey}]:[])]},db,roomKey);
   let tasks=[S.compile(base,db,roomKey,{hookKind:kind})],idx=0,wire=JSON.stringify([{name:'Mortacia',type:'pc',hp:12,mazeX:2,mazeY:2,mazeRoomKey:roomKey},
     ...Object.values(p.actors).map(a=>({name:a.name,type:'monster',hp:20,state:a.allegiance,mazeX:a.position.x,mazeY:a.position.y,mazeRoomKey:roomKey}))]);
   let database=JSON.stringify(db),text=`Current Quest: The temple records\nQuest Progress: Step 1/3: Pending\nCoordinates: X: 1, Y: 0, Z: 0\nObjects in Room: shardbreaker maul, chronicle of ancient vows\nInventory: Empty\nInventory Properties: None\nPC:\n${sheet('Mortacia',12,'Friendly')}\nNPCs in Party: None\nMonsters in Room:\n${db[roomKey].monsters.inRoom}\nMonsters Equipped Properties: None\nMonsters State: Neutral\nRooms Visited: 3`;
@@ -69,7 +72,7 @@ test('stale rooms, runs, floors, silence and speech to other residents cannot an
   assert.equal(f.dialogue(),false);assert.equal(f.events.length,0);
 });
 test('distant, hidden, dead and occluded givers do not trigger encounter notices',()=>{
-  for(const change of [f=>{const roster=JSON.parse(f.state.getCombatCharactersString());roster[0].mazeX=6;roster[0].mazeY=6;f.state.setCombatCharactersString(JSON.stringify(roster));},
+  for(const change of [f=>{const roster=JSON.parse(f.state.getCombatCharactersString());roster[0].mazeX=20;roster[0].mazeY=20;f.state.setCombatCharactersString(JSON.stringify(roster));},
     f=>f.p().actors[f.name].discoveryState='pending',
     f=>{const db=f.db();db[f.roomKey].inhabitants.actors[f.name].status='dead';f.state.setRoomNameDatabase(JSON.stringify(db));},
     f=>{f.d.cells['3,2']={tile:'wall',blocked:true};}]) {
@@ -123,6 +126,85 @@ test('NPC dialogue, engine objective, explicit conclusion and persisted receipts
   assert.equal(S.isComplete(f.task(),f.db()),true);assert.equal(f.task().status,'Completed');
   assert.ok(S.choose(f.state,f.service,{optionId:'finish'}).error);
 });
+test('direct answered dialogue offers the current quest scene without choosing its outcome',()=>{
+  const f=fixture(),speech=[{speaker:f.name,line:'The obligation is mine to settle.',recipient:'PC'}];
+  const hook=S.dialogueOffer(f.state,'ask Edrin about the obligation',speech);
+  assert.equal(hook.actor,f.name);assert.equal(hook.stageId,'hook');assert.equal(hook.geoKey,f.roomKey);
+  assert.equal(S.runtime(f.task(),f.db()).contactConversation.stageId,'hook');
+  assert.equal(Journal.project(f.state).objective.nextAction,`Choose how to respond with ${f.name}`);
+  assert.match(f.view().description,/Choose how to respond with Edrin Farrows/);
+  assert.equal(f.view().stageId,'hook','dialogue only offers the scene');
+  f.choose('accept');f.carry();assert.equal(f.view().stageId,'resolution');
+  assert.equal(Journal.project(f.state).objective.nextAction,`Speak with ${f.name}`);
+  for(const input of ['ask another resident about Edrin','look at Edrin Farrows'])
+    assert.equal(S.dialogueOffer(f.state,input,speech),null);
+  assert.equal(S.dialogueOffer(f.state,'ask Edrin about the promise',[{speaker:'Another resident',line:'Hello.',recipient:'PC'}]),null);
+  assert.equal(S.dialogueOffer(f.state,'ask Edrin about the promise',[{speaker:f.name,line:'Hello.',recipient:'Another resident'}]),null);
+  assert.equal(S.runtime(f.task(),f.db()).contactConversation,undefined);
+  const resolution=S.dialogueOffer(f.state,'speak with Edrin Farrows about the promise',speech);
+  assert.equal(resolution.stageId,'resolution');assert.equal(resolution.revision,2);
+  const receipt=S.runtime(f.task(),f.db()).contactConversation;
+  assert.equal(receipt.source,'engine-quest-contact-v1');assert.equal(receipt.actor,f.name);
+  assert.equal(receipt.stageId,'resolution');assert.equal(receipt.runId,'run');
+  assert.equal(Journal.project(f.state).objective.nextAction,`Choose the conclusion with ${f.name}`);
+  assert.match(f.view().description,/Choose the conclusion with Edrin Farrows/);
+  assert.match(f.view().text,/You have spoken with Edrin Farrows/);
+  assert.deepEqual(S.runtime(f.task(),f.db()).contactConversation,receipt,'the conversation survives stored-room reload');
+  assert.equal(S.dialogueOffer(f.state,'ask Edrin about the promise',speech)?.revision,2);
+  assert.deepEqual(S.runtime(f.task(),f.db()).contactConversation,receipt,'repeated conversation does not replace the receipt');
+  assert.equal(f.state.getCurrentTaskIndex(),0,'the player still makes the final choice');
+});
+test('a spoken quest conversation uses ordinary speaking range but not a hidden or remote actor',()=>{
+  const f=fixture(),speech=[{speaker:f.name,line:'I heard you.',recipient:'PC'}];
+  const roster=JSON.parse(f.state.getCombatCharactersString());roster[0].mazeX=6;roster[0].mazeY=5;
+  f.state.setCombatCharactersString(JSON.stringify(roster));
+  assert.equal(S.dialogueOffer(f.state,'talk to Edrin',speech)?.actor,f.name);
+  roster[0].mazeX=20;roster[0].mazeY=20;f.state.setCombatCharactersString(JSON.stringify(roster));
+  assert.equal(S.dialogueOffer(f.state,'talk to Edrin',speech),null);
+});
+test('a quest contact answering a direct group conversation counts, but ambient speech does not',()=>{
+  const f=fixture(),speech=[{speaker:f.name,line:'The promise has an answer.',recipient:'PC'}];
+  f.choose('accept');f.carry();assert.equal(f.view().stageId,'resolution');
+  assert.equal(S.dialogueOffer(f.state,'listen to the residents',speech),null);
+  assert.equal(S.runtime(f.task(),f.db()).contactConversation,undefined);
+  assert.equal(S.dialogueOffer(f.state,'ask the residents about the promise',speech)?.actor,f.name);
+  assert.equal(S.runtime(f.task(),f.db()).contactConversation.actor,f.name);
+});
+test('ordinary addressed speech reaches different quest and job contacts without special command words',()=>{
+  for(const [type,name] of [['Fetch','Mara Venn'],['Deliver','Tallow the Courier'],['Research','Iri Sorn']]) {
+    const f=fixture('npc',type,false,name),speech=[{speaker:name,line:'I can answer your question.',recipient:'PC'}];
+    assert.ok(f.task(),`${type} must compile`);
+    const offer=S.dialogueOffer(f.state,`ask ${name} about the work`,speech);
+    assert.equal(offer?.actor,name);
+    assert.equal(S.runtime(f.task(),f.db()).contactConversation?.actor,name);
+    assert.equal(Journal.project(f.state).objective.nextAction,`Choose how to respond with ${name}`);
+    assert.equal(f.view().stageId,'hook','speech opens the choice but does not invent a decision');
+    assert.equal(S.dialogueOffer(f.state,`ask ${name} about the work`,[{speaker:'Someone Else',line:'Hello.',recipient:'PC'}]),null);
+    if(type==='Research')assert.match(f.task().desc,/speak with Iri Sorn/);
+  }
+});
+test('regional story contacts also switch from speaking to choosing after a real reply',()=>{
+  const f=fixture('npc','Fetch',false,'Oruv Ninefold');
+  f.task().story.family='regional-v1';
+  assert.match(S.describe(f.task(),f.db()),/Speak with Oruv Ninefold/);
+  assert.equal(S.dialogueOffer(f.state,'ask Oruv Ninefold about the obligation',
+    [{speaker:f.name,line:'Here is what I know.',recipient:'PC'}])?.actor,f.name);
+  assert.match(S.describe(f.task(),f.db()),/Choose how to respond with Oruv Ninefold/);
+  assert.equal(f.view().stageId,'hook');
+});
+test('an ordinary conversation with another regional contact opens the final choice only after the objective',()=>{
+  const f=fixture('npc','Fetch',false,'Mara Venn');
+  f.task().story.family='regional-v1';
+  const speech=[{speaker:f.name,line:'You brought it back. We should decide what comes next.',recipient:'PC'}];
+  assert.equal(S.dialogueOffer(f.state,'ask Mara Venn about the return',speech)?.stageId,'hook');
+  assert.equal(f.choose('accept').error,undefined);
+  assert.equal(S.dialogueOffer(f.state,'ask Mara Venn about the return',speech),null);
+  f.carry();
+  assert.equal(f.view().stageId,'resolution');
+  assert.equal(S.dialogueOffer(f.state,'ask Mara Venn about the return',speech)?.stageId,'resolution');
+  assert.equal(Journal.project(f.state).objective.nextAction,'Choose the conclusion with Mara Venn');
+  assert.equal(f.task().status,'Pending');
+});
 test('actual chapter reading is required: a forged accept choice or cover inspection cannot open a document hook',()=>{
   const f=fixture('writing'),hook=f.task().story.hook;
   assert.deepEqual(f.view().options.map(o=>o.id),['read']);assert.ok(f.choose('accept').error);
@@ -157,6 +239,49 @@ test('a neutral contact can accept the explicit recruitment bargain; loose posse
   assert.equal(actor.type,'npc');assert.equal(actor.hp,20);
   assert.equal(I.parseSheets(f.state.getUpdatedGameConsole(),'NPCs in Party')[0].name,f.name);
   assert.match(f.state.getUpdatedGameConsole(),/scribe scroll/);
+});
+test('quest recruitment counts the incoming companion before checking party inventory capacity',()=>{
+  const f=fixture();f.choose('accept');f.carry();
+  const companions=Array.from({length:3},(_,i)=>sheet('Companion '+i,20,'Friendly')).join('\n');
+  const names=[f.item,...Array.from({length:24},(_,i)=>'loose token '+i)];
+  let text=f.state.getUpdatedGameConsole().replace('NPCs in Party: None','NPCs in Party:\n'+companions)
+    .replace(/^Inventory:.*$/m,'Inventory: '+names.join(', '));
+  f.state.setUpdatedGameConsole(text);
+  assert.equal(require('../retort/partyLimits').inventoryLimit(text,1),30);
+  assert.equal(f.choose('invite').error,undefined);
+  assert.equal(f.p().actors[f.name].status,'recruited');
+  assert.equal(I.parseSheets(f.state.getUpdatedGameConsole(),'NPCs in Party').length,4);
+});
+test('quest recruitment offers a validated loose-item drop and never drops the bound objective',()=>{
+  const f=fixture();f.choose('accept');f.carry();
+  const names=[f.item,...Array.from({length:24},(_,i)=>'loose token '+i)];
+  f.state.setUpdatedGameConsole(f.state.getUpdatedGameConsole().replace(/^Inventory:.*$/m,'Inventory: '+names.join(', ')));
+  const scene=f.view(),request={runId:'run',geoKey:f.roomKey,storyId:scene.storyId,stageId:scene.stageId,
+    revision:scene.revision,optionId:'invite'};
+  const before=f.state.getUpdatedGameConsole(),blocked=S.choose(f.state,f.service,request);
+  assert.equal(blocked.code,'inventory_capacity');assert.equal(blocked.required,1);
+  assert.equal(blocked.limit,25);assert.equal(blocked.eligible.length,24);
+  assert.ok(!blocked.eligible.some(row=>row.name===f.item));
+  assert.equal(f.state.getUpdatedGameConsole(),before,'requesting options does not drop or recruit');
+  assert.equal(S.choose(f.state,f.service,{...request,dropItems:[{index:0,name:f.item}]}).code,'inventory_capacity');
+  assert.equal(f.state.getUpdatedGameConsole(),before,'protected item cannot be selected by a forged request');
+  assert.equal(S.choose(f.state,f.service,{...request,dropItems:[{index:1,name:'wrong item'}]}).code,'inventory_capacity');
+  assert.equal(f.state.getUpdatedGameConsole(),before,'stale item names cannot redirect the drop');
+  assert.equal(S.choose(f.state,f.service,{...request,dropItems:[{index:1,name:'loose token 0'}]}).error,undefined);
+  assert.equal(f.p().actors[f.name].status,'recruited');
+  assert.equal(f.db()[f.roomKey].objects.some(o=>o.name==='loose token 0'),true);
+  assert.match(f.state.getUpdatedGameConsole(),/Inventory: shardbreaker maul/);
+  assert.doesNotMatch(f.state.getUpdatedGameConsole(),/Inventory:.*loose token 0/);
+  assert.match(f.state.getUpdatedGameConsole(),/Inventory:.*scribe scroll/);
+});
+test('quest recruitment refuses a ninth party member without changing the room or roster',()=>{
+  const f=fixture();f.choose('accept');f.carry();
+  const companions=Array.from({length:7},(_,i)=>sheet('Companion '+i,20,'Friendly')).join('\n');
+  f.state.setUpdatedGameConsole(f.state.getUpdatedGameConsole().replace('NPCs in Party: None','NPCs in Party:\n'+companions));
+  const before=f.state.getCombatCharactersString();
+  assert.match(f.choose('invite').error,/8 members/);
+  assert.equal(f.state.getCombatCharactersString(),before);
+  assert.equal(f.p().actors[f.name].status,'present');
 });
 test('delivery uses the ordinary engine receipt and cannot finish by narration or dropping the item',()=>{
   const f=fixture('npc','Deliver');f.choose('accept');f.carry();
@@ -193,7 +318,7 @@ test('known quest contacts allow progress inquiries during an unfinished encount
   for(const optionId of ['invite','finish'])assert.ok(S.choose(f.state,f.service,{runId:'run',geoKey:f.roomKey,
     storyId:result.scene.storyId,stageId:result.scene.stageId,revision:result.scene.revision,optionId}).error);
   assert.ok(S.view(f.state,'Edrin Farrows Junior').error,'Similar names do not impersonate the quest contact');
-  const roster=JSON.parse(f.state.getCombatCharactersString());roster[0].mazeX=6;roster[0].mazeY=6;
+  const roster=JSON.parse(f.state.getCombatCharactersString());roster[0].mazeX=20;roster[0].mazeY=20;
   f.state.setCombatCharactersString(JSON.stringify(roster));assert.match(S.view(f.state,f.name).error,/Move closer/);
 });
 
@@ -256,7 +381,7 @@ test('stale run, room, revision, unavailable options, pause and distant particip
   for(const change of [{runId:'old'},{geoKey:'0,0,0'},{revision:9},{optionId:'mint-key'}])assert.ok(S.choose(f.state,f.service,{...request,...change}).error);
   f.paused(true);assert.ok(S.choose(f.state,f.service,request).error);f.paused(false);
   assert.equal(f.state.getRoomNameDatabase(),before);
-  const roster=JSON.parse(f.state.getCombatCharactersString());roster[0].mazeX=6;roster[0].mazeY=6;f.state.setCombatCharactersString(JSON.stringify(roster));
+  const roster=JSON.parse(f.state.getCombatCharactersString());roster[0].mazeX=20;roster[0].mazeY=20;f.state.setCombatCharactersString(JSON.stringify(roster));
   assert.ok(S.choose(f.state,f.service,request).error);
 });
 test('empty/missing readables, cyclic graphs and nonexistent actors cannot publish a story',()=>{

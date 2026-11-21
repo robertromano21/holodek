@@ -31,7 +31,7 @@
       for (let i = queue.length - 1; i >= 0; i--) if (queue[i].kind === 'puzzle-control' && !requiresDismissal(queue[i])) queue.splice(i, 1);
       if (active?.kind === 'puzzle-control' && !requiresDismissal(active)) active = null;
       queue.unshift(row);
-    } else if(event.kind==='quest-seeded'){
+    } else if(event.kind==='quest-seeded' || event.kind==='level-up'){
       if(active&&!requiresDismissal(active)&&!lifeNotice(active)&&!completion(active)){
         queue.unshift(active);active=null;if(panel)panel.hidden=true;
       }
@@ -89,7 +89,7 @@
       title.textContent = row.title;
       const labels = { success: 'Success', partial: 'Partial Progress', failure: 'Failed', blocked: 'Cannot Do That',
         observed: 'Examined', defeated: 'Defeated', resolved: 'Action Resolved' };
-      status.textContent = row.kind === 'quest-seeded' ? 'New Objective - Pay Attention' : row.kind === 'puzzle-complete' ? 'Puzzle Solved' : row.kind === 'quest-complete' ? 'Quest Fulfilled' :
+      status.textContent = row.kind === 'quest-seeded' ? 'New Objective - Pay Attention' : row.kind === 'level-up' ? 'Level Advancement' : row.kind === 'puzzle-complete' ? 'Puzzle Solved' : row.kind === 'quest-complete' ? 'Quest Fulfilled' :
         row.kind === 'contract-complete' ? 'Payment Received' : row.kind === 'item-taken' ? 'Item Taken' :
         row.kind === 'object-discovered' ? 'Object Discovered' :
         row.kind === 'pursuit' ? 'Pursuit' :
@@ -135,6 +135,9 @@
     const questStyle=document.createElement('style');
     questStyle.textContent='#dungeon-action-notice[data-kind=quest-seeded]{border:2px solid #e6bf63;box-shadow:0 0 0 3px #87682455,0 5px 22px #0008;background:linear-gradient(135deg,#3d3020f5,#11100ef5)}#dungeon-action-notice[data-kind=quest-seeded] strong{font-size:19px;color:#ffdfa0}';
     document.head.appendChild(questStyle);
+    const levelStyle=document.createElement('style');
+    levelStyle.textContent='#dungeon-action-notice[data-kind=level-up]{border:2px solid #f2d17a;box-shadow:0 0 0 4px #d2994355,0 0 36px #e0ac5480;background:linear-gradient(135deg,#584023,#17120e)}#dungeon-action-notice[data-kind=level-up] strong{font-size:20px;color:#fff0bc}';
+    document.head.appendChild(levelStyle);
     const dismissStyle = document.createElement('style');
     dismissStyle.textContent = '#dungeon-action-notice{padding-right:44px}#dungeon-action-notice .dungeon-message-close{position:absolute;top:4px;right:4px;width:32px;height:32px;padding:0;margin:0;border:0;border-radius:4px;background:transparent;color:#ead29d;font:16px Georgia,serif;cursor:pointer;pointer-events:auto}#dungeon-action-notice .dungeon-message-close:hover{background:#ffffff1c}#dungeon-action-notice .dungeon-message-close:focus-visible{outline:1px solid #ead29d;outline-offset:1px}';
     document.head.appendChild(dismissStyle);

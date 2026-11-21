@@ -20,11 +20,15 @@ test('object discovery notifies once, persists names, hides availability when ou
   try{
     Objects.reset();const room={geoKey:'0,0,0',sceneObjects:[{name:'old scroll'}]},target={type:'item',label:'old scroll',item:room.sceneObjects[0]};
     assert.equal(Objects.isVisible(room,target.label),false);
-    assert.equal(Objects.update(room,[target]).length,1);assert.equal(events.length,1);assert.equal(events[0].kind,'object-discovered');
+    assert.equal(Objects.update(room,[target]).length,1);assert.equal(events.length,0);
+    assert.deepEqual(Objects.snapshot(room),null,'Without a camera, discovery is not yet verifiable by the server');
+    Objects.acknowledge(room,[{name:'old scroll',xp:627,members:1}]);
+    assert.equal(events.length,1);assert.equal(events[0].kind,'object-discovered');assert.match(events[0].message,/627 XP/);
     assert.equal(Objects.isVisible(room,target.label),true);Objects.update(room,[target]);assert.equal(events.length,1);
     Objects.update(room,[]);assert.equal(Objects.isVisible(room,target.label),false);assert.equal(Objects.hasDiscovered(room,target.label),true);
     const saved=JSON.parse(JSON.stringify(room));Objects.update(saved,[target]);assert.equal(events.length,1);assert.equal(saved.sceneObjects.length,1);
-    Objects.update({geoKey:'1,0,0'},[target]);assert.equal(events.length,2);assert.equal(room.sceneObjects.length,1);
+    const next={geoKey:'1,0,0',sceneObjects:[{name:'old scroll'}]};Objects.update(next,[target]);
+    Objects.acknowledge(next,[{name:'old scroll',xp:512,members:2}]);assert.equal(events.length,2);assert.equal(room.sceneObjects.length,1);
   }finally{globalThis.DungeonActionNotices=old;Objects.reset();}
 });
 test('objects must have visible opaque pixels in front of the camera, with no wall or actor occlusion',()=>{

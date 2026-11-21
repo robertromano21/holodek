@@ -888,6 +888,7 @@
   }
   function noticeSound(n) {
     const words = `${n.activity || ''} ${n.title || ''} ${n.message || ''}`;
+    if (n.kind === 'level-up') return play('levelup');
     if (n.kind === 'defeat') return play('monster_death');
     if (n.kind === 'puzzle-complete') return play('quest', { delay: 1.6 }); // after the mechanism's own solve cue
     if (n.kind === 'quest-seeded') return play('quest_accept');
@@ -927,7 +928,6 @@
       if (Number.isFinite(hp) && Number.isFinite(pcHp)) {
         if (hp <= 0 && pcHp > 0) play('death'); else if (hp < pcHp) play('hurt'); else if (hp > pcHp + 2 && pcHp > 0) play('heal', { vol: 0.6 });
       }
-      if (Number.isFinite(lvl) && Number.isFinite(pcLevel) && lvl > pcLevel) play('levelup');
       if (Number.isFinite(hp)) pcHp = hp; if (Number.isFinite(lvl)) pcLevel = lvl;
     }
   }

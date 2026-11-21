@@ -43,8 +43,9 @@
     return name ? open({name}) : false;
   }
   function addRecruitAction(popup,name,{close=()=>{},blocked=()=>false,recruitmentCondition=null}={}){
-    const eligible=actor=>actor?.type==='monster'&&(actor.hp??1)>0&&actor.recruitable!==false&&
-      !['Dead','Dying','Unconscious'].includes(actor.state)&&(root.PantheonCharacters?.canRecruit(actor)??true)&&
+    const eligible=actor=>actor?.type==='monster'&&(actor.hp??1)>0&&
+      (actor.recruitable!==false||actor.starterRecruitmentRole==='guardian')&&
+      !['Dead','Dying','Unconscious'].includes(actor.state)&&(root.PantheonCharacters?.canRecruit({name:actor.name})??true)&&
       !recruitmentCondition&&!root.getEconomyResidentInfo?.(actor.name)?.recruitmentCondition;
     const actor=(root.combatCharacters||[]).find(a=>a.name===name);
     if(!popup||!eligible(actor)||popup.querySelector?.('[data-recruit-action]'))return null;

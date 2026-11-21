@@ -10,6 +10,7 @@
   const portraits = new Map(), itemIcons = new Map();
   function encounterMarkers(dungeon) {
     return [...root.DungeonCartography.landmarks(dungeon, current?.state),
+      ...(root.OutdoorDiscovery?.landmarkMarkers?.(root.DungeonLife?.population()) || []),
       ...root.DungeonCartography.knownObjects(dungeon, root.getVisibleSceneObjects?.() || dungeon.sceneObjects || []).map((marker,index)=>({...marker,badge:index+1})),
       ...root.DungeonCartography.knownEncounters(dungeon, current?.state, root.DungeonLife?.population(), root.getDungeonLifeContext?.()?.actors || []),
       ...questMarkers(dungeon).markers];

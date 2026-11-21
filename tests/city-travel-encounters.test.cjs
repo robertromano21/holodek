@@ -33,9 +33,9 @@ test('large city streets, including roofed city districts, share discovery eligi
   delete f.d.cityFloorContext;f.d.geoKey='0,0,0';assert.equal(D.eligible(f.d),false);
   f.d.geoKey='2,2,0';f.d.layout={width:32,height:32};assert.equal(D.eligible(f.d),false);
 });
-test('city setup preserves services, quest contacts and ground contents while preparing only unseen mobile groups',()=>{
+test('city setup preserves services and ground contents while quest contacts join mobile discoveries',()=>{
   const f=fixture();
-  assert.equal(f.p.actors.Keeper.discoveryState,'fixed');assert.equal(f.p.actors.Contact.discoveryState,'fixed');
+  assert.equal(f.p.actors.Keeper.discoveryState,'fixed');assert.equal(f.p.actors.Contact.discoveryState,'pending');
   assert.equal(f.p.actors.Visitor.discoveryState,'pending');assert.equal(f.p.actors['Hunter A'].discoveryState,'pending');
   assert.equal(f.p.travelDiscovery.objects['shop ledger'].status,'fixed');
   assert.deepEqual(D.objects(f.d.sceneObjects,f.p),f.d.sceneObjects);

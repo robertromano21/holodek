@@ -39,7 +39,7 @@ test('typed take lists are all prevalidated, Take All sees only the current view
     assert.deepEqual(Objects.takeRequest(f.dungeon, ' Take HIDDEN KEY '), { names: ['hidden key'], all: false });
     assert.ok(Objects.takeRequest(f.dungeon, 'take hidden key, unshown sword').error);
     assert.deepEqual(Objects.takeRequest(f.dungeon, 'collect all').names, ['hidden key']);
-    assert.deepEqual(Objects.snapshot(f.dungeon), f.view);
+    assert.deepEqual(Objects.snapshot(f.dungeon), { ...f.view, fresh: ['hidden key'] });
     assert.equal(Objects.snapshot({ geoKey: f.dungeon.geoKey }), null);
     Objects.update(f.dungeon, [], f.camera);
     assert.ok(Objects.hasDiscovered(f.dungeon, f.item.name));

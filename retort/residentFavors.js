@@ -202,7 +202,7 @@ function recruit(state,service,name,mission=null,consent=null,{provisional=false
   if(I.allegiance(ctx.record)==='Neutral' && !mission)throw Error('A neutral resident must agree to a favor and verify its completion before joining.');
   if(mission && mission.status!=='completed'&&!provisional)throw Error(`${name}'s invitation is conditional on completing their request. ${mission.description} Status: ${mission.status}. Use Recruitment Progress to review the conditions.`);
   if(!mission && !consent?.playerInvited)throw Error('Joining requires an invitation and the resident’s actual consent.');
-  if(I.parseSheets(state.getUpdatedGameConsole(),'NPCs in Party').length>=12)throw Error('The party is full. The resident can join after you make room.');
+  if(!require('./partyLimits').canRecruit(state.getUpdatedGameConsole()))throw Error('The party is full (8 members). The resident can join after you make room.');
   let text=state.getUpdatedGameConsole();const sheet=I.parseSheets(text).find(a=>a.name===name);if(!sheet)throw Error('The resident character sheet could not be verified.');
   if(!mission){mission={id:'consent:'+randomUUID(),source:SOURCE,type:'resident-consent',runId:state.getDungeonRunId(),floor:floorOf(state),
     roomKey:ctx.geoKey,roomName:ctx.db[ctx.geoKey].name,recipient:name,originalRecipient:name,status:'completed',title:'Invitation accepted',
@@ -265,7 +265,7 @@ function dialogueOptions(state,names,{invitation=false,userInput,random=Math.ran
     if(conversationConditions.length)actions.push('fulfill-conversation');
     const refusal=recruitmentRefusal(state,name,ctx.db);
     const neutral=I.allegiance(ctx.record)==='Neutral';
-    if((!contextual || invitationRequested || mission?.invitationPending) && !refusal && (!neutral || mission?.status==='completed') && (!mission || mission.status==='completed') && I.parseSheets(state.getUpdatedGameConsole(),'NPCs in Party').length<12)actions.push('accept-invitation');
+    if((!contextual || invitationRequested || mission?.invitationPending) && !refusal && (!neutral || mission?.status==='completed') && (!mission || mission.status==='completed') && require('./partyLimits').canRecruit(state.getUpdatedGameConsole()))actions.push('accept-invitation');
     const decision=neutral && invitationRequested && !mission && (!group || recruitment) && !refusal ? neutralInvitation(state,ctx,{random}) :
       Object.values(ctx.db).map(room=>room?.recruitmentDecisions?.[key(name)]).find(d=>d?.runId===state.getDungeonRunId());
     if(decision?.status==='pending' && decision.outcome==='refuse')actions=actions.filter(a=>['none','decline-invitation'].includes(a));

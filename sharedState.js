@@ -69,6 +69,7 @@ function savedDungeon(key){
 }
 
 let currentPC = null;   // The finalized player character (with sprite) chosen at the start menu
+let levelAdvancements = [];
 
 // Character generation phase (separate from main dungeon Retort flow)
 let characterGenerationInProgress = false;
@@ -83,6 +84,11 @@ module.exports = {
     characterGenerationInProgress, pendingCharacterForReview, activeCityFloor, cityFloorEpoch }),
   importSaveState: (snapshot, { graphicsReady = [] } = {}) => {
     const next = require('./saveGameState').clone(require('./saveGameState').validate(snapshot));
+    const managed = JSON.parse(next.roomNameDatabaseString || '{}')['0,0,0']?.spellSystem?.casters || {};
+    const levels = require('./retort/experience').advance(next.updatedGameConsole, undefined, name => !!managed[name]);
+    next.updatedGameConsole = levels.text;
+    next.combatCharactersString = require('./retort/experience').syncRoster(next.combatCharactersString, levels.text);
+    levelAdvancements = levels.advancements;
     if(next.activeCityFloor){
       const database=JSON.parse(next.roomNameDatabaseString),floor=Floors.bundle(database,next.activeCityFloor);
       require('./assets/dungeonGeometryStamp').stamp(floor.dungeon,next.activeCityFloor.hostKey);
@@ -104,6 +110,7 @@ module.exports = {
   getActiveCityFloor: () => activeCityFloor && { ...activeCityFloor },
   getCityFloorEpoch: () => cityFloorEpoch,
   beginDungeonRun: () => {
+    levelAdvancements = [];
     restoreRevision++;
     dungeonRunId = randomUUID();
     roomDungeonDatabase = {};
@@ -136,7 +143,20 @@ module.exports = {
   },
   setPersonalNarrative: (narrative) => { personalNarrative = narrative; },
   getUpdatedGameConsole: () => updatedGameConsole,
-  setUpdatedGameConsole: (consoleData) => { updatedGameConsole = consoleData; },
+  setUpdatedGameConsole: (consoleData) => {
+    let managed;
+    const levels = require('./retort/experience').advance(consoleData, undefined, name => {
+      managed ||= JSON.parse(roomNameDatabaseString || '{}')['0,0,0']?.spellSystem?.casters || {};
+      return !!managed[name];
+    });
+    updatedGameConsole = levels.text;
+    if (levels.advancements.length) {
+      combatCharactersString = require('./retort/experience').syncRoster(combatCharactersString, updatedGameConsole);
+      for (const advancement of levels.advancements) sharedStateEmitter.emit('level_advancement', {
+        ...advancement, runId: dungeonRunId, geoKey: `${lastCoords.x},${lastCoords.y},${lastCoords.z}` });
+    }
+  },
+  takeLevelAdvancements: () => levelAdvancements.splice(0),
   getRoomNameDatabase: () => {
     if(activeCityFloor)floorBundle(activeCityFloor.hostKey);
     return activeCityFloor||roomNameDatabaseString.includes('"cityFloors"')?JSON.stringify(Floors.project(floorDatabase(),activeCityFloor)):roomNameDatabaseString;
@@ -146,7 +166,7 @@ module.exports = {
     roomNameDatabaseString = require('./retort/roomBuildState').protectDatabase(roomNameDatabaseString, database, dungeonRunId);
   },
   getCombatCharactersString: () => combatCharactersString,
-  setCombatCharactersString: (characters) => { combatCharactersString = characters; },
+  setCombatCharactersString: (characters) => { combatCharactersString = require('./retort/experience').syncRoster(characters, updatedGameConsole); },
   getLiveWorldState: () => liveWorldState,
   setLiveWorldState: (state) => { liveWorldState = state || null; },
   getNpcAutonomyFeed: () => npcAutonomyFeed.slice(),

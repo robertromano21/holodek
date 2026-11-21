@@ -84,7 +84,7 @@ function give(state, service, input) {
       task.status = 'Completed'; questCompleted = true;
       state.setCurrentTaskIndex(taskIndex + 1); state.setQuestSeeded(false);
       questUpdate = `Task completed: ${task.desc}`;
-      text = setField(text, 'Quest Progress', `Step ${taskIndex + 1}/3: Completed; verified handoff of ${name} to ${recipient.name}. The next step will be prepared on your next turn.`);
+      text = setField(text, 'Quest Progress', `Step ${taskIndex + 1}/3: Completed; verified handoff of ${name} to ${recipient.name}. The next step is being prepared.`);
     } else {
       task.status = 'In Progress';
       const delivered = assessment.checks.filter(c => c.requirement?.check === 'item_delivered' && c.passed === true).length;
@@ -148,7 +148,7 @@ async function request(state, service, input, decide = facts => decideRequest(st
     const reach = I.dialogueReach(c.dungeon, c.actor, player);
     if (!c.pc || !reach.canSpeak || !reach.lineOfSight || reach.distance > 3) throw Error(`Move closer to ${c.actor.name} for the handoff.`);
     if (!c.item) throw Error(`${c.actor.name} is not carrying ${itemName}. No item was created or moved.`);
-    if (field(c.text, 'Inventory').split(/,\s*/).filter(n => n && !/^(none|empty)$/i.test(n)).length >= 25) throw Error('The party inventory is full.');
+    if (field(c.text, 'Inventory').split(/,\s*/).filter(n => n && !/^(none|empty)$/i.test(n)).length >= require('./partyLimits').inventoryLimit(c.text)) throw Error('The party inventory is full.');
   };
   try {
     let c = context();

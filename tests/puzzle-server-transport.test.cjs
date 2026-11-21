@@ -14,9 +14,11 @@ function fixture({ held = false, actionOnly = false, newlySolved = false } = {})
     getCombatCharactersString: () => '[]', getRoomNameDatabase: () => '{}', getCurrentQuest: () => 'None' };
   const result = { content: 'A result.', actionOnly };
   const pending = held ? new Promise(done => resolve = () => done(result)) : Promise.resolve(result);
-  const context = { sharedState: state, PhysicalPuzzles, tasks, inputTaskInFlight: false, console: quiet,
+  const context = { sharedState: state, PhysicalPuzzles, tasks, pendingCommandReceipts: new Set(),
+    scheduleQuestStepHandoff() {}, inputTaskInFlight: false, console: quiet,
     require:require('node:module').createRequire(require.resolve('../server.js')),populationService:{},
     Economy: { refresh() {} },
+    QuestScenes: { dialogueOffer() { return null; } },
     GameLogContent: require('../assets/gameLogContent'), SidVoice: { prefetch: rows => rows },
     app: { post: (_path, callback) => handler = callback }, broadcast() {}, actionDice: { end() {} },
     CampaignMemory: { rememberRoomHistory() {} }, characterTraits: { ensureTraitSpecsForConsole() { traits++; } },

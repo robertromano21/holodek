@@ -114,6 +114,18 @@
       "name": "The Glass Meridian",
       "start": "Nacre",
       "gmName": "Serein Vale, Meridian Chronicler"
+    },
+    {
+      "worldSeed": "3f91bc79868e",
+      "name": "Veyruun, the Unfinished World",
+      "start": "Nacre Junction",
+      "gmName": "Ilyra Venn, Keeper of the Unfinished Record"
+    },
+    {
+      "worldSeed": "09493f496bf9",
+      "name": "Veyra, the Unmoored World",
+      "start": "Rillgate",
+      "gmName": "Mara Venn, Keeper of the Unquiet Record"
     }
   ]
 }

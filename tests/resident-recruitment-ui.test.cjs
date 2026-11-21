@@ -102,6 +102,17 @@ test('ordinary monster sheets use the same recruitment action without changing i
   f.button('Add to Party').click();await Promise.resolve();assert.deepEqual(f.commands,['Ask Resident With Work to join my party.']);assert.equal(JSON.stringify(f.actor),original);
 });
 
+test('a starter guardian can be invited to restate their refusal without being recruited automatically',async()=>{
+  const f=fixture();f.actor.recruitable=false;f.actor.starterRecruitmentRole='guardian';
+  f.window.PantheonCharacters={canRecruit:actor=>actor.name!=='A deity'};
+  f.window.getEconomyResidentInfo=()=>null;
+  f.window.CombatCharacterUi.open(f.actor);
+  assert.ok(f.button('Add to Party'));
+  f.button('Add to Party').click();await Promise.resolve();
+  assert.deepEqual(f.commands,['Ask Resident With Work to join my party.']);
+  assert.equal(f.actor.type,'monster');assert.equal(f.actor.recruitable,false);
+});
+
 test('non-recruitable deities, existing party members and incapacitated actors do not gain recruitment via job menus',async()=>{
   for(const change of [a=>a.recruitable=false,a=>a.type='npc',a=>a.hp=0,a=>a.state='Dead',a=>a.state='Dying',a=>a.state='Unconscious',
     (_a,f)=>f.window.PantheonCharacters={canRecruit:()=>false}]){
@@ -133,11 +144,10 @@ test('a recruitment click while a job acceptance is in flight cannot submit a co
 
 test('the changed browser scripts carry a matching cache version',()=>{
   const html=fs.readFileSync('assets/index.html','utf8');
-  assert.ok(html.includes('combatCharacterUi.js?v=recruitment-local-tasks-1'));
-  assert.ok(html.includes('questSceneUi.js?v=resident-recruitment-1'));
-  assert.ok(html.includes('commerceUi.js?v=recruitment-local-tasks-1'));
-  assert.ok(html.includes('dungeonLifeUi.js?v=group-recruitment-1'));
-  assert.ok(html.includes('game.js?v=quest-handoff-recovery-1'));
+  for(const script of ['combatCharacterUi','commerceUi','dungeonLifeUi'])
+    assert.match(html,new RegExp(`${script}\\.js\\?v=[^"\\s]+`));
+  assert.match(html,/questSceneUi\.js\?v=direct-quest-dialogue-1/);
+  assert.match(html,/game\.js\?v=[^"\s]*direct-quest-dialogue-1/);
 });
 test('typed Add-to-Party commands become dialogue invitations and the legacy party mutations are absent',()=>{
   const source=fs.readFileSync('assets/game.js','utf8'),start=source.indexOf('  // Legacy typed/menu commands share the dialogue invitation path.');

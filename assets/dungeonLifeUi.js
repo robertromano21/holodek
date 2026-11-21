@@ -453,10 +453,12 @@
       const geoKey = ctx.dungeon.geoKey, runId = root.dungeonRunId, epoch = timeline;
       const visit = () => post('/room-population/visit', { geoKey, runId, geometryStamp:ctx.dungeon._geometryStamp, crowdRevision:ctx.dungeon.cityCrowd?.revision,
         crowdMovements:root.CityCrowdMotion?.observations(ctx.dungeon),player: ctx.player,
+        objectView:root.ObjectDiscovery?.snapshot(ctx.dungeon),
         actors: ctx.actors.map(a => ({ name: a.name, mazeX: a.mazeX, mazeY: a.mazeY, discoveryRevision: a.discoveryRevision, mazePoint: I.dialoguePoint(speakingActor(a)) })) })
         .then(result => { if (result && epoch === timeline && root.dungeonRunId === runId && context()?.dungeon?.geoKey === geoKey) {
           if(result.cityStream)root.applyLivingEnvironmentDelta?.(result.cityStream);
           if(result.crowd)root.CityCrowdUi?.receive({geoKey,runId,crowd:result.crowd});
+          root.ObjectDiscovery?.acknowledge?.(ctx.dungeon,result.itemExperience);
           receivePopulation({ population: result.population, runId });
           if (result.story) receiveEncounter(result.story);
           else receiveDialogue({ dialogue: result.dialogue, geoKey, runId, source: 'room-visit' });

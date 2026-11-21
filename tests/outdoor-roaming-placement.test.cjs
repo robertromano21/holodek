@@ -49,6 +49,8 @@ test('proximity behind a wall is not an observed entry encounter',()=>{
   for(const [n,a]of Object.values(f.p.actors).entries())a.position=a.home={x:144+n,y:128};
   f.d.cells={...cells};for(let y=110;y<150;y++)f.d.cells[`136,${y}`]={...floor,tile:'wall'};
   D.setup(f.d,f.p);assert.equal(f.group.discoveryState,'pending');
+  assert.equal(f.group.site,null);
+  assert.ok(Object.values(f.p.actors).every(a=>a.position===null));
 });
 
 test('nearby visible groups are not teleported away but remain recoverable if never encountered',()=>{
@@ -74,7 +76,7 @@ test('known or resolved encounters retain their locations: '+reason,()=>{
 });
 
 for(const reason of ['fixed-group','quest-group','fixed-actor','quest-actor','deity','regional','successor','service','provider','unit','home','occupation','camp','quest-speaker','protected','settlement'])
-test('actual location-bound encounters retain their sites: '+reason,()=>{
+test('unseen wilderness encounters discover on travel unless they belong to a settlement: '+reason,()=>{
   const f=fixture(),a=f.p.actors[f.group.members[0]],protectedNames=[];
   if(reason==='fixed-group')f.group.fixed=true;
   if(reason==='quest-group')f.group.questBound=true;
@@ -93,7 +95,48 @@ test('actual location-bound encounters retain their sites: '+reason,()=>{
   if(reason==='protected'){delete f.group.setEncounter;protectedNames.push(a.name);}
   if(reason==='settlement'){delete f.group.setEncounter;f.p.settlement={hub:true};}
   const before=JSON.stringify(f.group.site);D.setup(f.d,f.p,{protectedNames});walk(f,{protectedNames});
-  assert.equal(f.group.discoveryState,'fixed');assert.equal(JSON.stringify(f.group.site),before);
+  if(reason==='settlement'){
+    assert.equal(f.group.discoveryState,'fixed');assert.equal(JSON.stringify(f.group.site),before);
+  }else{
+    assert.equal(f.group.discoveryState,'placed');assert.notEqual(JSON.stringify(f.group.site),before);
+  }
+});
+
+test('a wilderness service provider and quest contact travel as one discoverable group',()=>{
+  const f=fixture(),merchant=f.p.actors[f.group.members[1]],contact=f.p.actors[f.group.members[0]];
+  f.group.setEncounter=false;
+  merchant.allegiance='Neutral';merchant.serviceRole='shop';merchant.routine='work';
+  contact.allegiance='Neutral';f.p.serviceProviders=[merchant.name];
+  f.p.questIntroduction={speaker:contact.name,status:'pending'};
+  const before=structuredClone(identities(f.p));
+  D.setup(f.d,f.p,{protectedNames:[contact.name]});
+  assert.equal(f.group.discoveryState,'pending');
+  assert.ok(Object.values(f.p.actors).every(a=>a.discoveryState==='pending'&&a.position===null));
+  const discovery=walk(f,{protectedNames:[contact.name]});
+  assert.equal(discovery.groupId,f.group.id);
+  assert.equal(f.group.discoveryState,'placed');
+  assert.equal(f.p.actors[merchant.name].serviceRole,'shop');
+  assert.deepEqual(f.p.serviceProviders,[merchant.name]);
+  assert.deepEqual(identities(f.p),before);
+});
+
+test('a landmark-linked encounter brings its authored site art and map marker onto the travel route',()=>{
+  const f=fixture(),tile='custom_camp_0';
+  f.d.tiles={[tile]:{spriteSpec:{voxelShape:'camp'}}};
+  f.d.sceneLandmarks=[{type:'camp',tile,label:'The Ash Shelter',x:21,y:20}];
+  const geometry=JSON.stringify(f.d);
+  D.setup(f.d,f.p);
+  assert.equal(f.group.discoveryState,'pending');
+  assert.equal(f.group.encounterLandmark.label,'The Ash Shelter');
+  assert.deepEqual(D.landmarkMarkers(f.p),[]);
+  assert.ok(walk(f));
+  const marker=D.landmarkMarkers(f.p)[0],part=D.landmarkParts(f.d,f.p)[0];
+  assert.equal(marker.label,'The Ash Shelter');
+  assert.equal(part.tile,tile);
+  assert.equal(part.position.x+.5,marker.x);
+  assert.equal(part.position.y+.5,marker.y);
+  assert.ok(Math.hypot(marker.x-f.group.site.x,marker.y-f.group.site.y)<4);
+  assert.equal(JSON.stringify(f.d),geometry);
 });
 
 test('starter, indoor, small outdoor and boss spaces never run the recovery migration',()=>{

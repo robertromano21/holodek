@@ -6531,47 +6531,6 @@ Use only known facts here, not an invented list of exits. If outdoors, describe 
       updatedGameConsole = updatedGameConsole.replace(/Objects in Room Properties: .*/, `Objects in Room Properties: None`);
     }
 
-    // XP allocation logic (unchanged)
-    const totalXP = objects.length * (Math.floor(Math.random() * 1000) + 500);
-    const pcDetails = updatedGameConsole.match(/PC:([\s\S]*?)(?=(NPCs in Party|Rooms Visited))/)?.[1]?.trim();
-    const npcsInPartyDetails = updatedGameConsole.match(/NPCs in Party:([\s\S]*?)(?=(Monsters in Room|Rooms Visited))/)?.[1]?.trim();
-    const extractDetails = (details) => {
-      const lines = details.split('\n').map(line => line.trim()).filter(line => line && !/^State:/i.test(line));
-      const characters = [];
-      for (let i = 0; i < lines.length; i += 14) {
-        const name = lines[i] || 'Unknown';
-        const className = lines[i + 3] ? lines[i + 3].trim() : 'Unknown';
-        const xp = lines[i + 6] ? parseInt(lines[i + 6].split(':')[1], 10) : 0;
-        const hp = lines[i + 7] ? parseInt(lines[i + 7].split(':')[1], 10) : 0;
-        if (name && className && !isNaN(xp) && !isNaN(hp)) {
-          characters.push({ name, className, xp, hp });
-        }
-      }
-      return characters;
-    };
-    const pc = pcDetails ? extractDetails(pcDetails)[0] : null;
-    const npcs = npcsInPartyDetails && npcsInPartyDetails.toLowerCase() !== 'none' ? extractDetails(npcsInPartyDetails) : [];
-    const alivePC = pc && pc.hp > 0 ? [pc] : [];
-    const aliveNpcs = npcs.filter(npc => npc.hp > 0);
-    const totalPartyMembers = alivePC.length + aliveNpcs.length;
-    const xpPerMember = totalPartyMembers > 0 ? Math.floor(totalXP / totalPartyMembers) : 0;
-    if (pc && pc.hp > 0) {
-      pc.xp += xpPerMember;
-      updatedGameConsole = updatedGameConsole.replace(
-        new RegExp(`(PC:[\\s\\S]*?XP:)\\s*\\d+`, 'g'),
-        (match, p1) => `${p1} ${pc.xp}`
-      );
-    }
-    aliveNpcs.forEach(npcItem => {
-      npcItem.xp += xpPerMember;
-      updatedGameConsole = updatedGameConsole.replace(
-        new RegExp(`(NPCs in Party:[\\s\\S]*?${npcItem.name}[\\s\\S]*?\\n\\s*XP:)\\s*\\d+`, 'g'),
-        (match, p1) => `${p1} ${npcItem.xp}`
-      );
-    });
-    console.log("XP Allocation:", alivePC, aliveNpcs);
-
-    updatedGameConsole = applyLevelAndHpAdjustments(updatedGameConsole);
     $.model = "gpt-4.1-mini";
     $.temperature = 1.0;
     await $.assistant`Current Game Console (only monsters within shouting distance): ${gameConsoleForPerception()}`;
@@ -12321,6 +12280,18 @@ async function logThreadMessages() {
         console.error("Error retrieving thread messages:", error);
     }
 }
+
+  if (options.prepareNextQuest) {
+    const Handoff = require('./questStepHandoff');
+    if (options.prepareNextQuest.runId !== sharedState.getDungeonRunId() || !Handoff.pending(sharedState))
+      return { activeTask: null, questJustSeeded: false };
+    const runtime = GraveMasterProtocol.runtimeFor(sharedState);
+    return runtime.run(runtime.retort(async $ => {
+      StoryPrompts.appendOriginal($);
+      await $.user`Private preparation of the next already-established quest step. This is not a player action. Preserve completed steps and the campaign's existing boss and room bindings. Do not claim the player witnessed, accepted, or completed anything.`;
+      return seedAndManageQuest($, sharedState.getUpdatedGameConsole(), '', null, true);
+    }));
+  }
 
   if (options.prepareOpeningQuest) {
     if (require('node:worker_threads').isMainThread) throw Error('Opening quest preparation requires an isolated worker.');

@@ -171,6 +171,9 @@ function broadcast(data) {
     catch(error) { console.warn('[QuestNotice]',error.message); }
 }
 sharedState.emitter.on('combat_life', status => broadcast({ type: 'life_status', ...status }));
+sharedState.emitter.on('level_advancement', row => broadcast({ type: 'action_notice', kind: 'level-up',
+  id: `${row.runId}:level:${row.name}:${row.level}`, runId: row.runId, geoKey: row.geoKey,
+  title: `${row.name} reaches level ${row.level}`, message: `${row.name} advanced from level ${row.from} to ${row.level}. Maximum HP +${row.hpGain}.` }));
 sharedState.emitter.on('combat_life_action', notice => {
   console.info('[CombatLifeAction]', JSON.stringify(notice));
   const safe = notice.message.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
@@ -352,10 +355,64 @@ app.post('/combat/equipment', (req, res) => {
 });
 
 const tasks = new Map();  // { taskId: { status: 'processing', result: null } }
+const pendingCommandReceipts = new Set();
 const startupTasks = require('./retort/startupTasks').create({ tasks, scope: () => ({
   model: require('./retort/gameModels').current().id, world: require('./retort/settingLayer').current()
 }) });
 let inputTaskInFlight = false;
+const QuestStepHandoff = require('./retort/questStepHandoff');
+let questStepHandoffInFlight = false;
+let questStepHandoffQueued = false;
+let questStepAttemptKey = null;
+let questStepAttemptCount = 0;
+let questStepRetryAfter = 0;
+function scheduleQuestStepHandoff() {
+  if (!QuestStepHandoff.pending(sharedState) || pendingCommandReceipts.size || questStepHandoffInFlight || questStepHandoffQueued ||
+      CombatLife.status(sharedState).gameOver) return;
+  questStepHandoffQueued = true;
+  setImmediate(async () => {
+    questStepHandoffQueued = false;
+    if (!QuestStepHandoff.pending(sharedState) || pendingCommandReceipts.size) return;
+    if (inputTaskInFlight || actionDice.active || npcAutonomyTickInFlight) {
+      setTimeout(scheduleQuestStepHandoff, 250).unref();
+      return;
+    }
+    const runId = sharedState.getDungeonRunId(), index = sharedState.getCurrentTaskIndex();
+    const attempt = `${runId}:${index}:${sharedState.getCurrentQuest?.() || ''}`;
+    if (questStepAttemptKey !== attempt) {
+      questStepAttemptKey = attempt;
+      questStepAttemptCount = 0;
+      questStepRetryAfter = 0;
+    }
+    if (questStepAttemptCount >= 2) return;
+    if (Date.now() < questStepRetryAfter) return;
+    questStepAttemptCount++;
+    questStepHandoffInFlight = true;
+    inputTaskInFlight = true;
+    broadcast({ type: 'quest_step_preparing', runId });
+    try {
+      const result = await retortWithUserInput('', broadcast, sharedState.getCombatMode(), { prepareNextQuest: { runId } });
+      if (result?.questJustSeeded && runId === sharedState.getDungeonRunId()) {
+        questStepAttemptKey = null;
+        questStepAttemptCount = 0;
+        questStepRetryAfter = 0;
+        const coords = sharedState.getLastCoords();
+        broadcast({ type: 'quest_step_ready', runId, geoKey: `${coords.x},${coords.y},${coords.z}`,
+          updatedGameConsole: sharedState.getUpdatedGameConsole(), roomNameDatabaseString: sharedState.getRoomNameDatabase() });
+      } else if (QuestStepHandoff.pending(sharedState)) console.warn('[QuestStepHandoff] Existing quest binding is not ready yet.');
+    } catch (error) { console.error('[QuestStepHandoff]', error); }
+    finally {
+      questStepHandoffInFlight = false;
+      inputTaskInFlight = false;
+      if (runId === sharedState.getDungeonRunId() && QuestStepHandoff.pending(sharedState)) {
+        if (questStepAttemptCount < 2) {
+          questStepRetryAfter = Date.now() + 3000;
+          setTimeout(scheduleQuestStepHandoff, 3000).unref();
+        } else broadcast({ type: 'quest_step_failed', runId });
+      }
+    }
+  });
+}
 function finishPendingRespawn() {
   if (inputTaskInFlight || actionDice.active || !CombatLife.status(sharedState).pendingRespawn) return;
   try {
@@ -363,7 +420,10 @@ function finishPendingRespawn() {
     if (event) { broadcast(event); broadcast({ type: 'life_status', ...CombatLife.status(sharedState) }); }
   } catch (error) { console.error('[PlayerRespawn]', error.message); }
 }
-app.use((req, res, next) => { res.once('finish', () => setImmediate(finishPendingRespawn)); next(); });
+app.use((req, res, next) => { res.once('finish', () => setImmediate(() => {
+  finishPendingRespawn();
+  scheduleQuestStepHandoff();
+})); next(); });
 
 // Isolated exhibits use the production builder/renderer but never touch campaign state.
 const environmentLabCache = new Map();
@@ -440,7 +500,7 @@ app.post('/quest-scenes/choose', (req,res) => {
   inputTaskInFlight=true;
   try {
     const result=QuestScenes.choose(sharedState,populationService,req.body,broadcast);
-    if(result.error)return res.status(result.status||409).json({error:result.error});
+    if(result.error)return res.status(result.status||409).json(result);
     const coords=sharedState.getLastCoords(),geoKey=`${coords.x},${coords.y},${coords.z}`;
     const event={...result,type:'quest_scene_result',eventId:require('node:crypto').randomUUID(),runId:sharedState.getDungeonRunId(),geoKey,
       updatedGameConsole:sharedState.getUpdatedGameConsole(),roomNameDatabaseString:sharedState.getRoomNameDatabase(),
@@ -603,6 +663,11 @@ app.post('/economy/action', async (req, res) => {
   }
   inputTaskInFlight = true;
   try {
+    let itemExperience = [];
+    if (req.body.kind === 'take') {
+      try { itemExperience = require('./retort/itemDiscoveryXp').award(sharedState, req.body); }
+      catch (error) { console.warn('[ItemDiscoveryXP]', error.message); }
+    }
     let result = Economy.action(sharedState, populationService, req.body);
     if (result.error) {
       if (req.body.kind === 'take') console.warn('[PickupRejected]', JSON.stringify({ geoKey: req.body.geoKey,
@@ -613,7 +678,7 @@ app.post('/economy/action', async (req, res) => {
     if(result.recruitmentHandoff)result=await require('./retort/recruitmentHandoff').complete({state:sharedState,service:populationService,result,broadcast});
     if(req.body.kind==='accept-mission')result=await require('./retort/recruitmentProgress').response(sharedState,populationService,result,broadcast);
     if (['equip', 'unequip'].includes(req.body.kind) && typeof SpellSystem !== 'undefined') SpellSystem.synchronize(sharedState);
-    const event = { ...result, type: 'economy_result', eventId: require('node:crypto').randomUUID(), runId: sharedState.getDungeonRunId(),
+    const event = { ...result, itemExperience, type: 'economy_result', eventId: require('node:crypto').randomUUID(), runId: sharedState.getDungeonRunId(),
       geoKey: req.body.geoKey, updatedGameConsole: sharedState.getUpdatedGameConsole(), roomNameDatabaseString: sharedState.getRoomNameDatabase(),
       combatCharactersString: sharedState.getCombatCharactersString(), population: sharedState.getRoomPopulation(req.body.geoKey) };
     broadcast(event); res.json(event);
@@ -625,6 +690,14 @@ app.post('/room-population/visit', async (req, res) => {
   if (inputTaskInFlight || actionDice.active || npcAutonomyTickInFlight) return res.status(409).json({ error: 'The current action is resolving.' });
   let result = populationService.visit({ ...req.body, deferIntroductions: true });
   if (result.error) return res.status(result.status).json({ error: result.error });
+  let itemExperience = [];
+  try {
+    itemExperience = require('./retort/itemDiscoveryXp').award(sharedState, req.body);
+    if (itemExperience.some(row => row.newlyAwarded && row.xp > 0)) broadcast({ type: 'economy_result', passive: true,
+      eventId: require('node:crypto').randomUUID(), runId: sharedState.getDungeonRunId(), geoKey: req.body.geoKey,
+      updatedGameConsole: sharedState.getUpdatedGameConsole(), combatCharactersString: sharedState.getCombatCharactersString(),
+      roomNameDatabaseString: sharedState.getRoomNameDatabase() });
+  } catch (error) { console.warn('[ItemDiscoveryXP]', error.message); }
   let cityStream=null;
   try {
     cityStream=require('./retort/cityStreaming').advance(sharedState,req.body,{finalize:finalizeRoomDungeon});
@@ -656,7 +729,7 @@ app.post('/room-population/visit', async (req, res) => {
     broadcast({ type: 'campaign_memory', runId: sharedState.getDungeonRunId(), records: CampaignMemory.exportRecords(sharedState).slice(-32) });
   } else if (result.dialogue.length) broadcast({ type: 'character_dialogue', dialogue: result.dialogue,
     geoKey: req.body.geoKey, runId: sharedState.getDungeonRunId() });
-  res.json({...result,...(cityStream?{cityStream}:{}),...(crowd?{crowd}:{})});
+  res.json({...result,itemExperience,...(cityStream?{cityStream}:{}),...(crowd?{crowd}:{})});
 });
 
 app.post('/city/buildings/prepare',async(req,res)=>{
@@ -809,6 +882,7 @@ app.post('/processInput7', async (req, res) => {
 
   const taskId = Date.now().toString();
   tasks.set(taskId, { status: 'processing', result: null });
+  pendingCommandReceipts.add(taskId);
   inputTaskInFlight = true;
   const travelAttempt = require('./retort/roomTravelRecovery').capture(sharedState);
   // world1: whatever the player types during character creation (their character/party names) is player text: exempt from homebrew renaming.
@@ -833,6 +907,7 @@ app.post('/processInput7', async (req, res) => {
       console.log(`retortWithUserInput completed for taskId ${taskId}:`, {
         responseChars: result.content?.length || 0, dialogue: (result.dialogue || []).map(row => row.speaker), actionOnly: !!result.actionOnly });
       Economy.refresh(sharedState);
+      const questSceneOffer = QuestScenes.dialogueOffer(sharedState, req.body.userInput, result.dialogue);
       let updatedGameConsole = sharedState.getUpdatedGameConsole();
         if (!updatedGameConsole.match(/Coordinates: X: (-?\d+), Y: (-?\d+), Z: (-?\d+)/)) {
             console.log('No coordinates in updatedGameConsole, adding default');
@@ -855,6 +930,7 @@ app.post('/processInput7', async (req, res) => {
         npcDirectives: Array.isArray(result.npcDirectives) ? result.npcDirectives : [],
         population: result.population || null,
         dialogue: SidVoice.prefetch(result.dialogue || []),
+        questSceneOffer,
         combatRoundOnly: !!(result.combatRoundOnly || result.actionOnly)
       };
       tasks.set(taskId, { 
@@ -874,6 +950,7 @@ app.post('/processInput7', async (req, res) => {
       actionDice.end();
       inputTaskInFlight = false;
       resolvePuzzleNarration(false);
+      scheduleQuestStepHandoff();
     }
   })();
 
@@ -882,7 +959,11 @@ app.post('/processInput7', async (req, res) => {
   if (physicalPuzzleCommand && !await puzzleNeedsNarration) {
     await task;
     const completed = tasks.get(taskId);
-    if (completed.status === 'complete') return res.json({ completedStartResult: completed.result });
+    if (completed.status === 'complete') {
+      pendingCommandReceipts.delete(taskId);
+      tasks.delete(taskId);
+      return res.json({ completedStartResult: completed.result });
+    }
   }
   res.status(202).json({ taskId }); // Immediate return
 });
@@ -1194,7 +1275,10 @@ app.get('/poll-task2/:taskId', (req, res) => {
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
     res.json(task);
-    if (!task.startup) tasks.delete(req.params.taskId); // Startup receipts survive a dropped completion poll/reconnect.
+    if (!task.startup) {
+      tasks.delete(req.params.taskId); // Startup receipts survive a dropped completion poll/reconnect.
+      pendingCommandReceipts.delete(req.params.taskId);
+    }
   } else {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');
@@ -1380,7 +1464,7 @@ app.use(gameJsonErrorHandler);
 
 require('./saveGames').install(app, { state: sharedState,
   isBusy: () => inputTaskInFlight || npcAutonomyTickInFlight || [...tasks.values()].some(t => t.status === 'processing'),
-  onRestored: checkpoint => { roomDatabaseReceiver.reset(); tasks.clear(); MusicSlots.reset(); lastAutonomyAt = 0;
+  onRestored: checkpoint => { roomDatabaseReceiver.reset(); tasks.clear(); pendingCommandReceipts.clear(); MusicSlots.reset(); lastAutonomyAt = 0;
     require('./retort/porticoUpgrade').prepareRoom(sharedState, checkpoint.roomKey, { finalize: finalizeRoomDungeon,
       player: checkpoint.browser.position, actors: checkpoint.browser.data.combatCharacters });
     const population = sharedState.getRoomPopulation(checkpoint.roomKey);

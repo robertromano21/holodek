@@ -695,6 +695,7 @@ eventSource.onmessage = function(event) {
   if(data.type==='city_floor'){window.applyCityFloor?.(data).catch(error=>console.error('[CityFloor]',error));return;}
   if(data.type==='dungeonLoaded'&&data.geoKey===coordinatesToString(currentCoordinates))window.CityFloorScope?.receive(data);
   if(data.type!=='dungeonRun'&&data.floorToken&&window.CityFloorScope?.token()&&data.floorToken!==window.CityFloorScope.token())return;
+  window.CurrentTasksUi?.onServerEvent?.(data);
   try { window.HolodekSfx?.onServerEvent(data); } catch (error) { console.warn('[sfx]', error.message); }
   if (data.type === 'dungeonRun') {
     window.CityFloorScope?.receive(data);
@@ -744,6 +745,16 @@ eventSource.onmessage = function(event) {
   }
   if (data.type === 'action_notice') {
     window.DungeonActionNotices?.receive(data);
+    return;
+  }
+  if (data.type === 'quest_step_ready') {
+    if (data.runId !== window.dungeonRunId) return;
+    if (data.roomNameDatabaseString) world1ApplyDatabase(data.roomNameDatabaseString);
+    if (data.geoKey === coordinatesToString(currentCoordinates) && data.updatedGameConsole) {
+      window.lastServerGameConsole = data.updatedGameConsole;
+      updateGameConsole('', currentCoordinates, data.updatedGameConsole, null, data.updatedGameConsole);
+    }
+    window.CurrentTasksUi?.schedule?.();
     return;
   }
   if (data.type === 'player_respawn') { window.applyRealtimeCombatResult?.(data); return; }
@@ -9638,6 +9649,7 @@ window.applyRealtimeCombatResult = async event => {
     if(!Array.isArray(roster)||roster.some(actor=>!actor||typeof actor.name!=='string'))return;
   }
   realtimeCombatResultsSeen.add(event.eventId);
+  window.CurrentTasksUi?.schedule?.();
   if(event.crowd)window.CityCrowdUi?.receive(event);
   if (realtimeCombatResultsSeen.size > 32) realtimeCombatResultsSeen.delete(realtimeCombatResultsSeen.values().next().value);
   if (!event.passive) { window._combatCommandPending = false; window._combatRoundActiveUntil = 0; }
@@ -12778,6 +12790,7 @@ const taskRequest = {
             // Task complete: Process the response with error handling
             try {
               const result = pollResponse.result || {};
+              window.CurrentTasksUi?.schedule?.();
               if (result.population) window.DungeonLife?.receivePopulation({ population: result.population, runId: window.dungeonRunId });
               if (result.characterGenerationPhase) {
                 console.warn('[Poll] Server reports character generation phase still active; skipping normal response parsing.');
@@ -13061,6 +13074,7 @@ const taskRequest = {
             }
     
             document.getElementById("chatuserinput").value = "";
+            if (result.questSceneOffer) window.QuestSceneUi?.offer(result.questSceneOffer);
 
             // When the character stats are rolled/loaded (PC block with Level etc in the response),
             // set flag to remove the blank-reply block (so blank "enter" will be allowed and proceed

@@ -211,6 +211,12 @@
     root.renderPartyIconDock?.(); renderDungeonView();
     await root.HolodekSfx?.restoreCheckpoint?.(d.audioCheckpoint, d.audioSettings, loaded.audio, loaded.roomKey, loaded.runId);
     root.HolodekSfx?.roomShown(loaded.roomKey);
+    for (const row of loaded.levelAdvancements || []) {
+      root.DungeonActionNotices?.receive?.({ id:`${loaded.runId}:level:${row.name}:${row.level}`, runId:loaded.runId,
+        geoKey:loaded.roomKey, kind:'level-up', title:`${row.name} reaches level ${row.level}`,
+        message:`${row.name} advanced from level ${row.from} to ${row.level}. Maximum HP +${row.hpGain}.` });
+    }
+    if (loaded.levelAdvancements?.length) root.HolodekSfx?.play?.('levelup');
   }
   async function load(slot, checksum) {
     if (working) throw Error('Wait for the current save or load.'); working = true;

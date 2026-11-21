@@ -135,7 +135,9 @@ function install(app, options) {
       let audio = null, warning = null;
       try { audio = await options.onRestored?.(p); } catch (e) { warning = 'The adventure loaded, but audio could not be rebuilt: ' + e.message; console.warn('[GameLoadAudio]', e.message); }
       const geo = p.roomKey, dungeon = state.getRoomDungeon(state.getLastCoords());
-      return { loaded: true, checksum: envelope.checksum, browser: p.browser, runId: p.runId, roomKey: geo, audio, warning, characterTraits,
+      return { loaded: true, checksum: envelope.checksum,
+        browser: require('./retort/experience').syncBrowser(p.browser, state.getUpdatedGameConsole()),
+        levelAdvancements: state.takeLevelAdvancements(), runId: p.runId, roomKey: geo, audio, warning, characterTraits,
         floorContext:state.getActiveCityFloor?.()||null,floorToken:require('./retort/hostLocalFloors').token(state),
         updatedGameConsole: state.getUpdatedGameConsole(), roomNameDatabaseString: state.getRoomNameDatabase(),
         combatCharactersString: state.getCombatCharactersString(), dungeon, population: state.getRoomPopulation(geo) };

@@ -5560,7 +5560,8 @@ this.spriteProgram = createProgram(gl, spriteVs, spriteFs);
       this._citySkylineLod ||= {};
       const citySkyline=window.CitySkyline?.collect(dungeon,{x:playerWorldX,y:playerWorldY},this._citySkylineLod,
         {visible:bounds=>this.isVoxelBoxVisible(bounds.position,bounds.size,voxelCamera)});
-      for (const part of dungeon.sceneStructures || []) {
+      const encounterLandmarks = window.OutdoorDiscovery?.landmarkParts?.(dungeon, window.DungeonLife?.population()) || [];
+      for (const part of [...(dungeon.sceneStructures || []), ...encounterLandmarks]) {
         if(citySkyline?.replaced.has(part))continue;
         const p = part.position, s = part.size;
         if (!p || !s || ![p.x, p.y, p.z, s.x, s.y, s.z].every(Number.isFinite) ||

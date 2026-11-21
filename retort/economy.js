@@ -15,6 +15,7 @@ const World = require('../assets/worldInteractionUi');
 const Discovery = require('../assets/outdoorDiscovery');
 const Divinity = require('./divineEncounters');
 const Pantheon = require('../assets/pantheonCharacters');
+const Limits = require('./partyLimits');
 const field = (text, label) => String(text).match(new RegExp('^' + label + ':[ \\t]*([^\\r\\n]*)', 'm'))?.[1]?.trim() || '';
 function write(text, label, value) {
   const pattern = new RegExp('^' + label + ':[^\\r\\n]*', 'm');
@@ -62,7 +63,7 @@ function addItem(text, item) {
   item = { ...item, attack_modifier: item.attack_modifier ?? item.attack ?? 0, damage_modifier: item.damage_modifier ?? item.damage ?? 0 };
   delete item.economyItemId; delete item.quantity;
   const names = namesOf(text), props = propertiesOf(text);
-  if (names.length >= 25) throw Error('The party inventory is full.');
+  if (names.length >= Limits.inventoryLimit(text)) throw Error('The party inventory is full.');
   names.push(item.name);
   if (!props.some(p => R.key(p.name) === R.key(item.name))) props.push({ ...item });
   return inventoryText(text, names, props);
@@ -656,7 +657,7 @@ function refresh(state) {
         a.wallet.silver = 0; a.wallet.looted = true;
       }
       const items = a.inventory || [];
-      while (items.length && namesOf(text).length < 25) text = addItem(text, items.shift());
+      while (items.length && namesOf(text).length < Limits.inventoryLimit(text)) text = addItem(text, items.shift());
       a.possessionsPooled = !items.length; room.inhabitants = population;
       changed ||= book.silver !== oldSilver || namesOf(text).length !== oldInventoryCount || a.possessionsPooled !== wasPooled;
       if (book.silver > oldSilver) notices.push(`${a.name}'s ${book.silver - oldSilver} silver pieces are added to the party balance.`);
@@ -670,7 +671,7 @@ function refresh(state) {
         R.key(r.item) === R.key(mission.item) && [mission.recipient, mission.originalRecipient, ...(mission.assistants || [])].some(n => R.key(r.recipient) === R.key(n))&&
         (mission.type!=='delivery'||mission.issued&&r.minorMissionId===mission.id&&r.at>=mission.issuedAt));
       if (assessment ? !mission.targets?.length || !assessment.progress.eligible : !receipt) continue;
-      if (namesOf(text).length + (mission.escrowItems?.length || 0) > 25) { mission.pendingReward = true; continue; }
+      if (namesOf(text).length + (mission.escrowItems?.length || 0) > Limits.inventoryLimit(text)) { mission.pendingReward = true; continue; }
       const paidSilver = mission.escrowSilver || 0, paidItems = (mission.escrowItems || []).map(item => item.name);
       for (const item of mission.escrowItems || []) text = addItem(text, item);
       mission.escrowItems = []; delete mission.pendingReward;

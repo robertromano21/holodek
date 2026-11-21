@@ -93,6 +93,7 @@ test('the actual input route returns recovery with the error, without regenerati
   const start=source.indexOf("app.post('/processInput7',"),end=source.indexOf('// New endpoint:',start);
   const tasks=new Map();let handler,calls=0,code,receipt;
   vm.runInNewContext(source.slice(start,end),{app:{post:(url,fn)=>{handler=fn}},sharedState:f.state,tasks,
+    pendingCommandReceipts:new Set(),scheduleQuestStepHandoff(){},
     inputTaskInFlight:false,npcAutonomyTickInFlight:false,Date,console:{log(){},info(){},warn(){},error(){}},
     require:id=>{assert.equal(id,'./retort/roomTravelRecovery');return Recovery;},broadcast(){},
     actionDice:{end(){}},retortWithUserInput:async()=>{calls++;throw Object.assign(Error('Concurrent room change: 0,1,0.monsters.inRoom'),{code:'ROOM_BUILD_CONFLICT'});}});

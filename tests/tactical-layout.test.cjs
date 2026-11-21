@@ -100,7 +100,7 @@ function fixture({ active = true, zoom = 1 } = {}) {
     cameras: { main: { zoom, setZoom(value) { this.zoom = value; zooms.push(value); } } },
     make: { graphics: () => gfx }, renderRT: { draw() {}, clear() {} }, actorRT: { draw() {}, clear() {} } };
   const nodes = new Map();
-  const element = () => ({ style: {}, children: [], addEventListener() {}, setAttribute() {}, appendChild(child) { this.children.push(child); if (child.id) nodes.set(child.id, child); }, remove() { nodes.delete(this.id); } });
+  const element = () => ({ style: {}, children: [], addEventListener() {}, setAttribute() {}, replaceChildren() { this.children = []; }, appendChild(child) { this.children.push(child); if (child.id) nodes.set(child.id, child); }, remove() { nodes.delete(this.id); } });
   const classes = new Set();
   const box = { ...element(), getBoundingClientRect: () => ({ width: 0 }), classList: {
     add(...values) { values.forEach(v => classes.add(v)); }, remove(...values) { values.forEach(v => classes.delete(v)); },

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 function mount() {
-  const elements = new Map(), events = {}, calls = [];
+  const elements = new Map(), events = {}, calls = [], readyCalls = [];
   for (const id of ['game-menu', 'game-menu-toggle', 'combat-mode-toggle', 'open-combat-button', 'open-dungeon-button',
     'dungeon-test-button', 'play-music-btn', 'phaser-popup', 'game-log-popup', 'combat-popup', 'combat-mode-select']) {
     elements.set(id, { id, style: {}, hidden: false, offsetWidth: 80, attrs: {}, events: {}, children: [],
@@ -12,13 +12,14 @@ function mount() {
       appendChild(child) { this.children.push(child); }, contains(target) { return target === this || this.children.includes(target); } });
   }
   const document = { getElementById: id => elements.get(id), addEventListener: (name, fn) => { events[name] = fn; } };
-  const window = { dungeonRunId: 'run-a', innerWidth: 1000, innerHeight: 800, addEventListener() {} };
+  const window = { dungeonRunId: 'run-a', innerWidth: 1000, innerHeight: 800, addEventListener() {},
+    CurrentTasksUi: { onDungeonReady: dungeon => readyCalls.push(dungeon) } };
   for (const [action, id] of [['togglePopup', 'phaser-popup'], ['toggleCombatPopup', 'combat-popup'], ['toggleGameLogPopup', 'game-log-popup']]) {
     window[action] = () => { calls.push(action); elements.get(id).style.display = 'block'; };
   }
   vm.runInNewContext(fs.readFileSync(require.resolve('../assets/gameMenuUi'), 'utf8'), { document, window });
   events.DOMContentLoaded();
-  return { window, elements, events, calls };
+  return { window, elements, events, calls, readyCalls };
 }
 test('hamburger gathers existing controls without replacing handlers, and closes on action/outside/Escape', () => {
   const { elements, events } = mount(), menu = elements.get('game-menu'), toggle = elements.get('game-menu-toggle');
@@ -32,17 +33,19 @@ test('hamburger gathers existing controls without replacing handlers, and closes
   toggle.events.click(); menu.events.click({ target: { closest: () => ({}) } }); assert.equal(menu.hidden, true);
 });
 test('first playable dungeon opens the three windows only once per run and honors No Combat Map', () => {
-  const { window, elements, calls } = mount(), d = { layout: { width: 64, height: 64 }, start: { x: 32, y: 48 }, cells: { '32,48': { tile: 'floor' } }, _meta: { runId: 'run-a' } };
+  const { window, elements, calls, readyCalls } = mount(), d = { layout: { width: 64, height: 64 }, start: { x: 32, y: 48 }, cells: { '32,48': { tile: 'floor' } }, _meta: { runId: 'run-a' } };
   window.GameMenuUi.onDungeonReady(null); assert.equal(calls.length, 0);
   window.GameMenuUi.onDungeonReady({ ...d, cells: {} }); assert.equal(calls.length, 0);
   window.GameMenuUi.onDungeonReady({ ...d, _meta: { runId: 'stale' } }); assert.equal(calls.length, 0);
   window.GameMenuUi.onDungeonReady(d); assert.equal(calls.length, 3);
+  assert.deepEqual(readyCalls, [d]);
   elements.get('game-log-popup').style.display = 'none';
   window.GameMenuUi.onDungeonReady(d); assert.equal(calls.length, 3); assert.equal(elements.get('game-log-popup').style.display, 'none');
   window.dungeonRunId = 'run-b'; elements.get('combat-mode-select').value = 'No Combat Map';
   elements.get('combat-popup').style.display = 'none';
   window.GameMenuUi.onDungeonReady({ ...d, _meta: { runId: 'run-b' } });
   assert.equal(calls.length, 4); assert.equal(elements.get('combat-popup').style.display, 'none');
+  assert.equal(readyCalls.length, 2);
 });
 test('real page retains handlers, has Map in the menu, and places log bottom-right/combat top-left', () => {
   const html = fs.readFileSync(require.resolve('../assets/index.html'), 'utf8');

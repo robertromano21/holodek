@@ -21,6 +21,24 @@ test('missing biographies stay explicitly pending, never become stock personal h
   assert.equal(profile.history, ''); assert.equal(P.complete(profile), false);
   assert.ok(profile.history.length <= 600 && profile.personality.length <= 220); assert.equal(JSON.stringify(actor), before);
 });
+test('authored race prose is stored in profile metadata and older saved sheets keep a concise race label', () => {
+  const full='Gloam-scaled drakekin, a wingless descendant of lesser dragons who learned threshold customs';
+  const row={ name:'Marruk Duskward', race:full, className:'Sentinel', allegiance:'Friendly',
+    profile:{personality:'Patient.',voice:'Quiet.',history:'Watched the threshold.',motivation:'Protect arrivals.'} };
+  const normalized=I.normalizeDescriptors([row])[0];
+  assert.equal(normalized.race,'Gloam-scaled drakekin');
+  assert.match(normalized.profile.raceDescription,/wingless descendant/);
+  const old=I.createPopulation('0,0,0',[{...row,race:'Gloam-scaled drakekin'}],{starting:true});
+  old.actors['Marruk Duskward'].race=full;
+  old.actors['Marruk Duskward'].starterRecruitmentRole='guardian';
+  old.actors['Marruk Duskward'].recruitable=false;
+  const actor={name:'Marruk Duskward',type:'monster',hp:12,race:full};
+  I.attach([actor],old);
+  assert.equal(actor.race,'Gloam-scaled drakekin');
+  assert.match(actor.originProfile.raceDescription,/wingless descendant/);
+  assert.equal(actor.starterRecruitmentRole,'guardian');
+  assert.equal(actor.recruitable,false);
+});
 test('party-mode backgrounds use one batch for random companions and keep Mortacia canonical', async () => {
   const characters = [{ Name: 'Mortacia' }, { Name: 'Lysa', Race: 'Elf', Class: 'Scholar' }, { Name: 'Borin', Race: 'Dwarf', Class: 'Mason' }];
   let requests = 0; const prompts = [];

@@ -112,6 +112,7 @@
     if (controls.some(([id, action]) => !document.getElementById(id) || typeof root[action] !== 'function')) return;
     startedRun = runId;
     for (const [id, action] of controls) if (document.getElementById(id).style.display !== 'block') root[action]();
+    root.CurrentTasksUi?.onDungeonReady?.(dungeon);
   }
   root.GameMenuUi = { onDungeonReady, setOpen, setStonework, setStoneworkClosure, getStoneworkStatus };
   document.addEventListener('DOMContentLoaded', init);

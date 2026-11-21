@@ -46,7 +46,7 @@ function tacticalFixture() {
   vm.runInNewContext(fs.readFileSync('assets/combatTacticalUi.js', 'utf8'), { window, document,
     fetch: async (url, init) => { posts.push(JSON.parse(init.body)); return { ok: true, json: async () => ({ turn }) }; } });
   const ui = window.CombatTacticalUi; ui.changeFloor(dungeon.geoKey); ui.receive({ active: { kind: 'combat', turn } });
-  return { ui, window, pc, ally, posts, scene };
+  return { ui, window, document, pc, ally, posts, scene };
 }
 test('WASD and arrow movement coexist with click movement even after a combat button has focus', async () => {
   const f = tacticalFixture();
@@ -64,6 +64,27 @@ test('finding a dying companion pans only the map, retains PC coordinates and en
   const player = f.ui.occupants({ ...f.scene._lastDungeonDraw, pos: { x: 20.5, y: 20.5 } }).find(a => a.name === 'PC');
   assert.equal(player.x, 3); assert.equal(player.y, 4); assert.equal(f.ally.state, 'Dying');
   f.ui.changeFloor('1,0,1'); assert.equal(f.ui.active(), false);
+});
+test('off-map companions have a visible locator and return-to-player control', () => {
+  const f = tacticalFixture(), nodes = new Map();
+  const element = tag => ({ tag, children: [], listeners: {}, setAttribute() {},
+    appendChild(child) { this.children.push(child); if (child.id) nodes.set(child.id, child); },
+    replaceChildren() { this.children = []; }, addEventListener(name, handler) { this.listeners[name] = handler; } });
+  const popup = element('div');
+  f.document.getElementById = id => id === 'combat-popup' ? popup : nodes.get(id);
+  f.document.createElement = element;
+  const draw = { ...f.scene._lastDungeonDraw, viewRadius: 8 };
+  assert.deepEqual(f.ui.offMapParty(draw).map(actor => actor.name), ['Ally']);
+  f.ui.updateOffMapParty(draw);
+  const bar = nodes.get('combat-offmap-party');
+  assert.equal(bar.hidden, false);
+  assert.match(bar.children[1].textContent, /Ally \(23 tiles\)/);
+  bar.children[1].listeners.click();
+  const allyDraw = { ...draw, pos: f.ui.mapCenter(draw.pos) };
+  assert.deepEqual(f.ui.offMapParty(allyDraw).map(actor => actor.name), ['PC']);
+  f.ui.updateOffMapParty(allyDraw);
+  bar.children[1].listeners.click();
+  assert.equal(f.ui.mapCenter(draw.pos).x, f.pc.mazeX + .5);
 });
 test('retreat never offers opportunity attacks against zero-HP allies', () => {
   const hostile = { name: 'Guard', hp: 10, type: 'monster', state: 'Hostile', x: 1, y: 1 };

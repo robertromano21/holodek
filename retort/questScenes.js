@@ -2,6 +2,7 @@
 const { randomUUID } = require('node:crypto');
 const I = require('../assets/dungeonInhabitants');
 const Inventory = require('../assets/inventoryUi');
+const Limits = require('./partyLimits');
 const Readables = require('../assets/readableItems');
 const Pantheon = require('../assets/pantheonCharacters');
 const Factions = require('./factionMemory');
@@ -9,6 +10,7 @@ const Defeats = require('./questDefeatEvidence');
 const { prepare: prepareRead } = require('./readableActions');
 const { isReservedBossKeyName } = require('./bossGate');
 const Q = () => require('./questProgress');
+const DialogueAudience = require('../assets/dialogueAudience');
 const key = s => String(s || '').trim().toLowerCase();
 const field = (text,label) => String(text).match(new RegExp('^'+label+':[ \\t]*([^\\r\\n]*)','m'))?.[1]?.trim() || '';
 const write = (text,label,value) => text.replace(new RegExp('^'+label+':[^\\r\\n]*','m'), () => label+': '+value);
@@ -171,6 +173,7 @@ function goal(task,database,text) {
 function transition(record,stage,next,choice=null,evidence={}) {
   record.history.push({ id: randomUUID(), source:'engine-quest-stage-v1',from:stage.id,to:next,choice,
     evidence:{...evidence,kind:stage.kind},at:Date.now() });
+  delete record.contactConversation;
   record.stage=next; record.revision++; record.completed=next==='complete';
 }
 function active(state) {
@@ -221,8 +224,10 @@ function describe(task,database) {
   const r=runtime(task,database),stage=task.story.stages.find(s=>s.id===(r?.stage||'hook'));
   if(!stage)return '';
   if(task.story.family==='regional-v1') {
+    const spoken=r?.contactConversation?.stageId===stage.id;
     const action=stage.kind==='read'?`Read "${stage.name}"`:stage.kind==='encounter'?`Defeat ${stage.targets.join(' and ')}`:
-      stage.kind==='escort'?`Escort ${stage.actor} alive, in the party`:stage.kind==='objective'?stage.text:stage.kind==='complete'?'Regional obligation resolved':`Quest Conversation with ${stage.actor}`;
+      stage.kind==='escort'?`Escort ${stage.actor} alive, in the party`:stage.kind==='objective'?stage.text:stage.kind==='complete'?'Regional obligation resolved':
+      spoken?`${stage.id==='resolution'?'Choose the conclusion':'Choose how to respond'} with ${stage.actor}`:`Speak with ${stage.actor}`;
     const dead=stage.actor&&stage.fallback&&(database[stage.roomKey]?.inhabitants?.actors?.[stage.actor]?.status==='dead'||roomSheets(database[stage.roomKey]).some(a=>a.name===stage.actor&&I.state(a)==='Dead'));
     return `${task.story.title}: ${dead?'Use "'+stage.fallback.name+'" after '+stage.actor+'\'s death':action} in ${database[stage.roomKey]?.name} (${stage.roomKey}). `+
       'Reading, combat, escort arrival or the alternate prison testimony, and an explicit faction decision must be verified. '+
@@ -233,8 +238,9 @@ function describe(task,database) {
   const speaker=binding?Q().deliveryRecipient(task,database,binding).name:stage.actor;
   const fallback=stage.actor && !Q().deliveryBindings(task).some(b=>b.recipient===stage.actor) &&
     (database[stage.roomKey]?.inhabitants?.actors?.[stage.actor]?.status==='dead'||roomSheets(database[stage.roomKey]).some(a=>a.name===stage.actor&&I.state(a)==='Dead'));
+  const spoken=r?.contactConversation?.stageId===stage.id;
   const action=fallback?`Read "${task.story.fallback.name}" to continue after ${stage.actor}'s death`:stage.kind==='read'?`Read "${stage.name}"`:stage.kind==='encounter'?`Defeat or recruit ${stage.targets.join(' and ')}`:
-    stage.kind==='objective'?stage.text:stage.kind==='complete'?'Story resolved':stage.actor?`Speak with ${speaker}`:`Read "${stage.name}" and close the record`;
+    stage.kind==='objective'?stage.text:stage.kind==='complete'?'Story resolved':spoken?`${stage.id==='resolution'?'Choose the conclusion':'Choose how to respond'} with ${speaker}`:stage.actor?`Speak with ${speaker}`:`Read "${stage.name}" and close the record`;
   const encounter=task.story.stages.find(s=>s.kind==='encounter'),resolution=task.story.stages.find(s=>s.id==='resolution');
   const finalBinding=Q().deliveryBindings(task).find(b=>b.recipient===resolution.actor&&b.coords===resolution.roomKey);
   const finalDead=!finalBinding&&resolution.actor&&(database[resolution.roomKey]?.inhabitants?.actors?.[resolution.actor]?.status==='dead'||
@@ -259,7 +265,7 @@ function context(state,a,actorName,stage=null) {
   if(actorName&&key(actorName)!==key(name)&&key(actorName)!==key(writingName))return {error:'That character has no interaction in this quest stage.'};
   if(name) {
     const p=pc.mazePoint||{x:pc.mazeX+.5,y:pc.mazeY+.5},reach=actor&&I.dialogueReach(dungeon,actor,p);
-    if(!actor||!I.isPresent(actor,pop)||actor.discoveryState==='pending'||!reach?.lineOfSight||!reach.canSpeak||reach.distance>3)
+    if(!actor||!I.isPresent(actor,pop)||actor.discoveryState==='pending'||!reach?.lineOfSight||!reach.canSpeak)
       return {error:`Move closer to ${name}; this scene needs a living, visible participant.`};
   } else if(writingName) {
     const plan=prepareRead({input:'read '+writingName,consoleText:text,database:a.database,dungeon,actor:pc,geoKey});
@@ -290,6 +296,24 @@ function onDialogue(state,event,broadcast) {
     if(onEncounter(state,row.speaker,broadcast))return true;
   }
   return false;
+}
+function dialogueOffer(state,input,dialogue) {
+  if(!Array.isArray(dialogue)||!dialogue.length)return null;
+  const a=refresh(state),s=a?.task.story.stages.find(stage=>stage.id===a.record.stage);
+  if(s?.kind!=='dialogue'||!s.actor)return null;
+  const c=context(state,a,s.actor);
+  if(c.error||!c.actor)return null;
+  const audience=DialogueAudience.resolve(input,c.roster,[c.actor.name]);
+  if(!audience.directed||!audience.responders.some(name=>key(name)===key(c.actor.name)))return null;
+  if(!dialogue.some(row=>key(row.speaker)===key(c.actor.name)&&typeof row.line==='string'&&row.line.trim()&&
+    (!row.recipient||key(row.recipient)==='pc'||key(row.recipient)===key(c.pc.name))))return null;
+  if(a.record.contactConversation?.stageId!==s.id) {
+    a.record.contactConversation={source:'engine-quest-contact-v1',stageId:s.id,actor:c.actor.name,
+      roomKey:c.geoKey,runId:state.getDungeonRunId(),at:Date.now()};
+    state.setRoomNameDatabase(JSON.stringify(a.database));
+  }
+  return {runId:state.getDungeonRunId(),geoKey:c.geoKey,actor:c.actor.name,storyId:a.task.story.id,
+    stageId:s.id,revision:a.record.revision};
 }
 function view(state,actorName,broadcast) {
   const a=refresh(state);if(!a)return {error:'No staged quest is active.'};
@@ -326,8 +350,10 @@ function view(state,actorName,broadcast) {
     options.push({id:'attack:'+name,label:'Attack '+name,action:'attack',target:name});
   // Only an explicitly opened, validated conversation delivers the hook; ordinary view/poll calls stay silent.
   if(s.kind==='dialogue')onEncounter(state,c.actor?.name,broadcast);
+  const contactSpoken=a.record.contactConversation?.stageId===s.id;
   return {scene:{storyId:a.task.story.id,title:a.task.story.title,stageId:s.id,revision:a.record.revision,
     roomKey:s.roomKey,actor:c.actor?.name||null,text:c.dead?`${s.actor} has died. The surviving ${c.writingName} records the remaining obligation.`:
+      contactSpoken?`You have spoken with ${c.actor.name}. ${s.id==='resolution'?'Choose how to conclude the quest.':'Choose how to respond.'}`:
       s.actor&&c.actor&&s.actor!==c.actor.name?s.text.replace(s.actor+':',c.actor.name+':')+'\nActing for '+s.actor+'.':s.text,
     options,description:describe(a.task,a.database)}};
 }
@@ -413,8 +439,37 @@ function choose(state,service,request,broadcast) {
     if(option.action==='receive'&&!transfer.length)return {error:'That item is no longer in this character\'s inventory.',status:409};
     if(transfer.some(o=>!o.name||isReservedBossKeyName(a.database,o.name)||items.some(n=>key(n)===key(o.name)))||
       new Set(transfer.map(o=>key(o.name))).size!==transfer.length)return {error:'The transfer would duplicate or conflict with a carried item. Choose another conclusion.',status:409};
-    if(option.action==='recruit'&&I.parseSheets(text,'NPCs in Party').length>=12)return {error:'The party is full; conclude the bargain separately instead.',status:409};
-    if(items.length+transfer.length>25)return {error:'The party cannot carry that many loose items. Make room or choose a separate conclusion.',status:409};
+    if(option.action==='recruit'&&!Limits.canRecruit(text))return {error:'The party is full (8 members); conclude the bargain separately instead.',status:409};
+    const Economy=require('./economy'),incoming=option.action==='recruit'?1:0;
+    const limit=Limits.inventoryLimit(text,incoming),required=Math.max(0,items.length+transfer.length-limit);
+    const eligible=items.map((name,index)=>({name,index})).filter(row=>
+      !Economy.protectedItem(state,a.database,properties.find(p=>key(p.name)===key(row.name))||{name:row.name,type:'other'}));
+    const selected=request.dropItems;
+    if(required>0) {
+      if(!Array.isArray(selected)||selected.length!==required||
+        selected.some(row=>!row||!Number.isInteger(row.index)||typeof row.name!=='string'||
+          !eligible.some(item=>item.index===row.index&&item.name===row.name))||
+        new Set(selected.map(row=>row.index)).size!==selected.length)
+        return {error:`Make room for ${required} loose ${required===1?'item':'items'} before this handoff.`,status:409,
+          code:'inventory_capacity',required,limit,eligible};
+    } else if(selected?.length)return {error:'The inventory changed; reopen this choice.',status:409};
+    if(required) {
+      const room=a.database[c.geoKey];
+      Economy.registerGround(room,text,c.geoKey);
+      room.objects ||= [];
+      for(const {index} of [...selected].sort((x,y)=>y.index-x.index)) {
+        const [name]=items.splice(index,1),item=properties.find(p=>key(p.name)===key(name));
+        const saved=item?structuredClone(item):{name,type:'other'};
+        const ground=room.objects.find(o=>key(o.name)===key(name));
+        if(ground)ground.quantity=(ground.quantity||1)+1;
+        else room.objects.push({...saved,quantity:1});
+        if(!items.some(n=>key(n)===key(name))) {
+          const propertyIndex=properties.findIndex(p=>key(p.name)===key(name));
+          if(propertyIndex>=0)properties.splice(propertyIndex,1);
+        }
+      }
+      text=Economy.syncGround(text,room);
+    }
     for(const item of transfer){items.push(item.name);properties.push(structuredClone(item));}
     c.record.inventory=loose.filter(o=>!transfer.includes(o));text=inventoryWrite(text,items,properties);
     if(option.action==='receive')content=`${c.actor.name} gives you the ${option.item}.`;
@@ -452,4 +507,4 @@ function choose(state,service,request,broadcast) {
   } else refresh(state);
   return {content,actionOnly:true,population:c.population};
 }
-module.exports={compile,valid,runtime,isComplete,describe,refresh,view,choose,onRead,onEncounter,onDialogue,recruitmentGuard};
+module.exports={compile,valid,runtime,isComplete,describe,refresh,view,choose,onRead,onEncounter,onDialogue,dialogueOffer,recruitmentGuard};

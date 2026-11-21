@@ -26,6 +26,15 @@ function archive(database, task) {
       'Rescued and escorted alive':'Recovered prison testimony; rescue not completed'):null });
   if (records.length > 64) records.shift();
 }
+function stageAction(stage,spoken=false) {
+  return stage?.kind === 'read' ? `Read "${stage.name}"` :
+    stage?.kind === 'encounter' ? `Defeat or recruit ${(stage.targets || []).join(' and ')}` :
+    stage?.kind === 'escort' ? `Escort ${stage.actor} alive` :
+    stage?.kind === 'objective' ? stage.text :
+    stage?.kind === 'complete' ? 'Resolve the story' :
+    spoken && stage?.actor ? `${stage.id==='resolution'?'Choose the conclusion':'Choose how to respond'} with ${stage.actor}` :
+    stage?.actor ? `Speak with ${stage.actor}` : stage?.name ? `Read "${stage.name}"` : null;
+}
 function project(state) {
   const database = JSON.parse(state.getRoomNameDatabase() || '{}'), tasks = state.getCurrentTasks?.() || [], index = state.getCurrentTaskIndex?.() || 0;
   const task = tasks[index], root = database['0,0,0'] || {}, record = task?.story && Scenes().runtime(task, database);
@@ -34,18 +43,26 @@ function project(state) {
   const archive=(root.adventureJournal||[]).filter(r=>r.source==='engine-journal-v1').slice(-32);
   const facts=[...archive.flatMap(r=>r.facts||[]),...factsFor(task,database,history)].slice(-64);
   const rumor = task?.story?.rumor;
+  const stage = task?.story?.stages?.find(s => s.id === (record?.stage || 'hook'));
   return { runId: state.getDungeonRunId(), quest: state.getCurrentQuest?.() || 'No main quest yet.', step: index + 1,
+    pendingNextStep: index > 0 && index < 3 && !state.getQuestSeeded?.() && tasks[index-1]?.status === 'Completed',
     objective: task ? { title: task.story?.title || task.type, description: task.desc, requirements: Q.describeQuestRequirements(task, database),
-      status: task.status || 'Pending', verified: task.progress?.satisfied || 0 } : null,
+      status: task.status || 'Pending', verified: task.progress?.satisfied || 0,
+      nextAction: stageAction(stage,record?.contactConversation?.stageId===stage?.id), room: stage?.roomKey ? database[stage.roomKey]?.name || null : null,
+      roomKey: stage?.roomKey || null } : null,
     route: known ? (task.story?.stages || []).filter(s => s.kind !== 'complete').map(s => ({ stage: s.id,
       room: database[s.roomKey]?.name, roomKey: s.roomKey, actor: s.actor || null,
+      action: stageAction(s,s.id===record.stage&&record?.contactConversation?.stageId===s.id),
       status: s.id === record.stage ? 'Current' : visited.has(s.id) ? 'Visited' : 'Planned' })) : [],
     facts, rumors: [...archive.flatMap(r=>r.rumors||[]),...(known && rumor ? [{ text: rumor.text, source: rumor.source,
       status: history.some(h => h.from === rumor.resolvedBy) ? 'Checked against the records' : 'Unverified; not a completion requirement' }] : [])].slice(-24),
     factions: Factions.project(database), history: archive,
     contracts: Object.values(database).flatMap(r => Object.values(r?.minorMissions || {}))
       .filter(m => ['accepted', 'completed'].includes(m.status) || m.source==='engine-resident-favor-v1' && ['offered','failed'].includes(m.status)).slice(-32)
-      .map(m => ({ description: m.description, status: m.status, recipient: m.recipient, room: database[m.roomKey]?.name,
+      .map(m => ({ id: m.id, title: m.title || m.arc?.title || null, description: m.description,
+        request: m.requestDescription || m.description, status: m.status, recipient: m.recipient,
+        room: database[m.roomKey]?.name || m.roomName || null, roomKey: m.roomKey || null,
+        readyToReport: !!m.readyToReport, source: m.source,
         ...(m.source==='engine-resident-favor-v1'?{progress:m.progress,reward:m.reward,recruited:!!m.recruitedAt}: {}) })) };
 }
 module.exports = { archive, project };

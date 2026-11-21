@@ -13,7 +13,23 @@
   function isVisible(dungeon,name){return room===dungeon&&visible.has(key(name));}
   function hasDiscovered(dungeon,name){return !!dungeon?.objectDiscoveries?.names?.includes(key(name));}
   function snapshot(dungeon) {
-    return room === dungeon && view ? { camera: { ...view }, names: [...visible] } : null;
+    return room === dungeon && view ? { camera: { ...view }, names: [...visible],
+      fresh: (dungeon.objectDiscoveries?.pending || []).filter(name => visible.has(name)) } : null;
+  }
+  function acknowledge(dungeon, awards) {
+    if (room !== dungeon || !Array.isArray(awards)) return;
+    for (const award of awards) {
+      const name = key(award.name), pending = dungeon.objectDiscoveries?.pending;
+      if (!pending?.includes(name)) continue;
+      pending.splice(pending.indexOf(name), 1);
+      const item = dungeon.sceneObjects?.find(row => key(row.name) === name);
+      const icon = root.SceneItems?.createItemCanvas?.(item)?.toDataURL?.('image/png');
+      const reward = award.xp > 0 ? ` ${award.members} party member${award.members === 1 ? '' : 's'} gain ${award.xp} XP each.` : '';
+      root.DungeonActionNotices?.receive?.({ id: 'object:' + dungeon.geoKey + ':' + name, runId: root.dungeonRunId,
+        geoKey: dungeon.geoKey, kind: 'object-discovered', title: award.name,
+        message: 'Discovered in view. Walk closer to inspect or take it.' + reward, icon });
+    }
+    root.persistDungeonObjectDiscoveries?.(dungeon);
   }
   function takeRequest(dungeon, command) {
     const match = /^\s*(?:take|pick\s+up|collect)\s+(.+?)\s*$/i.exec(command);
@@ -55,18 +71,17 @@
     room=dungeon;visible=next;
     if(changed)refreshConsole();
     if(!next.size)return [];
-    dungeon.objectDiscoveries||={version:1,names:[]};
+    dungeon.objectDiscoveries||={version:1,names:[],pending:[]};
+    dungeon.objectDiscoveries.pending ||= [];
     const fresh=targets.filter(t=>t.type==='item'&&!hasDiscovered(dungeon,t.label));
     for(const target of fresh){
       const name=key(target.label);if(hasDiscovered(dungeon,name))continue;
       dungeon.objectDiscoveries.names.push(name);
-      const icon=root.SceneItems?.createItemCanvas?.(target.item)?.toDataURL?.('image/png');
-      root.DungeonActionNotices?.receive?.({id:'object:'+dungeon.geoKey+':'+name,runId:root.dungeonRunId,geoKey:dungeon.geoKey,
-        kind:'object-discovered',title:target.label,message:'Discovered in view. Walk closer to inspect or take it.',icon});
+      if (!dungeon.objectDiscoveries.pending.includes(name)) dungeon.objectDiscoveries.pending.push(name);
     }
     if(fresh.length){root.persistDungeonObjectDiscoveries?.(dungeon);root.DungeonExplorationMap?.refresh?.();}
     return fresh;
   }
   function reset(){room=null;visible=new Set();view=null;}
-  return{update,isVisible,hasDiscovered,countRemaining,refreshConsole,reset,snapshot,takeRequest};
+  return{update,isVisible,hasDiscovered,countRemaining,refreshConsole,reset,snapshot,acknowledge,takeRequest};
 });

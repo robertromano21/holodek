@@ -63,6 +63,7 @@
     }
     const event = await post('/economy/action', { ...(request.kind === 'take' ? ctx : observer()), ...request, revision: balance.revision,
       nonce: request.nonce || root.crypto?.randomUUID?.() || 'transaction:' + Date.now() + ':' + Math.random().toString(36).slice(2) });
+    if (sameRoom(ctx) && event.itemExperience?.length) root.ObjectDiscovery?.acknowledge?.(root.currentDungeon, event.itemExperience);
     if (sameRoom(ctx)) await root.applyRealtimeCombatResult?.(event);
     return event;
     });

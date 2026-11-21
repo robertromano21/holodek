@@ -13,7 +13,7 @@
     const content = document.getElementById('journal-content'); content.replaceChildren();
     const objective = data.objective;
     content.append(section('Current Adventure', [data.quest, ...(objective ? [objective.title, objective.description, objective.requirements] :
-      [data.step>1?'The next quest step will be prepared on your next game command.':'Explore beyond the entrance to discover the first obligation.'])]));
+      [data.pendingNextStep?'Preparing the next quest step now.':data.step>1?'No further quest step is pending.':'Explore beyond the entrance to discover the first obligation.'])]));
     content.append(section('Planned Route', data.route.map(r => `${r.status}: ${r.room} (${r.roomKey})${r.actor ? ' - ' + r.actor : ''}`)));
     content.append(section('Confirmed Facts', data.facts.map(f => `${f.title}${f.room ? ' - ' + f.room : ''}\n${f.text}`)));
     content.append(section('Rumors', data.rumors.map(r => `${r.source}: ${r.text}\n${r.status}`)));

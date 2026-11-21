@@ -1,5 +1,5 @@
 /* Pixel chrome only. Never rasterize text, form controls, or a whole window. */
-:is(#phaser-popup, #game-log-popup, #combat-popup, #party-popup, #dungeon-popup,
+:is(#phaser-popup, #game-log-popup, #current-tasks-console, #combat-popup, #party-popup, #dungeon-popup,
   #inventory-popup, #journal-popup, #exploration-map-popup, #game-model-popup,
   #party-spellbook-popup, #combat-turn-popup, #game-menu, #chatbotcontainer,
   #dungeon-compass, .popup-container, dialog, #dungeon-action-notice,
@@ -10,7 +10,7 @@
   box-shadow: 4px 4px 0 #000b !important;
 }
 
-:is(#phaser-header, #game-log-header, #combat-header, .inventory-header,
+:is(#phaser-header, #game-log-header, #current-tasks-heading, #combat-header, .inventory-header,
   .exploration-map-header) {
   background: linear-gradient(#65655d 0 3px, #42423e 3px calc(100% - 3px), #181818 calc(100% - 3px)) !important;
   border-radius: 0 !important;

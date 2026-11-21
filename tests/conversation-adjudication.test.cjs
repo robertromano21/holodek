@@ -8,24 +8,24 @@ function fixtureFrom(file){
 }
 const input="ask Ilyra what the child's name was and what was done to lay the child to rest after the fever was contained";
 const name='Ilyra Venn';
-function request({mixed=false}={}){
+function request({mixed=false,actorName=name}={}){
   const f=fixtureFrom('cotg-starter-recruitment'),old='Vyth Aerir';
-  const record=f.p.actors[old];delete f.p.actors[old];f.p.actors[name]={...record,name,sheet:record.sheet.replaceAll(old,name)};
-  for(const group of f.p.groups)group.members=group.members.map(n=>n===old?name:n);
-  f.p.starterRecruitment.favorActor=name;f.state.setUpdatedGameConsole(f.state.getUpdatedGameConsole().replaceAll(old,name));
-  f.state.setCombatCharactersString(JSON.stringify(JSON.parse(f.state.getCombatCharactersString()).map(a=>a.name===old?{...a,name}:a)));
+  const record=f.p.actors[old];delete f.p.actors[old];f.p.actors[actorName]={...record,name:actorName,sheet:record.sheet.replaceAll(old,actorName)};
+  for(const group of f.p.groups)group.members=group.members.map(n=>n===old?actorName:n);
+  f.p.starterRecruitment.favorActor=actorName;f.state.setUpdatedGameConsole(f.state.getUpdatedGameConsole().replaceAll(old,actorName));
+  f.state.setCombatCharactersString(JSON.stringify(JSON.parse(f.state.getCombatCharactersString()).map(a=>a.name===old?{...a,name:actorName}:a)));
   f.change(db=>{db['0,0,0'].inhabitants=f.p;if(mixed)db['0,0,0'].objects=[{name:'loose ring',type:'other',magic:0}];});
-  const option=F.dialogueOptions(f.state,[name],{userInput:'Ask Ilyra Venn to join my party.'})[0];
-  const plan={conversation:[{target:'conversation',instruction:'Speak with Ilyra about the unnamed child, sharing a relevant memory or asking a sincere question about the child.',
-    exchange:'share_memory',successCriteria:"The player responds directly to Ilyra's concern, sharing a relevant memory or asking a sincere question about the child's identity rather than treating remembrance as resurrection."}]};
+  const option=F.dialogueOptions(f.state,[actorName],{userInput:`Ask ${actorName} to join my party.`})[0];
+  const plan={conversation:[{target:'conversation',instruction:`Speak with ${actorName} about the unnamed child, sharing a relevant memory or asking a sincere question about the child.`,
+    exchange:'share_memory',successCriteria:`The player responds directly to ${actorName}'s concern, sharing a relevant memory or asking a sincere question about the child's identity rather than treating remembrance as resurrection.`}]};
   if(mixed)plan.retrieve=[{target:option.candidates.find(c=>c.item==='loose ring').id,instruction:'Give me the loose ring as well.'}];
-  F.applyDialogue(f.state,f.service,{speaker:name,recipient:'PC',line:'An honest question about the child would help me remember. Afterward I will join you.',
+  F.applyDialogue(f.state,f.service,{speaker:actorName,recipient:'PC',line:'An honest question about the child would help me remember. Afterward I will join you.',
     socialAction:'offer-favor',playerInvited:true,favorTitle:'Remember the unnamed child',taskPlan:plan},option);
-  F.command(f.state,f.service,'accept request from '+name);
-  return {...f,mission:()=>Object.values(f.db()['0,0,0'].minorMissions).find(m=>m.type==='resident-favor')};
+  F.command(f.state,f.service,'accept request from '+actorName);
+  return {...f,actorName,mission:()=>Object.values(f.db()['0,0,0'].minorMissions).find(m=>m.type==='resident-favor')};
 }
 function decisions(f,userInput=input,verdict='fulfilled'){
-  const options=F.dialogueOptions(f.state,[name],{userInput}),checks=A.checks(options,[name]);
+  const options=F.dialogueOptions(f.state,[f.actorName],{userInput}),checks=A.checks(options,[f.actorName]);
   return {options,checks,raw:Object.fromEntries(checks.map(row=>[row.key,{verdict,excerpt:verdict==='fulfilled'?userInput:'',
     reason:verdict==='fulfilled'?"The player asks a sincere question about the child's identity, which is an allowed way to fulfill the request.":'The player has not performed the requested exchange.'}]))};
 }
@@ -65,6 +65,16 @@ test('the exact fever-and-child question is adjudicated with no selected speaker
   assert.ok(replied);assert.match(result.content,/joins the party/);assert.doesNotMatch(result.content,/PREMATURE SETUP/);
   assert.equal(f.mission().completionEvidence[0].playerInput,input);assert.equal(result.socialResults[0].recruited,true);
   assert.deepEqual(calls,['story-scene','npc-live-speech','npc-reply-cache']);
+});
+test('ordinary speech fulfills a conversational request for a different resident without a report command',()=>{
+  const f=request({actorName:'Orsel Vane'});
+  const spoken='Orsel Vane, what did the child call the garden before the fever?';
+  const d=decisions(f,spoken),judgments=A.parse(d.raw,d.checks,spoken);
+  assert.equal(d.checks.length,1);
+  const [outcome]=F.adjudicateConversation(f.state,f.service,{userInput:spoken,judgments}).outcomes;
+  assert.equal(outcome.status,'completed');
+  assert.equal(f.mission().completionEvidence[0].playerInput,spoken);
+  assert.equal(JSON.parse(f.state.getCombatCharactersString()).find(a=>a.name==='Orsel Vane').type,'npc');
 });
 test('a semantic negative verdict preserves the accepted task and cannot join by enthusiastic response prose',async()=>{
   const f=request(),{result}=await run(f,{userInput:'I will ask you later.',verdict:'not_fulfilled',assertResponse:()=>assert.equal(f.mission().status,'accepted')});

@@ -17,8 +17,8 @@ function fixture() {
     { name: 'Trader', allegiance: 'Neutral', routine: 'wander', encounterId: 'pilgrims' },
     { name: 'Hunter', allegiance: 'Hostile', routine: 'patrol', encounterId: 'hunters' }], { indoor: false });
   p.groups.forEach((g, n) => { g.site = { x: 20 + n * 5, y: 20 }; g.members.forEach((name, i) => p.actors[name].position = p.actors[name].home = { x: 20 + n * 5 + i, y: 20 }); });
-  D.setup(d, p, { fresh: true });
   const roster = Object.values(p.actors).map(a => ({ name: a.name, type: 'monster', hp: 20, mazeX: a.position.x, mazeY: a.position.y, mazeRoomKey: d.geoKey }));
+  D.setup(d, p, { fresh: true });
   I.attach(roster, p);
   const text = 'Coordinates: X: 1, Y: 0, Z: 0\nObjects in Room: loose sword, boss seal\nNPCs in Party: None\nMonsters in Room:\n' +
     roster.map(a => sheet(a.name)).join('\n') + '\nMonsters Equipped Properties: None\nMonsters State: Mixed\nRooms Visited: 2';
@@ -102,14 +102,21 @@ test('people and ordinary items alternate, placed entities stay fixed and collec
   assert.equal(f.p.travelDiscovery.objects['loose sword'].status, 'exhausted');
   assert.ok(!D.objects(f.d.sceneObjects, JSON.parse(JSON.stringify(f.p))).some(a => a.id === 'sword'));
 });
-test('indoor/small outdoor rooms and quest-bound actors, keys and artifacts retain fixed sites', () => {
+test('indoor/small outdoor rooms remain fixed, while quest contacts follow outdoor discovery and bound items stay fixed', () => {
   for (const patch of [{ classification: { indoor: true } }, { layout: { width: 64, height: 64 } }]) {
     const f = fixture(); delete f.p.travelDiscovery; Object.assign(f.d, patch);
     assert.equal(D.setup(f.d, f.p, { fresh: true }), false); assert.equal(f.p.travelDiscovery, undefined);
   }
   const f = fixture(); D.setup(f.d, f.p, { protectedNames: ['Pilgrim'], fresh: true });
-  assert.equal(f.p.actors.Pilgrim.discoveryState, 'fixed');
+  assert.equal(f.p.actors.Pilgrim.discoveryState, 'pending');
   assert.equal(f.p.travelDiscovery.objects['boss seal'].status, 'fixed');
+});
+test('the pending quest contact is the first group met while walking the outdoor route', () => {
+  const f = fixture();
+  f.p.questIntroduction = { speaker: 'Hunter' };
+  const { event } = walk(f);
+  assert.equal(event?.kind, 'people');
+  assert.equal(f.p.groups.find(group => group.id === event.groupId)?.members[0], 'Hunter');
 });
 test('no arrival is created on isolated floors or inside a nearby hostile encounter', () => {
   const f = fixture();
@@ -168,7 +175,7 @@ test('walking past a wholly unseen opportunity returns the same living group to 
   assert.equal(f.p.travelDiscovery.active, undefined); assert.equal(Object.keys(f.p.actors).length, 3);
 });
 
-test('legacy abandoned outdoor groups are eligible again without moving known, speaking, recruited or quest-bound residents', () => {
+test('legacy abandoned outdoor groups are eligible again without moving known, speaking or recruited residents', () => {
   for (const protectedCase of ['none', 'discovered', 'spoke', 'recruited', 'quest']) {
     const f = fixture(), group = f.p.groups[0], resident = f.p.actors[group.members[0]];
     group.discoveryState = 'placed'; group.members.forEach(name => { f.p.actors[name].discoveryState = 'placed'; });
@@ -178,8 +185,8 @@ test('legacy abandoned outdoor groups are eligible again without moving known, s
     if (protectedCase === 'quest') f.p.questIntroduction = { speaker: resident.name };
     const original = JSON.stringify(group.site);
     f.tick({ x: 128.5, y: 128.5 }); f.tick({ x: 132.5, y: 128.5 });
-    assert.equal(group.discoveryState, protectedCase === 'none' ? 'pending' : 'placed', protectedCase);
-    if (protectedCase !== 'none') assert.equal(JSON.stringify(group.site), original);
+    assert.equal(group.discoveryState, ['none', 'quest'].includes(protectedCase) ? 'pending' : 'placed', protectedCase);
+    if (!['none', 'quest'].includes(protectedCase)) assert.equal(JSON.stringify(group.site), original);
   }
 });
 

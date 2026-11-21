@@ -187,7 +187,8 @@
       const state = starting ? 'Friendly' : allegiance(row);
       const title = text(row.className || row.class, 80) || 'Wanderer';
       const className = !starting && SpellRules ? SpellRules.monsterClass(title, row.combatRole === 'Warrior' ? 'Fighter' : row.combatArchetype) : title;
-      return [{ name, race: text(row.race, 55) || 'Restless Soul', className,
+      const race = raceParts(row.race);
+      return [{ name, race: text(race.name, 55) || 'Restless Soul', className,
         combatRole: SpellRules?.classSettings(className, 1) ? 'Spellcaster' : 'Warrior',
         combatArchetype: SpellRules?.monsterArchetype(className, row.combatArchetype) || 'Fighter',
         spellPreferences: [...new Set(Array.isArray(row.spellPreferences) ? row.spellPreferences : [])]
@@ -199,10 +200,16 @@
         job: text(row.job, 70) || (state === 'Hostile' ? 'sentinel' : 'pilgrim'),
         activity: text(row.activity, 140) || (state === 'Hostile' ? 'watching the approach' : 'studying the ruins'),
         personality: text(row.personality, 220), voice: text(row.voice, 140), motivation: text(row.motivation, Infinity),
-        history: text(row.history, Infinity), profile: row.profile && Profiles ? Profiles.create({ ...row, name }, '', row.profile) : undefined,
+        history: text(row.history, Infinity), profile: (row.profile || race.description) && Profiles ? Profiles.create({ ...row, name }, '', {
+          ...row.profile, raceDescription: row.profile?.raceDescription || race.description }) : undefined,
         routine: ROUTINES.includes(row.routine) ? row.routine : state === 'Hostile' ? 'patrol' : 'work',
         dialogue: (Array.isArray(row.dialogue) ? row.dialogue : []).map(line => text(line, MAX_SPEECH_LENGTH)).filter(Boolean).slice(0, 3) }];
     });
+  }
+  function raceParts(value) {
+    const full = text(value, Infinity);
+    const match = /^([^,]+),\s+((?:a|an|the|who|which|whose)\b[\s\S]+)$/i.exec(full);
+    return match ? { name: match[1].trim(), description: match[2].trim() } : { name: full, description: '' };
   }
   function createPopulation(geoKey, rows, { indoor = true, starting = false, residentLimit = null,groupLimit=4 } = {}) {
     const actors = {};
@@ -259,8 +266,10 @@
       actor.residentPlan = record.residentPlan ? { source:record.residentPlan.source,id:record.residentPlan.id,status:record.residentPlan.status,
         activity:record.residentPlan.activity,intent:record.residentPlan.intent } : undefined;
       actor.personality=record.personality; actor.motivation=record.motivation;
+      const race = raceParts(record.race || actor.race);
+      if(race.description && record.profile && !record.profile.raceDescription)record.profile.raceDescription = race.description;
       actor.originProfile = record.profile || actor.originProfile;
-      actor.race ||= record.race; actor.className ||= record.className;
+      actor.race = race.name || actor.race; actor.className ||= record.className;
       actor.combatArchetype = record.combatArchetype;
       actor.combatRole = record.combatRole;
       actor.home = record.home;
@@ -271,6 +280,7 @@
       actor.patron = record.patron;
       actor.factionId = record.factionId;
       actor.recruitable = record.recruitable;
+      actor.starterRecruitmentRole = record.starterRecruitmentRole;
       if (record.deityId) actor.maxHp = record.maxHp;
       if (record.discoveryRevision && actor._discoveryRevision !== record.discoveryRevision && record.position) {
         actor.mazeX = record.position.x; actor.mazeY = record.position.y; actor.mazeRoomKey = population.geoKey;
@@ -1310,7 +1320,7 @@
   }
   const api = { VERSION, DIALOGUE_REFRESH_MS, MONSTER_DIALOGUE_RANGE, RESIDENT_CONVERSATION_RANGE, COMPANION_DIALOGUE_RANGE, MAX_SPEECH_LENGTH, dialoguePoint, dialogueReach, residentBodyRadius, residentSight, dialogueRecipient, dialogueRefreshDelay, isDown, isAlive, canAct,
     STATES, ROUTINES, EQUIPMENT_SLOTS, equipmentName, parseEquipment, parseEquipmentProperties,
-    roomKey, allegiance, state, isPresent, hasEncountered, sectionPattern, parseBlocks, parseSheets, withStates, normalizeDescriptors, createPopulation,
+    roomKey, allegiance, state, isPresent, hasEncountered, sectionPattern, parseBlocks, parseSheets, withStates, raceParts, normalizeDescriptors, createPopulation,
     attach, pursuitPolicy, ceilingHeight, walkable, pointWalkable, canTraverse, reachable, lineClear, hearingClear, place, sync, residentSheets, teams, speechPassages, spokenLine, extractDialogue, extractAttributedSpeech, mergeAttributedSpeech, splitSpeech, sanitizeReplies, sanitizeExchanges, speechRepeats, recentSpeech, rememberSpeech, applyReplies, noteSpoken, perceive, noticeConversationResidents, nearbyMonsterNames, hostileEncounterNames, perceivedConsole, consoleView, hash };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DungeonInhabitants = api;

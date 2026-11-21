@@ -34,6 +34,12 @@
       a.status !== 'present' || a.encounteredAt > 0 || a.lastSpokeAt > 0 || a.pursuit?.lastSeenAt > 0 || (a.hp ?? 1) <= 0);
   }
   function siteBound(d, p, group, records, protect) {
+    const serviceSite = records.some(a => a.serviceRole || a.unitId || p.serviceProviders?.includes(a.name));
+    // An unvisited wilderness encounter is discovered on the route, even if a quest
+    // or its authored activity mentions a particular site in this large room.
+    if (!city(d) && !p.settlement?.hub) return false;
+    if (city(d) && !serviceSite && (group.setEncounter || group.questBound || records.some(a =>
+      a.questBound || a.name === p.questIntroduction?.speaker))) return false;
     // A quest can name an ordinary patrol without binding it to an arbitrary tile in this room.
     const roaming = group.setEncounter && records.length === group.members.length &&
       records.every(a => ['wander', 'patrol', 'forage'].includes(a.routine));
@@ -45,8 +51,17 @@
       records.every(a => ['guard', 'work', 'rest'].includes(a.routine)) && (d.sceneLandmarks || []).some(lm =>
         /ruin|tower|altar|shrine|gate|fort|keep|tomb|cave|camp/i.test(lm.type || '') && point(group.site) && distance(lm, group.site) < 14);
   }
+  function linkLandmark(d, group) {
+    if (group.encounterLandmark || !point(group.site)) return;
+    const nearby = (d.sceneLandmarks || []).filter(lm => point(lm) &&
+      /ruin|tower|altar|shrine|gate|fort|keep|tomb|cave|camp|monolith|obelisk|statue/i.test(lm.type || '') &&
+      distance(lm, group.site) < 14).sort((a, b) => distance(a, group.site) - distance(b, group.site))[0];
+    if (nearby) group.encounterLandmark = { type: nearby.type, tile: nearby.tile,
+      label: nearby.label || nearby.name || nearby.type };
+  }
   function defer(p, group, records) {
     group.discoveryState = 'pending'; group.site = null;
+    if (group.encounterLandmark) delete group.encounterLandmark.position;
     for (const record of records) { record.discoveryState = 'pending'; record.position = null; record.home = null; }
     if (p.travelDiscovery.active?.groupId === group.id) { delete p.travelDiscovery.active; resetPacing(p.travelDiscovery); }
   }
@@ -69,12 +84,15 @@
     }
     for (const group of p.groups || []) {
       const records = group.members.map(name => p.actors[name]).filter(Boolean);
+      if (!known(group, records) && !siteBound(d, p, group, records, protect)) linkLandmark(d, group);
       if (siteBound(d, p, group, records, protect) || known(group, records)) {
         if (group.discoveryState === 'pending') { group.discoveryState = 'fixed'; changed = true; }
       } else if (!group.discoveryState) {
         const observed = point(player) && records.some(a => point(a.position) && distance(player, a.position) <= 24 &&
           I.lineClear(d, player, { x: a.position.x + .5, y: a.position.y + .5 }));
-        group.discoveryState = observed ? 'fixed' : 'pending'; changed = true;
+        if (observed) group.discoveryState = 'fixed';
+        else defer(p, group, records);
+        changed = true;
       } else if (group.discoveryState === 'fixed' && point(player) && records.every(a =>
           !point(a.position) || distance(player, a.position) >= ABANDON_RANGE)) {
         defer(p, group, records); changed = true;
@@ -182,6 +200,7 @@
       const records = group.members.map(name => p.actors[name]).filter(Boolean);
       if (!['placed', 'fixed'].includes(group.discoveryState) || known(group, records) || siteBound(d, p, group, records, protectedSet) ||
           records.some(a => point(a.position) && distance(player, a.position) < ABANDON_RANGE)) continue;
+      linkLandmark(d, group);
       defer(p, group, records);
       changed = true;
     }
@@ -210,7 +229,8 @@
     let site, group, spaces, objectKey;
     if (kind === 'people') {
       const rank = g => p.actors[g.members[0]]?.allegiance === travel.nextAllegiance ? 0 : 1;
-      group = groups.sort((a, b) => rank(a) - rank(b) || I.hash(a.id) - I.hash(b.id))[0];
+      const introduction = g => g.members.includes(p.questIntroduction?.speaker) ? 0 : 1;
+      group = groups.sort((a, b) => introduction(a) - introduction(b) || rank(a) - rank(b) || I.hash(a.id) - I.hash(b.id))[0];
       for (const candidate of pool.slice(0, 48)) {
         spaces = groupSpaces(d, candidate, group.members.length, occupied, player);
         if (spaces.length >= group.members.length) { site = candidate; break; }
@@ -225,6 +245,11 @@
         record.position = record.home = { x: spaces[i].x, y: spaces[i].y };
         record.discoveryState = 'placed'; record.discoveryRevision = travel.sequence;
       });
+      if (group.encounterLandmark) {
+        const nearby = groupSpaces(d, site, group.members.length + 1, occupied, player);
+        const marker = nearby.find(space => !spaces.some(member => member.x === space.x && member.y === space.y));
+        group.encounterLandmark.position = marker || { x: site.x, y: site.y };
+      }
       I.attach(roster, p);
       travel.nextAllegiance = p.actors[group.members[0]]?.allegiance === 'Hostile' ? 'Neutral' : 'Hostile';
     } else {
@@ -252,5 +277,26 @@
       return [placement?.status === 'placed' ? { ...item, x: placement.x, y: placement.y } : item];
     });
   }
-  return { eligible, city, publicPoint, sample, resetPacing, setup, tick, release, objects, candidates, groupSpaces, MAX_SEARCH, QUIET_MOVING_MS, SPAWN_MIN, SPAWN_MAX };
+  function landmarkMarkers(p) {
+    return (p?.groups || []).flatMap(group => {
+      const lm = group.encounterLandmark;
+      return group.discoveryState === 'placed' && point(lm?.position) ? [{ id: `encounter-site:${group.id}`,
+        x: lm.position.x + .5, y: lm.position.y + .5, label: lm.label, kind: lm.type,
+        glyph: '*', color: '#e2c27f' }] : [];
+    });
+  }
+  function landmarkParts(d, p) {
+    if (!d || p?.geoKey !== d.geoKey) return [];
+    return (p.groups || []).flatMap(group => {
+      const lm = group.encounterLandmark;
+      if (group.discoveryState !== 'placed' || !point(lm?.position) || !lm.tile || !d.tiles?.[lm.tile]) return [];
+      const cell = d.cells?.[`${lm.position.x},${lm.position.y}`];
+      if (!cell || cell.tile !== 'floor') return [];
+      return [{ tile: lm.tile, position: { x: lm.position.x, y: lm.position.y, z: cell.floorHeight || 0 },
+        size: { x: 1, y: 1, z: Math.min(2.5, Math.max(1, (cell.ceilHeight || 3) - (cell.floorHeight || 0))) },
+        role: 'encounter-landmark' }];
+    });
+  }
+  return { eligible, city, publicPoint, sample, resetPacing, setup, tick, release, objects, candidates, groupSpaces,
+    landmarkMarkers, landmarkParts, MAX_SEARCH, QUIET_MOVING_MS, SPAWN_MIN, SPAWN_MAX };
 });

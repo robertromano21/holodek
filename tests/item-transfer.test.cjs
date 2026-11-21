@@ -81,6 +81,8 @@ test('a verified nearby handoff transfers ownership and modifiers, and completes
   assert.deepEqual(f.p.actors['Edrin Farrows'].inventory, [f.metadata]);
   assert.deepEqual(f.roster().map(a => a.hp), beforeHP);
   assert.equal(f.state.getCurrentTaskIndex(), 1); assert.equal(f.tasks()[0].status, 'Completed');
+  assert.match(result.updatedGameConsole, /The next step is being prepared\./);
+  assert.doesNotMatch(result.updatedGameConsole, /next turn/);
   assert.equal(f.tasks()[0].actionKind, 'deliver_item'); assert.equal(f.tasks()[0].physicalPuzzleRoom, undefined);
   assert.equal(f.tasks()[0].progress.eligible, true);
   assert.match(Give.give(f.state, f.service, f.input).content, /not in inventory/);

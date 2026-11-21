@@ -331,7 +331,7 @@ test('legacy GPU upload retains collision orientation and consumes roofs as ordi
 
 test('overhead architecture matches column range, including diagonal and extended footprints', () => {
   const source = fs.readFileSync(require.resolve('../assets/rendererWebGL'), 'utf8');
-  const start = source.indexOf('for (const part of dungeon.sceneStructures || [])');
+  const start = source.indexOf('const encounterLandmarks = window.OutdoorDiscovery?.landmarkParts?.');
   const end = source.indexOf('voxelInstances.push(...actorVoxelInstances)', start);
   assert.ok(start > 0 && end > start);
   const parts = [
@@ -343,20 +343,21 @@ test('overhead architecture matches column range, including diagonal and extende
     { tile: 'invalid', position: { x: NaN, y: 0, z: 4 }, size: { x: 4, y: 5, z: 1 } },
     { tile: 'invalid', position: { x: 20, y: 20, z: 4 }, size: { x: 4, y: 5, z: 0 } }
   ];
+  const site = { tile: 'encounter-site', position: { x: 16, y: 16, z: 0 }, size: { x: 1, y: 1, z: 2 } };
   for (const [playerX, playerY, expected] of [
-    [0, 0, ['roof', 'pediment', 'dome', 'extended-roof']],
+    [0, 0, ['roof', 'pediment', 'dome', 'extended-roof', 'encounter-site']],
     [100, 100, ['pediment', 'dome', 'far-roof']],
     [500, 500, []]
   ]) {
     const instances = [], fetched = [];
-    const context = { window:{},citySkyline:null,dungeon: { sceneStructures: parts }, voxelInstances: instances, playerX, playerY,
+    const context = { window: { OutdoorDiscovery: { landmarkParts: () => [site] } },citySkyline:null,dungeon: { sceneStructures: parts }, voxelInstances: instances, playerX, playerY,
       VIS_RADIUS: 10, VOXEL_VIS_RADIUS: 64,
       renderer: { _retroSurfaceKind: () => 0, getVoxelMesh(tile) { fetched.push(tile); return { tile }; } } };
     vm.runInNewContext(`(function() { ${source.slice(start, end)} }).call(renderer)`, context);
     assert.deepEqual(fetched, expected);
     assert.deepEqual(instances.map(i => i.tileName), fetched);
     for (const instance of instances) {
-      const part = parts.find(p => p.tile === instance.tileName);
+      const part = [...parts, site].find(p => p.tile === instance.tileName);
       assert.equal(instance.modelPos, part.position);
       assert.equal(instance.modelScale, part.size);
     }

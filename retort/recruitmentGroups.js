@@ -114,7 +114,7 @@ function settle(state,service,group){
   require('./recruitmentProgress').finalize(state);
   const roster=JSON.parse(state.getCombatCharactersString() || '[]'),members=g.members.filter(m=>['ready','conditional'].includes(m.outcome) && !roster.some(a=>a.type==='npc'&&a.name===m.name));
   if(!members.length)return '';
-  if(I.parseSheets(state.getUpdatedGameConsole(),'NPCs in Party').length+members.length>12)return 'The group is ready, but the party needs space before they can join.';
+  if(!require('./partyLimits').canRecruit(state.getUpdatedGameConsole(),members.length))return 'The group is ready, but the party needs space before they can join (8 members maximum).';
   if(members.some(m=>!roster.some(a=>a.type==='monster'&&a.name===m.name&&I.canAct(a)) ||
     s.room.inhabitants?.actors?.[m.name]?.status!=='present'))return 'The group requirements are complete; return to its surviving members to finish recruitment.';
   const F=require('./residentFavors'),lines=[];
