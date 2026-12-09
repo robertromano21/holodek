@@ -221,7 +221,7 @@ function localBible(seed, picked = null, worldSeed = '') {
   if (worldSeed) { const fresh = placeName(g, h), oldBare = T.start.replace(/^the /i, ''); // per-world variety: a fresh starting place each world
     T.layers = T.layers.map(l => l === T.start ? fresh : l); T.name = T.name.includes(oldBare) ? T.name.replace(oldBare, fresh) : `${T.name.replace(/^The /, 'The ')} of ${fresh}`; T.start = fresh; }
   const scifi = /sci-fi|cyberpunk|post/.test(g) || !!ExpandedWorlds.rows[g]?.tech;
-  return { kind: 'homebrew', version: 1, source:'offline-fixture', worldSeed: String(worldSeed || ''), seed: String(seed).slice(0, 120), name: T.name, genres, genreWeights: weights, genresPicked: !!normalizePicked(picked), tone: /dystop/i.test(seed) ? 'oppressive, rationed, quietly defiant' : 'tense and wondering',
+  return { kind: 'homebrew', version: 1, source:'offline-fixture', worldSeed: String(worldSeed || ''), seed: String(seed), name: T.name, genres, genreWeights: weights, genresPicked: !!normalizePicked(picked), tone: /dystop/i.test(seed) ? 'oppressive, rationed, quietly defiant' : 'tense and wondering',
     opening:{name:`${T.start} ${START_NOUN[g]||'Crossing'}`,indoor:['sci-fi','underwater','noir','modern'].includes(g)},
     topology: { start: T.start, goal: T.goal, layers: T.layers }, realm: T.realm, peoples: T.peoples, sky: T.sky, wilds: T.wilds,
     factions: scifi ? [{ name: 'the Directorate', aim: 'keep order through rationing and surveillance' }, { name: 'the Ventline Union', aim: 'win air and water for the lower decks' }, { name: 'the Quiet Choir', aim: 'wake the station mind' }]
@@ -255,14 +255,14 @@ function validateBible(b) {
 }
 function generate(seed,options={}) { return withDraft(null,()=>generateWorld(seed,options)); }
 async function generateWorld(seed, { runner, offline = false, picked = null, worldSeed = '', prompt = '', instructions = '', recentWorlds } = {}) {
-  seed = String(seed || '').trim().slice(0, 200); if (!seed) throw Error('Type a short seed, e.g. "space station dystopian setting".');
+  seed = String(seed || '').trim(); if (!seed) throw Error('Type a short seed, e.g. "space station dystopian setting".');
   worldSeed = worldSeed || require('crypto').randomBytes(6).toString('hex'); // per-world: a fresh setting every time, even for identical inputs
   const locked = normalizePicked(picked);
   if (!runner) {
     if(offline===true)return validateBible(localBible(seed,picked,worldSeed));
     throw Error('World creation requires a model authoring runner; offline fixtures must be explicitly requested.');
   }
-  const History=require('./worldAuthoringHistory'),brief=[seed,prompt,instructions].join('\n');
+  const History=require('./worldAuthoringHistory'),brief=[...new Set([seed,prompt,instructions])].join('\n');
   const weights=locked||weightedGenres(seed),genres=weights.map(g=>g.genre),metadata={kind:'homebrew',version:2,source:'model-authored',
     seed,worldSeed,genres,genreWeights:weights,genresPicked:!!locked,
     art:{kits:genres.map(g=>KIT_MAP[g]?.voxel||'stone'),themes:[...new Set(genres.flatMap(g=>KIT_MAP[g]?.themes||[]))],
@@ -420,7 +420,7 @@ function expandLocal(text, b) { const t = String(text || '').trim(); if (!t) ret
   return lines.map((l, i) => `- ${l}. In play: ${['make it a standing rule NPCs remember', 'show it in at least one early place and one faction', 'let it shape prices, rumours and patrols', 'reflect it in names and signage', 'give it one complication the party can discover', 'keep it consistent across rooms and books'][i % 6]}${b?.topology ? ` (first seen in ${b.topology.layers[Math.min(i, b.topology.layers.length - 1)]})` : ''}.`).join('\n'); }
 function expandInstructions(text,b,options={}) { return withDraft(b,()=>authorInstructions(text,b,options)); }
 async function authorInstructions(text, b, { runner, offline = false } = {}) {
-  const t = String(text || '').trim().slice(0, 3000); if (!t) return { verbatim: '', expanded: '' };
+  const t = String(text || '').trim(); if (!t) return { verbatim: '', expanded: '' };
   if(!runner&&offline!==true)throw Error('Instruction expansion requires a model authoring runner; offline fixtures must be explicitly requested.');
   let expanded = runner?'':expandLocal(t,b);
   if (runner) try { const Contracts = require('./generationContracts');

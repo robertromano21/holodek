@@ -31,8 +31,8 @@
     });
   }
   function subtitleReport(stage, row, details = {}) {
-    const report = { runId: root.dungeonRunId, geoKey: row.geoKey, speaker: String(row.speaker || '').slice(0, 70),
-      line: String(row.line || '').slice(0, stage === 'displayed' ? I.MAX_SPEECH_LENGTH : 320), source: row.source || 'dialogue-event', kind: row.kind || 'turn',
+    const report = { runId: root.dungeonRunId, geoKey: row.geoKey, speaker: String(row.speaker || ''),
+      line: String(row.line || ''), source: row.source || 'dialogue-event', kind: row.kind || 'turn',
       stage, at: Date.now(), queueDepth: queue.length, ...details };
     console.info(`[DialogueSubtitle:${stage}]`, report);
     subtitleHistory.push(report); if (subtitleHistory.length > 64) subtitleHistory.shift();

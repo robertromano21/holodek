@@ -6,8 +6,8 @@ const Transport = require('./modelTransport');
 const INTENTS = ['equip', 'unequip', 'cast', 'read', 'give', 'drop', 'drink', 'trade', 'none'];
 const parameters = {
   intent: { type: String, enum: INTENTS, description: 'UI action intent, or none for story/adjudication commands.' },
-  itemHint: { type: String, maxLength: 80, description: 'Optional item or spell name fragment from the command; empty if none.' },
-  targetHint: { type: String, maxLength: 80, description: 'Optional character name from the command; empty if none.' },
+  itemHint: { type: String, description: 'Optional item or spell name fragment from the command; empty if none.' },
+  targetHint: { type: String, description: 'Optional character name from the command; empty if none.' },
   slotHint: { type: String, enum: ['armor', 'weapon', 'shield', 'other', 'book', 'scroll', 'any'], description: 'Optional slot or readable kind hint.' }
 };
 const SYSTEM = `You classify the player's latest short command for UI routing.
@@ -43,8 +43,8 @@ Examples:
 
 function sanitize(value) {
   const intent = INTENTS.includes(value?.intent) ? value.intent : 'none';
-  const itemHint = typeof value?.itemHint === 'string' ? value.itemHint.trim().slice(0, 80) : '';
-  const targetHint = typeof value?.targetHint === 'string' ? value.targetHint.trim().slice(0, 80) : '';
+  const itemHint = typeof value?.itemHint === 'string' ? value.itemHint.trim() : '';
+  const targetHint = typeof value?.targetHint === 'string' ? value.targetHint.trim() : '';
   const slotHint = ['armor', 'weapon', 'shield', 'other', 'book', 'scroll', 'any'].includes(value?.slotHint) ? value.slotHint : 'any';
   return {
     intent,
@@ -55,7 +55,7 @@ function sanitize(value) {
 }
 
 async function classify(command) {
-  const text = String(command || '').trim().replace(/\s+/g, ' ').slice(0, 160);
+  const text = String(command || '').trim().replace(/\s+/g, ' ');
   if (!text) return sanitize({ intent: 'none' });
   const model = Models.snapshot().id;
   const messages = [

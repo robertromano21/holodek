@@ -51,7 +51,7 @@ function thumbnail(spec, size = 64) {
 }
 // One contract call -> parameter spec for drawSceneSurface (palette-locked to the catalog palettes).
 async function generate(description, { runner }) {
-  description = String(description || '').trim().slice(0, 200); if (!description) throw Error('Describe the texture in a few words.');
+  description = String(description || '').trim(); if (!description) throw Error('Describe the texture.');
   const Contracts = require('./generationContracts');
   const value = await runner(async $ => { await $.user(`TEXTURE SPEC for the game's existing procedural surface generator. Description: ${JSON.stringify(description)}. Choose parameters only; the generator draws the pixels.`);
     const r = await Contracts.request($, { component: 'texture-spec', maxTokens: 400, parameters: { label: Contracts.text(48), kind: Contracts.choice(['floor', 'wall', 'roof']), material: Contracts.choice(MATERIALS),

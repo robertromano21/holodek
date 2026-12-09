@@ -8,11 +8,11 @@
   const COMMAND_SEMANTICS = `Player commands are directions to the Game Master, not verbatim character speech. Unquoted recipient selectors such as "the monsters", "Monsters in Room", "NPCs in Party", "the party" and character names choose whom to address; characters do not hear those routing labels and must not take offense at them. Preserve actual quoted speech, including a deliberate insult inside it; do not censor the word monster when it really is spoken. Unquoted questions and indirect speech still communicate their intended meaning, not their command syntax.
 An instruction such as "tell the monsters my tale", "tell them my story" or "explain my exile" authorizes the PC to convey the established account now. Draw its content from the ACTIVE world's supplied lore, the selected PC's established premise and personal history, never another campaign's hero or plot. Narrate that established account rather than requiring the player to repeat it. Narrate the telling and the addressed listeners' informed responses; do not turn it into a mere offer, insist the tale was not told, or ask the player for a quoted script. This fulfills the requested action, not an unsolicited decision for the PC. Do not invent a new past, private motives, an unrequested promise, a recovered artifact or completed quest. Only the actual nearby audience learns what was shared; other residents do not acquire private knowledge remotely. A listener's existing spoken.remember metadata may retain a new disclosure only after the narrative actually conveys it; never label the PC's words as that listener's speech. Stored player-input commands and recollection.player entries are also directions, not literal speech transcripts.`;
   function commandPrompt(input) {
-    return `PLAYER COMMAND INTERPRETATION: ${COMMAND_SEMANTICS}\nCurrent command (data): ${JSON.stringify(String(input || '').trim().slice(0, 4000))}`;
+    return `PLAYER COMMAND INTERPRETATION: ${COMMAND_SEMANTICS}\nCurrent command (data): ${JSON.stringify(String(input || '').trim())}`;
   }
   function resolve(input, actors, audibleNames = actors.map(a => a.name)) {
     const living = actors.filter(a => a.type !== 'pc' && (a.hp ?? a.HP ?? 1) > 0 && (a.state || a.State) !== 'Dead');
-    const audible = new Set(audibleNames.map(key)), original = String(input || '').trim().slice(0, 4000);
+    const audible = new Set(audibleNames.map(key)), original = String(input || '').trim();
     const prefix = original.split(/["\u201c]/)[0].trim();
     const verbal = prefix.match(/^(?:please\s+|i\s+)?(?:say|ask|tell|talk|speak|chat|address|greet|question|whisper|shout|call)\b\s*(.*)$/i);
     let tail = verbal ? verbal[1].replace(/^(?:to|with|at)\b\s*/i, '') : prefix;

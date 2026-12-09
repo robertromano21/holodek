@@ -52,7 +52,7 @@ function ensure(state, consoleText = state.getUpdatedGameConsole?.() || '') {
     const used = new Set(Object.values(database).flatMap(r => Object.keys(r.inhabitants?.actors || {})));
     for (const a of JSON.parse(state.getCombatCharactersString?.() || '[]')) used.add(a.name);
     let ordinal = 0, name;
-    do { name = `Assistant${ordinal ? ' ' + String.fromCharCode(65 + Math.floor(ordinal / 26)) + String.fromCharCode(65 + ordinal % 26) : ''} of ${original.recipient}`.slice(0, 70); ordinal++; } while (used.has(name));
+    do { name = `Assistant${ordinal ? ' ' + String.fromCharCode(65 + Math.floor(ordinal / 26)) + String.fromCharCode(65 + ordinal % 26) : ''} of ${original.recipient}`; ordinal++; } while (used.has(name));
     const id = randomUUID(), hp = Math.max(10, Math.min(200, prior?.maxHp || 20));
     const sheet = [name, prior?.sex || record?.sex || 'Unknown', prior?.race || record?.race || 'Human',
       prior?.className || record?.className || 'Assistant', `Level: ${Math.max(1, Math.min(30, prior?.level || 1))}`,

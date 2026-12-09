@@ -117,12 +117,12 @@ function install(app, express) {
   // client posts every reply/subtitle line the moment it arrives (before range checks / queueing) so synthesis starts at once
   app.post('/voice/prefetch', express.json({ limit: '100kb' }), (req, res) => {
     const rows = (Array.isArray(req.body && req.body.rows) ? req.body.rows : []).slice(0, 12)
-      .filter(r => r && typeof r.speaker === 'string' && typeof r.line === 'string').map(r => ({ speaker: r.speaker.slice(0, 70), line: r.line.slice(0, 4000) }));
+      .filter(r => r && typeof r.speaker === 'string' && typeof r.line === 'string');
     prefetch(rows, true); res.json({ ok: true, rows: rows.length });
   });
   const serveLine = (format,cry=false) => async (req, res) => {
     const q = req.method === 'POST' ? req.body || {} : req.query;
-    const speaker = String(q.speaker || '').slice(0, 100), text = String(q.text || '').slice(0, 2000); if (!speaker || !text) return res.status(400).end();
+    const speaker = String(q.speaker || ''), text = String(q.text || ''); if (!speaker || !text) return res.status(400).end();
     if (q.timbre != null && !Timbre.norm(q.timbre)) return res.status(400).json({error:'Voice style must be original, continuous or soft.'});
     const profile = q.profile && typeof q.profile === 'object' && !Array.isArray(q.profile) ? { ...q.profile, name: speaker } : null;
     if (profile) profiles.set(VoiceProfile.keyOf(speaker), VoiceProfile.normalize(profile));

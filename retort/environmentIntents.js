@@ -79,8 +79,8 @@ function protectedDestinations(view, input) {
   return keys;
 }
 
-function taskValue(value, limit = 160) {
-  if (typeof value === 'string') { const parsed = coordinates(value); return parsed ? keyOf(parsed) : value.slice(0, limit); }
+function taskValue(value) {
+  if (typeof value === 'string') { const parsed = coordinates(value); return parsed ? keyOf(parsed) : value; }
   if (typeof value === 'boolean' || Number.isFinite(value)) return value;
   return coordinates(value);
 }
@@ -94,33 +94,35 @@ function taskContext(tasks, taskIndex) {
   for (const index of indices) {
     if (result.length === 8 || !record(tasks[index])) continue;
     const task = tasks[index], copy = { index: Number.isSafeInteger(task.index) && task.index >= 0 ? task.index : index };
-    for (const key of ['type', 'desc', 'status', 'metrics', 'actionKind']) {
-      if (typeof task[key] === 'string') copy[key] = task[key].slice(0, key === 'desc' ? 300 : 200);
+    if (JSON.stringify(copy).length > budget) break;
+    const fits = (key, value) => JSON.stringify({ ...copy, [key]: value }).length <= budget;
+    const include = (key, value) => { if (fits(key, value)) copy[key] = value; };
+    for (const key of ['type', 'status', 'actionKind']) {
+      if (typeof task[key] === 'string') include(key, task[key]);
     }
+    const append = (key, rows) => {
+      include(key, []);
+      if (!copy[key]) return;
+      for (const row of rows) include(key, [...copy[key], row]);
+    };
     for (const key of ['elements', 'requiredElements']) {
-      if (Array.isArray(task[key])) copy[key] = task[key].slice(0, 8).filter(record).map(element => ({
-        type: string(element.type).slice(0, 40), name: string(element.name).slice(0, 120), placement: taskValue(element.placement, 100)
-      }));
+      if (Array.isArray(task[key])) append(key, task[key].slice(0, 8).filter(record).map(element => ({
+        type: string(element.type), name: string(element.name), placement: taskValue(element.placement)
+      })));
     }
     for (const key of ['hardRequirements', 'actionRequirements']) {
-      if (Array.isArray(task[key])) copy[key] = task[key].slice(0, 8).filter(record).map(requirement => ({
-        check: string(requirement.check).slice(0, 80), value: taskValue(requirement.value),
-        ...(requirement.coords ? { coords: taskValue(requirement.coords, 100) } : {}),
+      if (Array.isArray(task[key])) append(key, task[key].slice(0, 8).filter(record).map(requirement => ({
+        check: string(requirement.check), value: taskValue(requirement.value),
+        ...(requirement.coords ? { coords: taskValue(requirement.coords) } : {}),
         ...(requirement.direction ? { direction: direction(requirement.direction) || '' } : {})
-      }));
+      })));
     }
-    // Prioritize the active task and retain whole JSON records, never a cut-off JSON fragment.
-    const lists = ['elements', 'requiredElements', 'hardRequirements', 'actionRequirements'];
-    let size = JSON.stringify(copy).length;
-    while (size > budget) {
-      const list = lists.find(k => copy[k]?.length);
-      if (!list) break;
-      copy[list].pop();
-      size = JSON.stringify(copy).length;
+    // Omit fields that do not fit this prompt rather than sending altered names or requirements.
+    for (const key of ['desc', 'metrics']) {
+      if (typeof task[key] === 'string') include(key, task[key]);
     }
-    if (size > budget) continue;
     result.push(copy);
-    budget -= size + 1;
+    budget -= JSON.stringify(copy).length + 1;
   }
   return result;
 }

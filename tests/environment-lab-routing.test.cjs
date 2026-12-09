@@ -32,12 +32,13 @@ test('lab seed requests use isolated cache keys and preserve exact replay withou
   assert.equal(h.request().body.dungeon.seed, undefined, 'Legacy/default exhibit requests remain supported');
 });
 
-test('lab validates unknown exhibits and malformed or oversized seeds before building', () => {
+test('lab validates unknown exhibits and malformed seeds before building and preserves long seeds', () => {
   const h = harness();
-  for (const seed of ['', 'x'.repeat(161), ['a', 'b'], {}, 1]) assert.equal(h.request(seed).code, 400);
+  for (const seed of ['', ['a', 'b'], {}, 1]) assert.equal(h.request(seed).code, 400);
   assert.equal(h.request('seed', 'constructor').code, 404);
   assert.equal(h.builds.length, 0);
-  assert.equal(h.request('x'.repeat(160)).code, 200);
+  const seed = 'x'.repeat(300);
+  assert.equal(h.request(seed).body.dungeon.seed, seed);
 });
 
 test('variant browsing retains at most twelve cached exhibits and refreshes recent entries', () => {

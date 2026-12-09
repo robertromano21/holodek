@@ -195,8 +195,8 @@
       if (!data || !INTENTS.includes(data.intent)) return null;
       return {
         intent: data.intent,
-        itemHint: data.itemHint ? String(data.itemHint).slice(0, 80) : null,
-        targetHint: data.targetHint ? String(data.targetHint).slice(0, 80) : null,
+        itemHint: data.itemHint ? String(data.itemHint) : null,
+        targetHint: data.targetHint ? String(data.targetHint) : null,
         slotHint: SLOTS.includes(data.slotHint) ? data.slotHint : null,
         complete: false,
         source: 'llm'

@@ -89,14 +89,14 @@ function keyNameFor(database, roomName, identity) {
     .replace(/[^a-z0-9]+/g, ' ').trim() || 'boss room';
   for (let attempt = 0; ; attempt++) {
     const suffix = ` seal key ${hash(attempt ? `${identity}:${attempt}` : identity).slice(0, 12)}`;
-    const name = `${readable.slice(0, 96 - suffix.length).trimEnd()}${suffix}`;
+    const name = `${readable.trimEnd()}${suffix}`;
     if (!nameInUse(database, name)) return name;
   }
 }
 
 function validGate(gate) {
   return record(gate) && gate.version === 1 && typeof gate.id === 'string' && gate.id.startsWith('boss-gate:') &&
-    typeof gate.keyName === 'string' && gate.keyName.length <= 96 && BOSS_KEY_NAME.test(gate.keyName) &&
+    typeof gate.keyName === 'string' && BOSS_KEY_NAME.test(gate.keyName) &&
     typeof gate.bossName === 'string' && !!gate.bossName.trim() &&
     typeof gate.bossRoomName === 'string' && !!gate.bossRoomName.trim() &&
     typeof gate.targetKey === 'string' && coordinates(gate.targetKey) === gate.targetKey && typeof gate.keySeeded === 'boolean' &&
@@ -108,7 +108,7 @@ function isReservedBossKeyName(database, name) {
   if (typeof name !== 'string' || !name.trim()) return false;
   const normalized = name.trim().toLowerCase();
   // Reserve the generated namespace even before the boss initializer creates its record.
-  if (normalized.length <= 96 && BOSS_KEY_NAME.test(normalized)) return true;
+  if (BOSS_KEY_NAME.test(normalized)) return true;
   if (!record(database)) return false;
   const matches = value => typeof value === 'string' && value.trim().toLowerCase() === normalized;
   const gateId = value => typeof value === 'string' && value.startsWith('boss-gate:');

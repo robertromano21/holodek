@@ -237,7 +237,7 @@ app.post('/debug/dialogue-subtitles', (req, res) => {
   const stages = ['queued', 'displayed', 'skipped', 'deferred', 'duplicate', 'dismissed'];
   if (typeof runId !== 'string' || !Array.isArray(reports) || reports.length > 32 || reports.some(row =>
       !row || row.runId !== runId || typeof row.geoKey !== 'string' || !/^-?\d+,-?\d+,-?\d+$/.test(row.geoKey) || !stages.includes(row.stage) ||
-      typeof row.speaker !== 'string' || row.speaker.length > 70 || typeof row.line !== 'string' || row.line.length > (row.stage === 'displayed' ? 24000 : 320) ||
+      typeof row.speaker !== 'string' || typeof row.line !== 'string' ||
       !Number.isFinite(row.at) || !Number.isInteger(row.queueDepth) || row.queueDepth < 0 || row.queueDepth > 32 ||
       ['reason', 'source', 'kind'].some(key => row[key] !== undefined && (typeof row[key] !== 'string' || row[key].length > 80)) ||
       ['distance', 'range'].some(key => row[key] !== undefined && row[key] !== null && (!Number.isFinite(row[key]) || row[key] < 0)) ||
@@ -431,7 +431,7 @@ app.get('/environment-lab/:kind', (req, res) => {
   const kind = req.params.kind;
   if (!Object.hasOwn(environmentLabKinds, kind)) return res.status(404).json({ error: 'Unknown exhibit' });
   const seed = req.query?.seed;
-  if (seed !== undefined && (typeof seed !== 'string' || !seed.length || seed.length > 160)) return res.status(400).json({ error: 'Lab seed must contain 1-160 characters.' });
+  if (seed !== undefined && (typeof seed !== 'string' || !seed.length)) return res.status(400).json({ error: 'Lab seed must be nonempty.' });
   try {
     const cacheKey = JSON.stringify([kind, seed ?? null]);
     if (!environmentLabCache.has(cacheKey)) environmentLabCache.set(cacheKey, buildEnvironmentLab(kind, { seed }));

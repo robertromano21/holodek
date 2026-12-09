@@ -40,6 +40,7 @@ test('exact server checkpoint roundtrip includes full quest log, roster, ledgers
 
 test('save has exactly ten bounded slots, checksummed atomic writes and overwrite backups', t => {
   const store = Saves.createStore(temp(t)), p = fixture();
+  p.label = 'Recovered passage ' + 'beneath the ancient temple '.repeat(10).trim();
   assert.equal(store.list().length, 10); assert.ok(store.list().every(x => !x.occupied));
   for (const bad of [0, 11, '01', '../1', '1/../../x', 1.5]) assert.throws(() => store.file(bad), /1 to 10/);
   const first = store.write(1, p); assert.ok(first.bytes > 0); assert.deepEqual(store.read(1).payload, p);

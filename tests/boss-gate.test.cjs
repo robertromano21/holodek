@@ -186,10 +186,10 @@ test('new quests relock old opened gates but do not remove old key objects or ch
   assert.equal(gateItems(db, gate).length, 0);
 });
 
-test('key names are lowercase human-readable ASCII, bounded and safe for quoted console fields', () => {
+test('long seal key names preserve the room name and are safe for quoted console fields', () => {
   const room = 'Hall "of" \\ Oaths: <Forbidden>|?* / ' + 'Very Long Sanctuary '.repeat(30);
   const { gate } = ensureBossGate(database(), consoleText({ 'Next Boss Room': room }));
-  assert.ok(gate.keyName.length <= 96);
+  assert.equal(gate.keyName.split('very long sanctuary').length - 1, 30);
   assert.match(gate.keyName, /^hall of oaths forbidden very long sanctuary.* seal key [a-f0-9]{12}$/);
   assert.match(gate.keyName, /^[a-z0-9 ]+$/);
   assert.equal(gate.bossRoomName, room.trim());

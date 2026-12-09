@@ -11,14 +11,17 @@
   const VERSION = 2, KINDS = Object.keys(Modules.mechanics);
   const ordered = p => !!Modules.mechanics[p.kind]?.ordered;
   const receiver = p => Modules.kits[p.moduleKit]?.receiver || 'cabinet';
-  const receiverLabel = p => p.outputLabel || ({ cabinet: 'reading cabinet', beacon: 'star beacon', iris: 'stone iris',
-    statue: 'ancestral statue', fountain: 'shrine fountain', gate: 'counterweight gate', mosaic: 'memory mosaic',altar:'ceremonial altar' }[receiver(p)]);
+  const receiverLabel = p => p.outputLabel && !/[.!?]$/.test(p.outputLabel) ? p.outputLabel :
+    ({ cabinet: 'reading cabinet', beacon: 'star beacon', iris: 'stone iris', statue: 'ancestral statue', fountain: 'shrine fountain',
+      gate: 'counterweight gate', mosaic: 'memory mosaic', altar: 'ceremonial altar' }[receiver(p)]);
+  const commandText = text => String(text).trim().replace(/[.!]+$/, '').trimEnd().toLowerCase();
   const clean = s => typeof s === 'string' && !/[<>\r\n]/.test(s) ? s.trim() : '';
   const hash = text => {
     let h = 2166136261;
     for (const c of String(text)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
     return (h >>> 0).toString(16);
   };
+  const definitionId = definition => `mechanism:${hash(JSON.stringify(definition))}`;
   function compile(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('Invalid physical puzzle design: expected one JSON object.');
     const issues = [];
@@ -70,7 +73,8 @@
       definition.readables = Readables.validate(raw.readables);
       definition.inscriptions = Readables.validateInscriptions(raw.inscriptions);
       const labels=[...definition.readables,...definition.inscriptions].map(r=>r.name);
-      if(new Set(labels).size!==labels.length || labels.some(n=>controls.some(c=>c.label.toLowerCase()===n)||n==='instruction plaque'||n===receiverLabel(definition).toLowerCase()))
+      if(new Set(labels).size!==labels.length || labels.some(n=>controls.some(c=>c.label.toLowerCase()===n)||n==='instruction plaque'||
+        n===receiverLabel(definition).toLowerCase()||n===definition.outputLabel?.toLowerCase()))
         throw Error('Readable pieces and fixtures must have unambiguous names distinct from controls.');
     }
     if (raw.kind === 'interlock') {
@@ -80,8 +84,17 @@
       definition.couplings = raw.couplings.map(ids=>[...ids]);
       if (!findSolution(definition)) throw Error('These interlocks cannot reach their goal. Supply a solvable linkage.');
     }
-    definition.id = `mechanism:${hash(JSON.stringify(definition))}`;
+    definition.id = definitionId(definition);
     return definition;
+  }
+  function matchesDefinition(stored, built) {
+    if (!stored?.id || !built?.id) return false;
+    if (stored.id === built.id) return true;
+    // Old rooms could store a clipped figure caption and build from the trimmed version.
+    const { id, state, ...saved } = stored;
+    if (id !== definitionId(saved)) return false;
+    try { return JSON.stringify(compile(saved)) === JSON.stringify(built); }
+    catch { return false; }
   }
   function fallback(seed, roomName = 'the room', context = {}) {
     const n = parseInt(hash(seed), 16), recent=(context.recentKinds||[]).filter(k=>KINDS.includes(k)).slice(-2),
@@ -92,8 +105,8 @@
     const kit = Object.entries(Modules.kits).filter(([,kit])=>kit.kinds.includes(kind))[(n >>> 8) % Object.values(Modules.kits).filter(kit=>kit.kinds.includes(kind)).length];
     return compile({ kind, title: ({sequence:'The Procession Lock',alignment:'The Surveyor\'s Instrument',channels:'The Sluice Regulator',
       interlock:'The Linked Ward',sliding:'The Track Relief',balance:'The Oath Scales',harmonics:'The Echo Score'})[kind],
-      context: `In ${String(roomName).replace(/[<>\r\n]/g, ' ').slice(0, 90)}, an ancient mechanism uses ${kit[0].replace(/_/g,' ')} to link its carved controls.`,
-      lore: `The awakened mechanism reveals a preserved record of ${String(roomName).replace(/[<>\r\n]/g,' ').slice(0,90)}: its builders maintained this place, and their marks survive.`,
+      context: `In ${String(roomName).replace(/[<>\r\n]/g, ' ')}, an ancient mechanism uses ${kit[0].replace(/_/g,' ')} to link its carved controls.`,
+      lore: `The awakened mechanism reveals a preserved record of ${String(roomName).replace(/[<>\r\n]/g,' ')}: its builders maintained this place, and their marks survive.`,
       moduleKit:kit[0],arrangement:Modules.arrangements[(n>>>10)%4],clueStyle:Modules.clueStyles[(n>>>13)%5],material:kit[1].material,
       ...(kind === 'interlock' ? { couplings: marks.map((_,i)=>[`control_${i}`]) } : {}),
       controls: marks.map((mark, i) => ({ id: `control_${i}`, label: `${mark} ${suffix}`, mark,
@@ -169,10 +182,12 @@
     return `${Modules.mechanics[p.kind].verb} ${fixture.label}`;
   }
   function intent(input, p) {
-    const text = String(input).trim().replace(/[.!]+$/, '').toLowerCase();
+    const text = commandText(input);
     if (/^(read|inspect|examine|look at) (the )?instruction plaque$/.test(text)) return { controlId: 'plaque', inspect: true };
     if (/^(read|inspect|examine|look at) (the )?(floor mosaic|wall relief|star chart|carved tablet|woven banner)$/.test(text)) return { controlId:'plaque',inspect:true };
-    if (['inspect ','examine ','open ','look at '].some(prefix=>text===prefix+receiverLabel(p).toLowerCase() || text===prefix+'the '+receiverLabel(p).toLowerCase())) return {controlId:'receiver',inspect:true};
+    const outputNames = [receiverLabel(p), p.outputLabel].filter(Boolean).map(commandText);
+    if (outputNames.some(name => ['inspect ', 'examine ', 'open ', 'look at '].some(prefix =>
+      text === prefix + name || text === prefix + 'the ' + name))) return { controlId: 'receiver', inspect: true };
     for (const c of p.controls) {
       const label = c.label.toLowerCase();
       if (['inspect ', 'examine ', 'look at '].some(prefix => text === prefix + label || text === prefix + 'the ' + label)) return { controlId: c.id, inspect: true };
@@ -315,7 +330,10 @@
   function install(dungeon, spec = {}) {
     if (dungeon.physicalPuzzle) return { status: 'existing', id: dungeon.physicalPuzzle.definition.id };
     if (!spec.puzzleMechanism) return { status: 'skipped', reason: 'no-physical-design' };
-    const p = compile(spec.puzzleMechanism), state = spec.puzzleMechanism.state || initialState(p);
+    const { id, state: savedState, ...saved } = spec.puzzleMechanism;
+    const p = compile(saved), state = savedState || initialState(p);
+    // Preserve the identity referenced by quests and readables when rebuilding a saved room.
+    if (id !== p.id && id === definitionId(saved)) p.id = id;
     if (!validState(p, state)) throw Error('Invalid saved puzzle state.');
     const { width: w, height: h } = dungeon.layout || {};
     if (!(w > 6 && h > 6 && w <= 512 && h <= 512) || !dungeon.start) throw Error('Invalid puzzle room layout.');
@@ -452,7 +470,7 @@
       `${c.label} moves to ${c.options[state.values[i]]}.${p.kind==='interlock'?' Its linked levers move with it.':''} ${receiverLabel(p)} remains dormant. Compare the marks with the nearby diagram.`;
   }
   const HINT_POLICY = 'PUZZLE HINT DISCIPLINE: Companions are observers, not omniscient walkthroughs. Never volunteer the solution, button order, target dial positions or a full action sequence, even from recalled private solution metadata. When explicitly asked for a hint, offer one observation about the visible clue or the mechanism\'s feedback, then let the player decide and try. Do not invent invisible ritual steps, mandatory words or philosophical intentions. Only a server-verified mechanism transition can complete a physical puzzle; narration cannot change its controls or give its reward. Ordinary use is reliable and retryable, never a limited Search attempt or a random failure roll.';
-  return { VERSION, KINDS, compile, fallback, clue, prose, initialState, validState, solved, step, command, intent, install, verify, inReach,
+  return { VERSION, KINDS, compile, matchesDefinition, fallback, clue, prose, initialState, validState, solved, step, command, intent, install, verify, inReach,
     applyVisualState, visualSpec, feedback, HINT_POLICY, enrichSceneSpec, isReservedScenery,findSolution,receiver,receiverLabel,toolbox:Modules.toolbox,
     beginMotion:Motion.begin, motionActive:Motion.active, svg };
 });

@@ -81,7 +81,8 @@ test('six additional selectors retain every original exhibit and use constructor
   assert.throws(() => buildEnvironmentLab('constructor'), /Unknown/);
   assert.throws(() => buildEnvironmentLab('unknown'), /Unknown/);
   assert.throws(() => buildEnvironmentLab('badlands', { seed: '' }), /seed/);
-  assert.throws(() => buildEnvironmentLab('badlands', { seed: 'x'.repeat(161) }), /seed/);
+  const seed = 'x'.repeat(300);
+  assert.equal(buildEnvironmentLab('badlands', { seed }).generation.seed, seed);
 });
 
 test('new construction makes no network requests or sprite/room/cache writes', t => {

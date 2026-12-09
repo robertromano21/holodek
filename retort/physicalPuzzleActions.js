@@ -12,7 +12,7 @@ function prepare({ input, dungeon, actor, consoleText, room }) {
   if (!actor || !(actor.hp > 0) || !Puzzles.inReach(dungeon, p, f)) return deny('Walk up to that mechanism first; it must be within reach with a clear path.');
   if (!Puzzles.verify(dungeon).valid) return deny('This mechanism is missing a reachable component. Its construction needs repair; no attempt was consumed.');
   const stored = room?.puzzleMechanism;
-  if (!stored || stored.id !== e.definition.id || JSON.stringify(stored.state) !== JSON.stringify(e.state)) return deny('The mechanism changed. Wait for the current room state and try again.');
+  if (!Puzzles.matchesDefinition(stored, e.definition) || JSON.stringify(stored.state) !== JSON.stringify(e.state)) return deny('The mechanism changed. Wait for the current room state and try again.');
   if (action.invalid) return deny('That setting is not on this control. Inspect its markings; the mechanism can be tried again.');
   if (action.inspect) {
     const c = e.definition.controls.find(c => c.id === f.id);

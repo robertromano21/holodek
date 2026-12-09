@@ -16,7 +16,7 @@
   }
   function show(name, kind = 'Landmark', duration = 5000, icon = '') {
     if (!panel || !name) return;
-    title.textContent = String(name).slice(0, 100); subtitle.textContent = kind;
+    title.textContent = String(name); subtitle.textContent = kind;
     portrait.hidden = !icon; portrait.src = icon || '';
     panel.hidden = false; active = true; until = Date.now() + duration;
     panel.classList.remove('area-title-enter'); void panel.offsetWidth; panel.classList.add('area-title-enter');

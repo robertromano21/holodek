@@ -15,11 +15,10 @@ const CHANNELS = ['authored', 'witness', 'hearsay'];
 const MAX_FACTS = 1500, MAX_BELIEFS = 3000;
 // Integrity is checked in full once per ledger object, then incrementally for appended records.
 const VERIFIED = new WeakMap();
-// Prose is stored in full (whitespace normalized only). Identifiers are bounded and rejected, never shortened.
+// Store complete prose and names with consistent whitespace.
 const line = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
-const ident = (value, max, label) => { const v = line(value); if (v.length > max) throw Error(`Ledger ${label} is too long.`); return v; };
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');
-const names = list => { const out = [...new Set((Array.isArray(list) ? list : []).map(n => ident(n, 200, 'actor name')).filter(Boolean))]; if (out.length > 24) throw Error('Too many ledger actors.'); return out; };
+const names = list => { const out = [...new Set((Array.isArray(list) ? list : []).map(line).filter(Boolean))]; if (out.length > 24) throw Error('Too many ledger actors.'); return out; };
 function create(runId) {
   if (!line(String(runId ?? ''))) throw Error('A living region ledger needs the campaign run id.');
   return { version: VERSION, source: SOURCE, runId, facts: [], beliefs: [], head: 'genesis', beliefHead: 'genesis' };
@@ -40,8 +39,8 @@ function append(ledger, input) {
   if (input.key && ledger.facts.some(f => f.key === input.key)) return null; // idempotent engine events
   if (ledger.facts.length >= MAX_FACTS) throw Error('Living region ledger is full.');
   const seq = ledger.facts.length + 1;
-  const fact = { id: 'lrf:' + seq, seq, key: ident(input.key, 240, 'key') || null, kind, writer, text,
-    communityId: ident(input.communityId, 60, 'community id') || null, roomKey: ident(input.roomKey, 60, 'room key') || null,
+  const fact = { id: 'lrf:' + seq, seq, key: line(input.key) || null, kind, writer, text,
+    communityId: line(input.communityId) || null, roomKey: line(input.roomKey) || null,
     actors: names(input.actors), evidence: (() => { const e = Array.isArray(input.evidence) ? input.evidence : []; if (e.length > 8) throw Error('Too much ledger evidence.'); return e.map(x => structuredClone(x)); })(),
     turn: Number.isSafeInteger(input.turn) ? input.turn : null, at: Number.isFinite(input.at) ? input.at : Date.now(), prev: ledger.head };
   fact.hash = sha(factBody(fact));
@@ -53,14 +52,14 @@ function believe(ledger, input) {
   if (!verified(ledger)) throw Error('Living region ledger integrity check failed; refusing to append.');
   const fact = ledger.facts.find(f => f.id === input?.factId);
   if (!fact) throw Error('A belief must reference an existing fact.');
-  const holder = ident(input.holder, 200, 'belief holder'), account = line(input.account);
+  const holder = line(input.holder), account = line(input.account);
   if (!holder || !account) throw Error('A belief needs a holder and an account.');
   const channel = CHANNELS.includes(input.channel) ? input.channel : 'witness';
   if (ledger.beliefs.length >= MAX_BELIEFS) throw Error('Living region belief records are full.');
   const seq = ledger.beliefs.length + 1;
   const belief = { id: 'lrb:' + seq, seq, factId: fact.id, holder, account,
     // A belief never edits the fact; it only records whether this account agrees with it.
-    matchesTruth: typeof input.matchesTruth === 'boolean' ? input.matchesTruth : null, channel, heardFrom: ident(input.heardFrom, 200, 'belief source') || null,
+    matchesTruth: typeof input.matchesTruth === 'boolean' ? input.matchesTruth : null, channel, heardFrom: line(input.heardFrom) || null,
     at: Number.isFinite(input.at) ? input.at : Date.now(), prev: ledger.beliefHead };
   belief.hash = sha(beliefBody(belief));
   ledger.beliefs.push(belief); ledger.beliefHead = belief.hash; remember(ledger);

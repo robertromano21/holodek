@@ -16,7 +16,7 @@ function supplementalReadables(context) {
   const world = homebrew();
   if (world) return Readables.validate([{kind:'book',name:('journal of '+roomName.toLowerCase().replace(/[^a-z '-]/g,' ').replace(/\s+/g,' ').trim()),title:('Records of '+roomName),
     backstory:'An unread local volume. Its contents have not yet been examined.',role:'lore',chapters:[],bookLore:{version:2,pending:true}}]);
-  const place = roomName.toLowerCase().replace(/[^a-z '-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 35) || 'the archive';
+  const place = roomName.toLowerCase().replace(/[^a-z '-]/g, ' ').replace(/\s+/g, ' ').trim() || 'the archive';
   const literary = /\b(library|archive|study|scriptorium)\b/i.test(roomName);
   const definitions = [
     { kind: 'book', name: 'chronicle of ' + place, title: 'Unread local volume',backstory:'An unread local volume.',chapters:[] },
@@ -43,12 +43,12 @@ function schemaContract(brief) {
 Every roomArt entry requires kind, surface, label (NOT name), description and motifs, even with figures/scene. Example of a valid decorative entry: ${JSON.stringify({ kind: 'fresco', surface: 'wall', label: 'The Keeper of the Dead', description: 'Mortacia judging the dead.', motifs: ['Mortacia'], pigments: 'ochre' })}. Use complete labels, descriptions and optional text; motifs: 1-6 strings. pigments is ONE palette-name string, never an array. All enums must exactly match the toolboxes. Omit unused optional fields, never required fields.`;
 }
 function designPrompt({ roomName, description, quest, task, seed, recentKinds = [], geoKey, runId, mythCounts = {} }) {
-  const bounded=(value,limit)=>String(typeof value==='object'?JSON.stringify(value):value||'').slice(0,limit);
+  const text=value=>String(typeof value==='object'?JSON.stringify(value):value||'');
   const scaffold=Puzzles.fallback(seed,roomName,{recentKinds});
   const world = homebrew();
   if (world) return `Design ONE tangible, solvable adventure-game mechanism for this world's room. ${require('./settingLayer').visualDirection()}
 World bible (read-only): ${JSON.stringify(world)}.
-Room context: ${JSON.stringify({roomName:bounded(roomName,100),description:bounded(description,2400),quest:bounded(quest,900),task:bounded(task,900)})}.
+Room context: ${JSON.stringify({roomName:text(roomName),description:text(description),quest:text(quest),task:text(task)})}.
 Validated mechanical toolbox: ${JSON.stringify(Puzzles.toolbox())}.
 Required kind:${JSON.stringify(scaffold.kind)} and moduleKit:${JSON.stringify(scaffold.moduleKit)}. Their geometry and interaction verbs are fixed; author their names, materials and local purpose for this genre, not a medieval reskin. Keep every control visible, named and reachable. The player sees each attempted action move actual parts. No new controls, physics, navigation, quest conditions or inventory consumption.
 Use this solvable scaffold, replacing its generic prose and marks with world-appropriate labels while keeping its valid kind/kit and control ids: ${JSON.stringify(scaffold)}.
@@ -61,7 +61,7 @@ Optional readables: kind book|spellbook|scroll|map, lower-case unique name inclu
   for (const field of ['people', 'attributes', 'robes']) if (JSON.stringify(artwork[field]) === JSON.stringify(sculptures[field]))
     artwork[field] = 'same as sculpture toolbox above';
   // holodek-1 only: compact design order; same contract, toolbox, scaffold, parser and validator.
-  if (require('./graveMasterStoryPrompts').isHolodek1()) return `Design ONE tangible puzzle physically built in this 3D room: the player clicks visible controls and sees each attempt change the apparatus. No popup menus. Data context: ${JSON.stringify({roomName:bounded(roomName,100),description:bounded(description,1200),quest:bounded(quest,400),task:bounded(task,400),seed:bounded(seed,100),recentKinds:recentKinds.slice(-3)})}.
+  if (require('./graveMasterStoryPrompts').isHolodek1()) return `Design ONE tangible puzzle physically built in this 3D room: the player clicks visible controls and sees each attempt change the apparatus. No popup menus. Data context: ${JSON.stringify({roomName:text(roomName),description:text(description),quest:text(quest),task:text(task),seed:text(seed),recentKinds:recentKinds.slice(-3)})}.
 ${schemaContract(scaffold)}
 Available validated mechanical toolbox: ${J(Puzzles.toolbox())}.
 This room REQUIRES kind:"${scaffold.kind}" and moduleKit:"${scaffold.moduleKit}". Keep both; name and theme the apparatus, controls, symbols, clue and lore for this room. Use 2-4 controls. Optional sculptures, shrines, roomArt and inscriptions may be omitted; include one to four readables only when fitting.
@@ -69,7 +69,7 @@ Return only JSON metadata; description and exact solution are compiled from this
 Schema scaffold (replace generic prose and names with the room's story; keep its kind/kit): ${JSON.stringify(scaffold)}.
 sequence and harmonics: order is a permutation of ALL ids, suffix button/chime, options engine-supplied. channels and interlock: suffix lever, initial/goal 0=closed,1=open; interlock additionally needs couplings: one array per control listing ALL control ids toggled by that lever, including itself. Supply a reachable goal. alignment: suffix dial, three distinct image options. sliding: suffix block, three track positions. balance: suffix weight; indexes 0,1,2 count reusable stones; target is SUM of goals, initial SUM must differ. All nonordered controls use valid indexes and start unsolved. IDs match [a-z][a-z0-9_]{0,23}. Labels unique ending with the kind's suffix. Marks unique. No coordinates.
 FINAL SCHEMA CHECK: Nonempty title, context and lore. roomArt (if any) requires label, description, motifs; pigments is one string. Exact toolbox enums; solvable controls.`;
-  return `Design ONE tangible adventure-game puzzle physically built in the 3D maze${CATALOG?', in the tradition of classic first-person puzzle adventures':', in the tradition of Myst and Ultima Underworld'}. The player must understand what can be clicked and see each attempt change the apparatus. No popup menus. Data context: ${JSON.stringify({roomName:bounded(roomName,100),description:bounded(description,2400),quest:bounded(quest,900),task:bounded(task,900),seed:bounded(seed,100),recentKinds:recentKinds.slice(-3)})}.
+  return `Design ONE tangible adventure-game puzzle physically built in the 3D maze${CATALOG?', in the tradition of classic first-person puzzle adventures':', in the tradition of Myst and Ultima Underworld'}. The player must understand what can be clicked and see each attempt change the apparatus. No popup menus. Data context: ${JSON.stringify({roomName:text(roomName),description:text(description),quest:text(quest),task:text(task),seed:text(seed),recentKinds:recentKinds.slice(-3)})}.
 ${schemaContract(scaffold)}
 Act as a master maker of ancient mechanisms and sacred imagery, not a modern engineer. Stone tracks, timber winches, bronze axles, counterweights, dragon shrines and magical resonators must have a meaningful local purpose. The underworld is Tartarus: yellow sky, immense mountains, sandstorms, dark magic, celestial dragons, angels, demons and souls. Each device should reveal a concrete fact about this room's history, an established deity or the EXISTING quest. If quest is None, reveal local/campaign lore, never invent a side quest in Ruined Temple Entrance. Vary composition, material, mechanism and symbolic language, not just names.
 Available validated mechanical toolbox: ${J(Puzzles.toolbox())}.

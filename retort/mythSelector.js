@@ -25,8 +25,8 @@ function pick(seed, geoKey, counts = {}) {
 function promptBlock(seed, geoKey, counts, runId) {
   if (require('./settingLayer').current()) return '';
   if (!Flags.on('MURAL_STORIES')) return '';
-  const p = pick(seed, geoKey, counts), avoid = Memory.avoid(runId, 'murals', 6).map(t => String(t).slice(0, 40));
-  return `\nMURALS (new this game): each fresco/mosaic needs title<=70, backstory (unique 2-4 sentence myth) and 2-6 figures with name, role, story. Depict ${p.deities.join(', ')} (dragons except Mortacia); scene:"${p.scene}". Avoid: ${avoid.join(' | ') || 'none'}.`;
+  const p = pick(seed, geoKey, counts), avoid = Memory.avoid(runId, 'murals', 6);
+  return `\nMURALS (new this game): each fresco/mosaic needs a title, backstory (unique 2-4 sentence myth) and 2-6 figures with name, role, story. Depict ${p.deities.join(', ')} (dragons except Mortacia); scene:"${p.scene}". Avoid: ${avoid.join(' | ') || 'none'}.`;
 }
 // Enforce the forced deities and fill missing story fields; never throws.
 function enforce(roomArt, seed, geoKey, counts = {}) {
@@ -46,7 +46,7 @@ function enforce(roomArt, seed, geoKey, counts = {}) {
     for (const f of art.figures) {
       const deity = Icons.name(f.subject);
       f.name ||= deity || String(f.subject || 'Figure').replace(/^\w/, c => c.toUpperCase());
-      f.role ||= deity ? String(Icons.pantheon[deity].domain).split(';')[0].slice(0, 60) : 'witness';
+      f.role ||= deity ? String(Icons.pantheon[deity].domain).split(';')[0] : 'witness';
       f.story ||= `${f.name} ${deity ? 'presides over' : 'takes part in'} ${art.title}.`;
     }
     art.world1 = Flags.VERSION;

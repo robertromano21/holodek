@@ -37,7 +37,10 @@ test('the standalone page serves the shared painter and builds the selected mode
   assert.doesNotMatch(html.match(/<a id="generator-link"[^>]+>/)[0], /target="_blank"/);
   for (const [, asset] of html.matchAll(/src="\.\/(assets\/[^" ]+)"/g)) assert.equal((await fetch(base + '/' + asset)).status, 200, asset);
   assert.equal((await fetch(base + '/keys/openai.key')).status, 404);
-  assert.equal((await post('/api/prompt', { ...brief, description: 'too short' })).status, 400);
+  assert.equal((await post('/api/prompt', { ...brief, description: '   ' })).status, 400);
+  const longBrief = { ...brief, description: brief.description.repeat(65) + ' The foreground holds one kneeling figure.' };
+  const longPrompt = await post('/api/prompt', longBrief).then(response => response.json());
+  assert.ok(longPrompt.prompt.includes(longBrief.description));
   assert.equal((await post('/api/generate', brief, 'https://other.example')).status, 403);
   const event = { phase: 'session_opened', session: '152293f1-347e-44b4-bd9f-a9ce4f91e002' };
   assert.equal((await post('/api/workshop-event', event)).status, 204);

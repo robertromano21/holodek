@@ -920,7 +920,7 @@
         if (slot === 'armor' && !['shield', 'amulet', 'crown', 'ring'].includes(type)) continue;
         const baseItem = base.items.find((b) => b.slot === slot) || {};
         items.push({
-          slot, type, name: String(it.name || baseItem.name || type).slice(0, 60),
+          slot, type, name: String(it.name || baseItem.name || type),
           color: pickHex(it.color, baseItem.color || '#a0a0a0'),
           accent: pickHex(it.accent, baseItem.accent || t.palette.trim),
           glow: pickBool(it.glow, !!baseItem.glow),

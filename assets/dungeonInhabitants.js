@@ -5,7 +5,6 @@
   const MONSTER_DIALOGUE_RANGE = 10;
   const RESIDENT_CONVERSATION_RANGE = 32;
   const COMPANION_DIALOGUE_RANGE = 8;
-  const MAX_SPEECH_LENGTH = 24000;
   const collision = typeof module !== 'undefined' && module.exports ? require('./voxelCollision') : root.VoxelCollision;
   const Profiles = typeof module !== 'undefined' && module.exports ? require('./characterProfiles') : root.CharacterProfiles;
   const SpellRules = typeof module !== 'undefined' && module.exports ? require('./spellRules') : root.SpellRules;
@@ -203,7 +202,7 @@
         history: text(row.history, Infinity), profile: (row.profile || race.description) && Profiles ? Profiles.create({ ...row, name }, '', {
           ...row.profile, raceDescription: row.profile?.raceDescription || race.description }) : undefined,
         routine: ROUTINES.includes(row.routine) ? row.routine : state === 'Hostile' ? 'patrol' : 'work',
-        dialogue: (Array.isArray(row.dialogue) ? row.dialogue : []).map(line => text(line, MAX_SPEECH_LENGTH)).filter(Boolean).slice(0, 3) }];
+        dialogue: (Array.isArray(row.dialogue) ? row.dialogue : []).map(line => text(line)).filter(Boolean).slice(0, 3) }];
     });
   }
   function raceParts(value) {
@@ -775,7 +774,7 @@
     const packaging=dialoguePackaging(raw),parsed=packaging.parsed;
     const rows = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.spoken) ? parsed.spoken : [];
     let dialogue = rows.slice(0, 32).flatMap(row => {
-      const speaker = allowed.get(keyOf(row?.speaker)), line = text(spokenLine(row?.line, speaker), MAX_SPEECH_LENGTH);
+      const speaker = allowed.get(keyOf(row?.speaker)), line = text(spokenLine(row?.line, speaker));
       return speaker && (!audible || audible.has(keyOf(speaker))) && line ? [{ speaker, line, ...(typeof row.remember === 'string' && row.remember.trim() ? { remember: text(row.remember, 180) } : {}) }] : [];
     });
     let prose=packaging.content;
@@ -827,7 +826,7 @@
         const offset = content.length;
         content += body;
         for (const passage of passages) spans.push({ start: offset + passage.start, end: offset + passage.end,
-          speaker, line: text(passage.line, MAX_SPEECH_LENGTH) });
+          speaker, line: text(passage.line) });
         cursor = match.index + match[0].length;
         continue;
       }
@@ -837,7 +836,7 @@
         // Some model responses append a labelled copy instead of tagging the existing quote.
         content = content.trimEnd();
         if (!spans.some(span => span.speaker === speaker && span.start <= duplicate.index && span.end >= content.length))
-          spans.push({ start: duplicate.index, end: content.length, speaker, line: text(body, MAX_SPEECH_LENGTH) });
+          spans.push({ start: duplicate.index, end: content.length, speaker, line: text(body) });
         cursor = match.index + match[0].length;
         continue;
       }
@@ -854,7 +853,7 @@
         if (!new RegExp(`(?:^|[^\\w])${reference}(?=$|[^\\w])`, 'i').test(paragraph)) content += `${speaker} says, `;
         content += '"' + body.trim() + '"';
       } else content += body;
-      spans.push({ start, end: content.length, speaker, line: text(insideQuotes ? body.trim().slice(1, -1) : body, MAX_SPEECH_LENGTH) });
+      spans.push({ start, end: content.length, speaker, line: text(insideQuotes ? body.trim().slice(1, -1) : body) });
       cursor = match.index + match[0].length;
     }
     content += strip(prose.slice(cursor));
@@ -973,8 +972,8 @@
     }
     for (const name of allowed) {
       const escaped = patterns.get(name);
-      const before=new RegExp(`(?:^|[^\\w])${escaped}(?:\\s*:|\\s+${verb}[^"\\u201c\\n]{0,50})\\s*["\\u201c]([^"\\u201d]{1,${MAX_SPEECH_LENGTH}})["\\u201d]`,'gi');
-      const after=new RegExp(`["\\u201c]([^"\\u201d]{1,${MAX_SPEECH_LENGTH}})["\\u201d]\\s*[,;]?\\s*${escaped}\\s+${verb}`,'gi');
+      const before=new RegExp(`(?:^|[^\\w])${escaped}(?:\\s*:|\\s+${verb}[^"\\u201c\\n]{0,50})\\s*["\\u201c]([^"\\u201d]+)["\\u201d]`,'gi');
+      const after=new RegExp(`["\\u201c]([^"\\u201d]+)["\\u201d]\\s*[,;]?\\s*${escaped}\\s+${verb}`,'gi');
       for (const expression of [before,after]) for (const match of String(raw || '').matchAll(expression)) {
         const opening = expression === before ? match[0].length - match[1].length - 2 : 0;
         matches.push({ index: match.index + opening, speaker: name, leading: expression === before });
@@ -985,12 +984,12 @@
     let previousQuoteEnd = 0, previousSpeaker = null, quoteCount = 0;
     const dialogue = [];
     const labelled = spans.map(span => ({ index: span.start, end: span.end, labelled: true, speaker: span.speaker, line: span.line }));
-    const quotedEvents = [...prose.matchAll(new RegExp(`\\u201c([^\\u201d]{1,${MAX_SPEECH_LENGTH}})\\u201d|"([^"]{1,${MAX_SPEECH_LENGTH}})"`, 'g'))]
+    const quotedEvents = [...prose.matchAll(new RegExp(`\\u201c([^\\u201d]+)\\u201d|"([^"]+)"`, 'g'))]
       .filter(quote => !spans.some(span => quote.index < span.end && quote.index + quote[0].length > span.start))
       .map(quote => ({ index: quote.index, end: quote.index + quote[0].length, line: quote[1] ?? quote[2] }));
     const append = (speaker, line, labelled = false) => {
       const previous = dialogue.at(-1);
-      if (previous?.speaker === speaker && previous.line.length + line.length + 1 <= MAX_SPEECH_LENGTH) {
+      if (previous?.speaker === speaker) {
         previous.line += ' ' + line;
         if (!labelled) delete previous.attribution;
       } else dialogue.push({ speaker, line, ...(labelled ? { attribution: 'labelled' } : {}) });
@@ -1025,7 +1024,7 @@
       }
       if (speaker) {
         if (!options.accept || options.accept({ speaker, line: quoted, start: quote.index, end: quote.end, labelled: false }))
-          append(speaker, text(quoted, MAX_SPEECH_LENGTH));
+          append(speaker, text(quoted));
       }
       previousSpeaker = speaker;
       previousQuoteEnd = quote.end;
@@ -1318,7 +1317,7 @@
     const elapsed = Math.max(0, now - (population?.lastDialogueRefreshAt || now));
     return Math.max(0, DIALOGUE_REFRESH_MS - elapsed);
   }
-  const api = { VERSION, DIALOGUE_REFRESH_MS, MONSTER_DIALOGUE_RANGE, RESIDENT_CONVERSATION_RANGE, COMPANION_DIALOGUE_RANGE, MAX_SPEECH_LENGTH, dialoguePoint, dialogueReach, residentBodyRadius, residentSight, dialogueRecipient, dialogueRefreshDelay, isDown, isAlive, canAct,
+  const api = { VERSION, DIALOGUE_REFRESH_MS, MONSTER_DIALOGUE_RANGE, RESIDENT_CONVERSATION_RANGE, COMPANION_DIALOGUE_RANGE, dialoguePoint, dialogueReach, residentBodyRadius, residentSight, dialogueRecipient, dialogueRefreshDelay, isDown, isAlive, canAct,
     STATES, ROUTINES, EQUIPMENT_SLOTS, equipmentName, parseEquipment, parseEquipmentProperties,
     roomKey, allegiance, state, isPresent, hasEncountered, sectionPattern, parseBlocks, parseSheets, withStates, raceParts, normalizeDescriptors, createPopulation,
     attach, pursuitPolicy, ceilingHeight, walkable, pointWalkable, canTraverse, reachable, lineClear, hearingClear, place, sync, residentSheets, teams, speechPassages, spokenLine, extractDialogue, extractAttributedSpeech, mergeAttributedSpeech, splitSpeech, sanitizeReplies, sanitizeExchanges, speechRepeats, recentSpeech, rememberSpeech, applyReplies, noteSpoken, perceive, noticeConversationResidents, nearbyMonsterNames, hostileEncounterNames, perceivedConsole, consoleView, hash };

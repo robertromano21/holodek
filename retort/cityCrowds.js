@@ -93,7 +93,7 @@ function synchronize(state,request){
     const name=Names.generate({seed,profile:lineage.nameParts,used:[...used],isReserved:n=>!!require('../assets/pantheonCharacters').name(n)});used.add(name);
     const occupation=require('./cityActivities').assignment(p.use,p.index??h%3,seed,p.venue);
     if(p.space)occupation.space=p.space;
-    crowd.actors[p.id]={id:p.id,name,race:lineage.name,appearance:lineage.description.slice(0,180),lineageId:lineage.id,sex:h%2?'Female':'Male',position,
+    crowd.actors[p.id]={id:p.id,name,race:lineage.name,appearance:lineage.description,lineageId:lineage.id,sex:h%2?'Female':'Male',position,
       genre:room?.cityRoom?.genre||world?.genres?.[0]||'fantasy',role:occupation.duty,occupation,activity:occupation.activity,status:'ambient',seed:h};
     occupied.add(`${position.x},${position.y}`);
     count++;

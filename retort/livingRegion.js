@@ -506,7 +506,7 @@ function requiresHiddenChamber(db, key) {
   return !!obligations(db, key)?.objectives.some(o => o.obstacle === 'hidden-chamber');
 }
 // The mechanism obstacle binds to an existing physical puzzle: the room's saved puzzleMechanism (valid, unsolved) and
-// its installed geometry (dungeon.physicalPuzzle with the same ID, verified buildable). Nothing is advertised before both
+// its installed geometry (a matching and verified dungeon.physicalPuzzle). Nothing is advertised before both
 // exist. Route rooms first, then any other room reachable by open exits; never the start, a community room, a room the
 // main quest's tasks use, or a room another request already uses.
 function mechanismProblem(db, state, key) {
@@ -516,7 +516,7 @@ function mechanismProblem(db, state, key) {
   try { if (!P().validState(p, p.state)) return 'its mechanism state is invalid'; } catch { return 'its mechanism state is invalid'; }
   const d = state.getRoomDungeon?.(xyz(key));
   if (!d?.physicalPuzzle) return 'the mechanism geometry is not built yet';
-  if (d.physicalPuzzle.definition?.id !== p.id) return 'the built mechanism does not match the saved one';
+  if (!P().matchesDefinition(p, d.physicalPuzzle.definition)) return 'the built mechanism does not match the saved one';
   try { if (!P().verify(d).valid) return 'the built mechanism is not complete'; } catch { return 'the built mechanism is not complete'; }
   return null;
 }
@@ -801,7 +801,8 @@ function checkArtifact(latest, key, artifact) {
     if (o.obstacle === 'mechanism' && !room.puzzleMechanism?.id && artifact.stage !== 'population') problems.push(`no physical mechanism for ${o.resident}'s request`);
     if (!d?.cells) continue;
     if (o.obstacle === 'mechanism') {
-      let ok = d.physicalPuzzle?.definition?.id === room.puzzleMechanism?.id; try { ok = ok && P().verify(d).valid; } catch { ok = false; }
+      let ok = false;
+      try { ok = P().matchesDefinition(room.puzzleMechanism, d.physicalPuzzle?.definition) && P().verify(d).valid; } catch { ok = false; }
       if (!ok) problems.push(`the mechanism for ${o.resident}'s request is not built and verified`);
     } else {
       const occupied = new Set((d.sceneObjects || []).map(x => `${Math.floor(x.x)},${Math.floor(x.y)}`));

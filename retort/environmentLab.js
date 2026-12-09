@@ -302,7 +302,7 @@ function dressLab(dungeon, exhibit, rng) {
 
 function buildBiomeLab(kind, options) {
   const exhibit = biomeExhibits[kind], seed = String(options?.seed ?? `environment-lab:${kind}:v1`);
-  if (!seed.length || seed.length > 160) throw new Error('Lab seed must contain 1-160 characters.');
+  if (!seed.length) throw new Error('Lab seed must be nonempty.');
   const rng = random(seed), size = exhibit.indoor ? 72 : 96;
   const spec = buildSceneSpec({ roomName: exhibit.name, description: exhibit.description, puzzle: '', objects: [], exits: [], coords: { x: 0, y: 0, z: 0 } });
   spec.indoor = !!exhibit.indoor; spec.biome = exhibit.biome;

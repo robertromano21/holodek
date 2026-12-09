@@ -8,6 +8,7 @@ const Icons = require('../assets/shrineIconography');
 const People = require('../assets/artCharacters');
 const optional = value => typeof value === 'function' || Array.isArray(value) ? { type: value, optional: true } : { ...value, optional: true };
 const single = max => ({ ...C.text(max), pattern: '^[^<>\\r\\n]+$' });
+const caption = description => optional({ ...C.text(undefined, description), pattern: '^[^<>\\r\\n]*[^<>\\s][^<>\\r\\n]*$' });
 function parameters(brief) {
   const tools = P.toolbox(), statues = Sculptures.toolbox(), art = Art.toolbox();
   const homebrew = require('./worldFlags').on('ARCHITECTURE_EXPANSION') && require('./settingLayer').current();
@@ -20,14 +21,15 @@ function parameters(brief) {
     facing: optional(C.choice(['front', 'left', 'right'])), attribute: optional(C.choice(art.attributes)),
     robe: optional(C.choice(art.robes)), head: optional(C.choice(art.heads)),
     anatomy: optional(C.choice(art.anatomy)), proportions: optional(C.choice(art.proportions)), ...person,
-    name: optional(single(40)), role: optional(single(60)), story: optional(single(240)) };
+    name: caption('Name of this painted figure.'), role: caption('Role of this figure within the painted scene.'),
+    story: caption('Complete plain-text caption describing this figure and its part in the scene.') };
   const canonical = subjects.filter(subject => Icons.name(subject) || People.hero(subject));
   const ordinary = subjects.filter(subject => !canonical.includes(subject));
   const figureContract = canonical.length && ordinary.length ? Schema.discriminatedGroups(figure, 'subject', [
     { values: canonical, omit: Object.keys(person) }, { values: ordinary } ]) : { type: figure };
   const artwork = { kind: C.choice(['fresco', 'relief', 'inscription', 'mosaic']), surface: C.choice(['wall', 'floor', 'object']),
-    label: single(70), description: single(220), motifs: { type: [single(28)], minItems: 1, maxItems: 6 }, text: optional(single(120)),
-    title: optional(single(70)), backstory: optional(single(600)),
+    label: single(), description: single(), motifs: { type: [single()], minItems: 1, maxItems: 6 }, text: optional(single()),
+    title: optional(single()), backstory: optional(single()),
     composition: optional(C.choice(['procession', 'apotheosis', 'judgment', 'lamentation', 'constellation', 'cosmogony'])),
     format: optional(C.choice(['panel', 'mural'])), pigments: optional(C.choice(['vermilion', 'lapis', 'verdigris', 'ochre'])),
     aspectRatio: optional({ type: Number, enum: art.frescoAspectRatio }), style: optional(C.choice(Object.keys(art.styles))),

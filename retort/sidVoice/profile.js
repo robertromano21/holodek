@@ -12,7 +12,7 @@ const OVERRIDES = { mortacia: { f0: 205, fs: 1.04, alpha: 1, breath: 0.06, rasp:
   warm: 0.22, bright: 1.08, vibAmt: 0.2, vibRate: 5.2, pause: 0.95, pull: 0, accent: 1.6, decl: 1.7 } };
 function normalize(P = {}) {
   P = { ...P, ...Pantheon.canon(P.name)?.voiceProfile };
-  const name = String(P.name || '').trim().replace(/\s+/g, ' ').slice(0, 100);
+  const name = String(P.name || '').trim().replace(/\s+/g, ' ');
   const base = { v: VERSION, name, kind: ['humanoid', 'regal', 'undead', 'beast'].includes(P.kind) ? P.kind : 'humanoid',
     f0: bound(P.f0, 130, 60, 320), fs: bound(P.fs, 1, 0.7, 1.35),
     // Retain the existing noise safety limits; distinctness must not come from more hiss.
@@ -24,8 +24,8 @@ function normalize(P = {}) {
     scaleIdx: hash32(name + '#scale') % 5, pull: 0,
     accent: bound(P.accentStrength, 1.4 * bound(P.range, 3.2, 1.2, 6) / 3.2, 0.5, 2.8), decl: bound(P.decl, 2, 0.5, 3.5) };
   if (P.conf != null) base.conf = bound(P.conf, 0.1, -1, 1);
-  if (typeof P.accent === 'string') base.accent_ = P.accent.slice(0, 30);
-  if (typeof P.race === 'string') base.race = P.race.slice(0, 60);
+  if (typeof P.accent === 'string') base.accent_ = P.accent;
+  if (typeof P.race === 'string') base.race = P.race;
   // Browser identities already include anatomy/kind. Do not lower them a second time here.
   return Object.assign(base, OVERRIDES[keyOf(name).split(' ')[0]] || {});
 }

@@ -21,7 +21,7 @@ function prepareEntryQuestContact(population, dungeon, roster, perception, quest
     const group = population.groups.find(g => g.members.includes(actor.name));
     if (group?.status === 'unseen') group.status = 'discovered';
   }
-  return { speaker: actor.name, state: Inhabitants.state(actor), quest: text.slice(0, 800), hook: String(introduction.hook || record.dialogue?.[0] || '').slice(0, 400) };
+  return { speaker: actor.name, state: Inhabitants.state(actor), quest: text, hook: String(introduction.hook || record.dialogue?.[0] || '') };
 }
 
 function createPopulationService(state) {

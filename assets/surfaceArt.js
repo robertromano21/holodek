@@ -108,7 +108,7 @@
     if(!patron&&!People.motifs(description).length)figures.unshift('human');
     const art=provided.length?provided.slice(0,6).map(a=>({...a,motifs:[...a.motifs]})):clauses.slice(0,4).map((clause,i)=>({kind:/inscription/i.test(clause)?'inscription':/carv/i.test(clause)?'relief':/mosaic/i.test(clause)?'mosaic':'fresco',
       surface:/floor|underfoot/i.test(clause)?'floor':'wall',label:'Ancient '+(/inscription/i.test(clause)?'inscription':'wall art')+' '+(i+1),
-      description:clause.trim().slice(0,220),motifs:/fresco|mural|tapestr/i.test(clause)?figures:
+      description:clause.trim(),motifs:/fresco|mural|tapestr/i.test(clause)?figures:
         Object.keys(Symbols.glyphs).filter(name=>new RegExp('\\b'+name,'i').test(clause)).slice(0,4),text:'',composition:compositions[(i+2)%6],format:'mural',pigments:'vermilion'}));
     for(const row of art)if(!row.motifs.length)row.motifs=['crown','moon','serpent'];
     const building=/temple|crypt|cloister|cathedral|palace|castle|hall|basilica|shrine|chapel|library|keep/i.test(room+' '+description);

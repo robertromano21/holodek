@@ -248,10 +248,10 @@ function install(database, anchorKey, { seed = '' } = {}) {
   return { status: 'installed', direction: dir, installed, kept, stats: p.stats, genre: p.genre };
 }
 function hintFor(p, x) {
-  if(x.vertical)return `Inside ${x.label} in ${p.cityName}; tower level ${x.vertical.floor} of ${x.vertical.storeys}, used for ${x.vertical.use}. Connected by ${x.vertical.transit}; only saved exits are usable.`.slice(0,240);
+  if(x.vertical)return `Inside ${x.label} in ${p.cityName}; tower level ${x.vertical.floor} of ${x.vertical.storeys}, used for ${x.vertical.use}. Connected by ${x.vertical.transit}; only saved exits are usable.`;
   const t = x.kind === 'street' ? `A ${x.districtName} street of ${p.cityName}; ${p.genre} city, ${p.streetRule.replace(/_/g, ' ')} layout, buildings open off it.` :
     `Inside the ${x.label} in the ${x.districtName} of ${p.cityName}; a single walk-in building whose door leads back to the street.`;
-  return t.slice(0, 240);
+  return t;
 }
 // Prompt guidance for a city room (structure is fixed; model writes the prose).
 function describe(room) {

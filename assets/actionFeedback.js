@@ -30,7 +30,7 @@
         !index && committed.new_exit ? `A ${committed.new_exit} exit is revealed.` : ''].filter(Boolean).join(' ');
       return { kind: 'adjudication', title: row.character, actor: row.character, result,
         activity: text(metadata?.activity) || text(initial.Action),
-        message: `${row.outcome.length > 320 ? row.outcome.slice(0, 317) + '...' : row.outcome}${receipt ? ' ' + receipt : ''}`,
+        message: `${row.outcome}${receipt ? ' ' + receipt : ''}`,
         ...(Number.isFinite(roll) ? { roll } : {}) };
     });
   }

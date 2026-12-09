@@ -218,13 +218,13 @@ Develop distinctive old loyalties, rivalries, relationships, divine regrets, cho
   const latest = JSON.parse(state.getRoomNameDatabase() || '{}'), book = latest['0,0,0']?.divineCourt;
   const population = state.getRoomPopulation?.(geoKey) || latest[geoKey]?.inhabitants;
   if (book?.runId !== runId || !population) return;
-  const clean = (value, max) => typeof value === 'string' ? value.replace(/[\x00-\x1f<>"`{}]/g, ' ').trim().slice(0, max) : '';
+  const clean = value => typeof value === 'string' ? value.replace(/[\x00-\x1f<>"`{}]/g, ' ').trim() : '';
   for (const visitor of visitors) {
     const actor = book.actors[visitor.name], record = population.actors[visitor.name];
     if (!actor || actor.biography || actor.location !== geoKey || !record || record.status !== 'present' || record.hp <= 0) continue;
     const candidates = rows.filter(r => r?.name === visitor.name), raw = candidates.length === 1 ? candidates[0] : null;
-    const fields = { history: clean(raw?.history, 600), personality: clean(raw?.personality, 220),
-      voice: clean(raw?.voice, 140), motivation: clean(raw?.motivation, 180) };
+    const fields = { history: clean(raw?.history), personality: clean(raw?.personality),
+      voice: clean(raw?.voice), motivation: clean(raw?.motivation) };
     const valid = Object.values(fields).every(Boolean);
     const source = valid ? 'llm-divine-biography-v1' : 'canonical-divine-fallback-v1';
     if (!valid) Diagnostics.report('deity-biography', { status: 'fallback', runId, geoKey, name: visitor.name,
@@ -233,7 +233,7 @@ Develop distinctive old loyalties, rivalries, relationships, divine regrets, cho
       const profile = { ...Profiles.create(record, geoKey, fields), source, deityId: actor.id };
       Object.assign(record, fields, { profile, memory: { ...(record.memory || {}), profile } });
       Object.assign(actor.descriptor, fields, { profile });
-      const dialogue = Array.isArray(raw.dialogue) ? raw.dialogue.map(s => clean(s, 200)).filter(Boolean).slice(0, 3) : [];
+      const dialogue = Array.isArray(raw.dialogue) ? raw.dialogue.map(clean).filter(Boolean).slice(0, 3) : [];
       if (dialogue.length) record.dialogue = actor.descriptor.dialogue = record.divineMissionId ?
         [record.dialogue[0], ...dialogue.slice(0, 2)] : dialogue;
     }

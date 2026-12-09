@@ -76,7 +76,7 @@
     const title = root.document.createElement('h2'); title.textContent = 'Leave the Underworld?';
     status = root.document.createElement('p'); status.setAttribute('role', 'status');
     slots = root.document.createElement('select'); slots.setAttribute('aria-label', 'Save slot'); slots.onchange = updateLabel;
-    label = root.document.createElement('input'); label.maxLength = 80; label.setAttribute('aria-label', 'Save name');
+    label = root.document.createElement('input'); label.setAttribute('aria-label', 'Save name');
     saveButton = root.document.createElement('button'); saveButton.textContent = 'Save and Quit'; saveButton.onclick = () => quit(true);
     quitButton = root.document.createElement('button'); quitButton.textContent = 'Quit Without Saving'; quitButton.onclick = () => quit(false);
     cancelButton = root.document.createElement('button'); cancelButton.textContent = 'Cancel'; cancelButton.onclick = cancel;

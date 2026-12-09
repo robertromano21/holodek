@@ -114,7 +114,7 @@ function rememberProfiles(state, profiles, broadcast) {
     // Preserve authored origins; only upgrade an older truncated prefix, never rewrite a life.
     if (Profiles.complete(previous?.profile) && previous.profile.history !== profile.history &&
       !profile.history.startsWith(previous.profile.history)) continue;
-    const passages = M.chunks(text, { complete: true });
+    const passages = M.chunks(text);
     const signature = M.hash(text);
     if (previous?.profile?.history === profile.history && (text.length <= M.MAX_TEXT || slot.index.get(`${id}:${signature}:0`))) continue;
     const originRecord = { ...origin, kind: 'biography', authority: 'background', source: 'character-origin',

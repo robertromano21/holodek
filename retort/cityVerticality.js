@@ -30,7 +30,7 @@ function add(rooms,city,{underground=false}={}){
       // Storage layers identify landmark stops, not physical floor numbers. Other floors remain lazy.
       const key=`${x},${y},${z+i+1}`;
       if(rooms.some(r=>r.key===key))throw Error('City vertical layer collision: '+key);
-      const floor=levels[i],base=ground.name.slice(0,55)+(i===2?' Crown Access':` Level ${floor}`);
+      const floor=levels[i],base=ground.name+(i===2?' Crown Access':` Level ${floor}`);
       let name=base,suffix=2;while(names.has(name))name=base+' '+suffix++;names.add(name);
       const next={...ground,key,name,label:name,establishmentType:'civic',authored:false,venueId:undefined,
         ...(ground.venue?{venue:{...require('./cityLife').venue('civic',towerId+':'+floor,name),width:ground.venue.width,depth:ground.venue.depth}}:{}),atmosphere:uses[i],exits:{},

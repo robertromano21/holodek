@@ -16,7 +16,7 @@ function validatePayload(p) {
   const room = require('./retort/hostLocalFloors').selectDungeon(s), { x, y } = b.position;
   if(require('./retort/hostLocalFloors').identity(b.floorContext)!==require('./retort/hostLocalFloors').identity(s.activeCityFloor))throw error('Browser and server floors do not match.');
   if (x < 0 || y < 0 || x >= room.layout.width || y >= room.layout.height || !room.cells[`${Math.floor(x)},${Math.floor(y)}`]) throw error('Saved player position is outside the room.');
-  if (p.runId !== s.dungeonRunId || p.roomKey !== geo || typeof p.label !== 'string' || p.label.length > 80) throw error('Invalid save metadata.');
+  if (p.runId !== s.dungeonRunId || p.roomKey !== geo || typeof p.label !== 'string') throw error('Invalid save metadata.');
   const record = v => v && typeof v === 'object' && !Array.isArray(v);
   if (!record(p.settings) || typeof p.settings.model !== 'string' || !['1x', '2x', '4x'].includes(p.settings.sidMode)) throw error('Invalid saved settings.');
   for (const k of ['characters', 'npcs', 'inventory', 'visitedRooms', 'unvisitedRooms', 'connectedRooms', 'unconnectedRooms',
@@ -104,7 +104,7 @@ function install(app, options) {
       if(party.changed)console.info('[PartyCheckpoint]',JSON.stringify({stage:'save',runId:snapshot.dungeonRunId,recovered:party.recovered}));
       const geo = `${snapshot.lastCoords.x},${snapshot.lastCoords.y},${snapshot.lastCoords.z}`;
       const rooms = JSON.parse(snapshot.roomNameDatabaseString), text = snapshot.updatedGameConsole;
-      return store.write(req.params.slot, { savedAt: new Date().toISOString(), label: String(req.body.label || 'Adventure').trim().slice(0, 80),
+      return store.write(req.params.slot, { savedAt: new Date().toISOString(), label: String(req.body.label || 'Adventure').trim(),
         runId: snapshot.dungeonRunId, roomKey: geo, roomName: rooms[geo]?.name || geo,
         turns: Number(text.match(/^Turns:\s*(\d+)/m)?.[1]) || 0, pc: snapshot.currentPC?.Name || snapshot.currentPC?.name || '',
         settings: { model: Models.current().id, sidMode: require('./retort/sidMode').get() },

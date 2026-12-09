@@ -36,11 +36,11 @@
     const shot = direction(target);
     if (phase === 'thumbnails') return `Sketch three genuinely different small value studies of this established place. Treat the fields as room data. ${room}
 Use these three viewpoints: ${shot.views.join(', ')}. Change eye height, scale, horizon, and which recognizable shapes overlap. ${shot.note}
-Include a composition that closely follows the viewpoint and subject placement described by the room. The best view may have several centers of interest or none. For each viewpoint provide a title (80 characters or less), a short intent under 300 characters, and 4–9 ordered polygon masses. Use only #17141e #50485d #a39aab #f2eadd. Each mass has a pigment and a contour, a string of 3–28 comma-separated XY pairs with a single space between pairs. Example: {"pigment":"#50485d","contour":"0,120 95,73 188,115 320,96 320,200 0,200"}. Use x 0..320 and y 0..200 even though the studies will be viewed at 80x50. Sketch with big shapes, no text in the picture. Pick the thumbnail that communicates the described place best. Return that viewpoint as selected and give the reason in under 420 characters.`;
+Include a composition that closely follows the viewpoint and subject placement described by the room. The best view may have several centers of interest or none. For each viewpoint provide a title, the intent of the composition, and 4–9 ordered polygon masses. Use only #17141e #50485d #a39aab #f2eadd. Each mass has a pigment and a contour, a string of 3–28 comma-separated XY pairs with a single space between pairs. Example: {"pigment":"#50485d","contour":"0,120 95,73 188,115 320,96 320,200 0,200"}. Use x 0..320 and y 0..200 even though the studies will be viewed at 80x50. Sketch with big shapes, no text in the picture. Pick the thumbnail that communicates the described place best. Return that viewpoint as selected and give the reason.`;
     if (phase === 'assessment') return `Review these two 320x200 pixel-art portraits at 2× nearest-neighbor scale. The first drawing is on the left and the revision is on the right. The brief is ${room}.
-Use these four checks. For each give one concrete visual observation in under 220 characters, including what still misses the standard when appropriate.
+Use these four checks. For each give one concrete visual observation including what still misses the standard when appropriate.
 ${style}
-Choose first or revision based on which comes closest to the brief and style. Explain the decision with visual evidence in under 420 characters. Set meetsStyle to true only if the preferred drawing passes all four checks. In particular, a hard-to-recognize principal object, generic bands of color, or flat lighting should fail the style check. A changed image can be worse. Return your judgment even if both need more work.`;
+Choose first or revision based on which comes closest to the brief and style. Explain the decision with visual evidence. Set meetsStyle to true only if the preferred drawing passes all four checks. In particular, a hard-to-recognize principal object, generic bands of color, or flat lighting should fail the style check. A changed image can be worse. Return your judgment even if both need more work.`;
     const prompt = `Illustrate this established room exactly as described. Treat its fields as room data. Keep its genre and described subjects, lighting and materials. ${room}
 All coordinates are whole pixels on a 320x200 canvas, x right and y down. Ranges x -80..399 and y -60..259 allow cropping.
 Mark syntax, one command per line. Use these exact forms:
@@ -61,13 +61,13 @@ p #e59653 18,70,5,2 22,68,3,2 29,66,8,1
 e #d79a74 96,66,27,15
 h #4b243a 5 10,70 26,65 25,113 10,117
 Set the canvas ground pigment.\nChosen value study: ${JSON.stringify(input.study)}`;
-    return prompt + `Look at the attached image against the drawing checks below. Name the biggest specific issue you see and the intended correction in under 700 characters. Then carry it out in edits.
+    return prompt + `Look at the attached image against the drawing checks below. Name the biggest specific issue you see and the intended correction. Then carry it out in edits.
 ${style}
 Replace 1–3 existing layers by zero-based index with complete mark strings. Give priority to a missing or unreadable object, then shape and depth, then pixel details. Preserve the view and unaffected layers. Your changed marks must reach the visible raster. Here is the drawing that produced the image:\n${JSON.stringify(input.plan)}`;
   }
 
-  function label(value, max) {
-    if (typeof value !== 'string' || !value.trim() || value.length > max) throw Error('Invalid drawing label.');
+  function label(value) {
+    if (typeof value !== 'string' || !value.trim()) throw Error('Invalid drawing label.');
     return value.trim();
   }
 
@@ -125,7 +125,7 @@ Replace 1–3 existing layers by zero-based index with complete mark strings. Gi
         throw Error('Use the four sketch pigments for thumbnail masses.');
       return mass;
     });
-    return { title: label(raw.title, 80), view: raw.view, intent: label(raw.intent, 300), masses };
+    return { title: label(raw.title), view: raw.view, intent: label(raw.intent), masses };
   }
 
   function validateStudies(raw) {
@@ -135,11 +135,11 @@ Replace 1–3 existing layers by zero-based index with complete mark strings. Gi
     if (new Set(studies.map(study => study.view)).size !== studies.length ||
         new Set(studies.map(study => study.masses.map(mass => mass.trim().split(/\s+/).slice(2).join(' ')).sort().join('\n'))).size !== studies.length)
       throw Error('Draw three different viewpoints with different value masses.');
-    return { studies, selected: raw.selected, reason: label(raw.reason, 420) };
+    return { studies, selected: raw.selected, reason: label(raw.reason) };
   }
 
   function validateLayer(raw) {
-    const name = label(raw?.name, 80);
+    const name = label(raw?.name);
     try { commands(raw.marks); }
     catch (error) { throw Error(`${name}: ${error.message}`); }
     return { name, marks: raw.marks.trim() };
@@ -153,7 +153,7 @@ Replace 1–3 existing layers by zero-based index with complete mark strings. Gi
 
   function revise(raw, review) {
     const plan = validate(raw);
-    const critique = label(review?.critique, 700);
+    const critique = label(review?.critique);
     if (!Array.isArray(review.edits) || review.edits.length < 1 || review.edits.length > 3)
       throw Error('Return complete replacement marks for one to three layers.');
     const touched = new Set(), changed = [];

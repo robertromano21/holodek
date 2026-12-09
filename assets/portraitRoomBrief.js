@@ -95,9 +95,9 @@
   }
 
   function targetFrom({ name = '', description, environment = 'auto', genre = '' } = {}) {
-    if (typeof name !== 'string' || name.length > 120 || typeof description !== 'string' ||
-        description.trim().length < 20 || description.length > 3500 || !['auto', 'indoor', 'outdoor'].includes(environment)) {
-      throw Error('Enter a room description of 20–3500 characters and a name of up to 120 characters.');
+    if (typeof name !== 'string' || typeof description !== 'string' ||
+        !description.trim() || !['auto', 'indoor', 'outdoor'].includes(environment)) {
+      throw Error('Enter a room description and choose a valid environment.');
     }
     if (genre !== '' && !genres.includes(genre)) throw Error('Choose a supported genre.');
     return { geoKey: '0,0,0', name: name.trim() || 'Untitled room', description: description.trim(),

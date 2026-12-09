@@ -20,7 +20,7 @@
     'leave left leaving leaves', 'depart departed departing departure', 'companion companions']) {
     const [root, ...forms] = family.split(' '); forms.forEach(form => inflections.set(form, root));
   }
-  const clean = (value, max = MAX_TEXT) => typeof value === 'string' ? value.trim().slice(0, max) : '';
+  const clean = (value, max = Infinity) => typeof value === 'string' ? value.trim().slice(0, max) : '';
   const key = value => clean(value).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
   function tokens(value) {
     return (key(value).match(/[\p{L}\p{N}]+/gu) || []).filter(word => word.length > 1 && !stop.has(word))
@@ -36,7 +36,7 @@
     const parts = labelled ? labelled.slice(1) : /^-?\d+,-?\d+,-?\d+$/.test(plain) ? plain.split(',') : null;
     return parts?.map(Number).every(Number.isSafeInteger) ? parts.map(Number).join(',') : null;
   }
-  const names = values => [...new Set((Array.isArray(values) ? values : []).map(value => clean(value, 100)).filter(Boolean))].slice(0, 32);
+  const names = values => [...new Set((Array.isArray(values) ? values : []).map(value => clean(value)).filter(Boolean))].slice(0, 32);
   function hash(value) {
     let n = 2166136261;
     for (const char of value) n = Math.imul(n ^ char.charCodeAt(0), 16777619);
@@ -44,26 +44,27 @@
   }
   function normalize(raw, runId) {
     if (!raw || raw.runId !== runId || !clean(runId, 100) || !roomKey(raw.roomKey) || !clean(raw.text)) return null;
-    const record = { runId, roomKey: roomKey(raw.roomKey), roomName: clean(raw.roomName, 100), text: clean(raw.text),
+    const record = { runId, roomKey: roomKey(raw.roomKey), roomName: clean(raw.roomName), text: clean(raw.text),
       kind: ['biography', 'dialogue', 'player-input', 'room-history', 'activity', 'puzzle', 'quest'].includes(raw.kind) ? raw.kind : 'room-history',
       authority: ['background', 'statement', 'reported', 'adjudicated', 'state'].includes(raw.authority) ? raw.authority : 'reported',
       source: clean(raw.source, 80) || 'room-history', actors: names(raw.actors), witnesses: names(raw.witnesses),
-      speaker: clean(raw.speaker, 100), turn: Number.isSafeInteger(raw.turn) && raw.turn >= 0 ? raw.turn : 0,
+      speaker: clean(raw.speaker), turn: Number.isSafeInteger(raw.turn) && raw.turn >= 0 ? raw.turn : 0,
       at: Number.isFinite(raw.at) && raw.at >= 0 ? raw.at : 0, taskBinding: clean(raw.taskBinding, 160),
       evidenceIds: names(raw.evidenceIds).slice(0, 8) };
-    if (clean(raw.topic, 240)) record.topic = clean(raw.topic, 240);
+    if (clean(raw.topic)) record.topic = clean(raw.topic);
     if (raw.excerpted === true) record.excerpted = true;
     if (raw.profile && typeof raw.profile === 'object') record.profile = {
-      personality: clean(raw.profile.personality, 220), voice: clean(raw.profile.voice, 140),
-      history: clean(raw.profile.history, Infinity), motivation: clean(raw.profile.motivation, Infinity) };
+      personality: clean(raw.profile.personality), voice: clean(raw.profile.voice),
+      history: clean(raw.profile.history), motivation: clean(raw.profile.motivation) };
     record.id = clean(raw.id, 160) || `memory-${hash(JSON.stringify(record))}`;
     return record;
   }
-  function chunks(value, { complete = false } = {}) {
-    const text = clean(value, complete ? Infinity : 24000), result = [];
+  function chunks(value, width = MAX_TEXT) {
+    width = Number.isSafeInteger(width) && width > 0 ? width : MAX_TEXT;
+    const text = clean(value), result = [];
     let remaining = text;
-    while (remaining && (complete || result.length < 32)) {
-      let end = Math.min(MAX_TEXT, remaining.length);
+    while (remaining) {
+      let end = Math.min(width, remaining.length);
       if (end < remaining.length) {
         const boundary = [...remaining.slice(0, end).matchAll(/[.!?](?:["']?)(?:\s|$)|\n\s*\n/g)].at(-1);
         if (boundary && boundary.index > end / 2) end = boundary.index + boundary[0].length;
@@ -72,7 +73,7 @@
     }
     return result.filter(Boolean);
   }
-  const unwrap = value => clean(value, 24000).replace(/^\$\.(?:user|assistant)\s*`([\s\S]*)`$/, '$1');
+  const unwrap = value => clean(value).replace(/^\$\.(?:user|assistant)\s*`([\s\S]*)`$/, '$1');
   function canReplace(previous, record) {
     if (previous && record.excerpted && !previous.excerpted) return false;
     return !previous || JSON.stringify(previous) !== JSON.stringify(record) &&
@@ -278,14 +279,17 @@
         (!options.roomOnly || row.roomKey === room) && !options.excludeKinds?.includes(row.kind) &&
         (!options.verifiedOnly || ['adjudicated', 'state'].includes(row.authority)));
       rows.sort((a, b) => b.turn - a.turn || b.at - a.at || b.id.localeCompare(a.id));
-      const result = [], limit = Math.max(0, Math.min(12, options.limit ?? 4));
+      const result = [], limit = Math.max(0, Math.min(12, options.limit ?? 4)), terms = new Map();
       const budget = Math.max(0, Math.min(MAX_CONTEXT, options.maxChars ?? MAX_CONTEXT));
       let size = 2;
       for (const row of rows) {
         if (result.length >= limit) break;
-        const bytes = JSON.stringify(row).length + (result.length ? 1 : 0);
+        const available = budget - size - (result.length ? 1 : 0);
+        const selected = excerptRecord(row, terms, MAX_TEXT, available);
+        if (!selected) continue;
+        const bytes = JSON.stringify(selected).length + (result.length ? 1 : 0);
         if (size + bytes > budget) continue;
-        result.push(structuredClone(row)); size += bytes;
+        result.push(selected); size += bytes;
       }
       return result;
     }
@@ -299,7 +303,7 @@
     const available = Math.min(maxText, budget - JSON.stringify(result).length);
     if (available < 80) return null;
     const sentences = row.text.match(/[^.!?\n]+(?:[.!?]+["'\u201d\u2019]*|$)/gu) || [row.text];
-    const ranked = sentences.map((text, i) => ({ text: text.trim(), i,
+    const ranked = sentences.flatMap(sentence => chunks(sentence, available)).map((text, i) => ({ text, i,
       score: tokens(text).reduce((sum, term) => sum + (terms.get(term) || 0), 0) }));
     ranked.sort((a, b) => b.score - a.score || a.i - b.i);
     const selected = []; let size = 0;

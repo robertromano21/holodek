@@ -470,15 +470,18 @@ test('a population recruitment arriving before the full turn roster never remove
   assert.equal(f.actor.type,'npc');assert.equal(I.isPresent(f.actor,population),true);assert.equal(f.actor.sprite,sprite);
   assert.equal(f.actor.mazeX,x);assert.equal(f.actor.mazeY,y);assert.equal(f.ctx.actors.length,count);
 });
-test('subtitle diagnostic endpoint records actual client reports, rejects stale runs and oversized or invalid payloads', () => {
+test('subtitle diagnostics preserve complete speech and reject stale runs and invalid report batches', () => {
   const f = routeFixture(), row = { runId: 'run', geoKey: '1,0,0', stage: 'displayed', speaker: 'Vyrixa Shadowtide',
     line: 'The wards here falter.', source: 'retort-response', at: 1000, queueDepth: 0, distance: 1, range: 3, lineOfSight: true };
   assert.equal(f.send({ runId: 'run', reports: [row] }).status, 200);
   assert.equal(JSON.parse(f.logged[0][1]).line, row.line);
   assert.equal(f.send({ runId: 'old-run', reports: [{ ...row, runId: 'old-run' }] }).status, 409);
-  for (const reports of [Array(33).fill(row), [{ ...row, line: 'x'.repeat(24001) }], [{ ...row, stage: 'queued', line: 'x'.repeat(321) }], [{ ...row, stage: 'invented' }], [{ ...row, distance: -2 }]])
+  const line = 'The wards here falter. '.repeat(1200).trim();
+  assert.equal(f.send({ runId: 'run', reports: [{ ...row, line }] }).status, 200);
+  assert.equal(JSON.parse(f.logged[1][1]).line, line);
+  for (const reports of [Array(33).fill(row), [{ ...row, line: 1 }], [{ ...row, stage: 'invented' }], [{ ...row, distance: -2 }]])
     assert.equal(f.send({ runId: 'run', reports }).status, 400);
-  assert.equal(f.logged.length, 1);
+  assert.equal(f.logged.length, 2);
 });
 
 test('every logged speaker receives subtitles across distance and walls, including unlabelled speech after labelled speech', () => {

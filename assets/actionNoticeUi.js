@@ -22,7 +22,7 @@
     }
     if (!sameRoom(event) || !clean(event.id) || !clean(event.title) || !clean(event.message) || seen.has(event.id)) return false;
     seen.add(event.id); if (seen.size > 128) seen.delete(seen.values().next().value);
-    const row = { ...event, title: event.title.slice(0, 100), message: event.message.slice(0, 700) };
+    const row = { ...event };
     if (lifeNotice(event)) {
       for (let i = queue.length - 1; i >= 0; i--) if (queue[i].kind === 'dying-warning' && queue[i].subject === event.subject) queue.splice(i, 1);
       if (active?.kind === 'dying-warning' && active.subject === event.subject) { active = null; if (panel) panel.hidden = true; }

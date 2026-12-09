@@ -23,7 +23,7 @@ function recover(state, currentKey) {
   if (!sourceKey) return null;
   const room = db[sourceKey], attempt = (failed.recoveryAttempt || 0) + 1, count = Math.min(3, attempt);
   const original = failed.requiredElements.find(e => e.type !== 'monster' && e.name.toLowerCase() === failed.failure.item.toLowerCase());
-  const name = `${failed.failure.item.slice(0, 65)} replacement ${attempt} ${randomUUID().slice(0, 8)}`;
+  const name = `${failed.failure.item} replacement ${attempt} ${randomUUID().slice(0, 8)}`;
   const oldItem = Object.values(db).flatMap(r => r?.objects || []).find(o => o.name === failed.failure.item) || original?.properties ||
     Object.values(db['0,0,0']?.spellSystem?.items || {}).find(i => i.name === failed.failure.item)?.properties || {};
   const item = { ...oldItem, name, type: ['weapon', 'armor', 'shield', 'other'].includes(original?.type) ? original.type : 'other',

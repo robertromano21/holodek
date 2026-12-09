@@ -46,9 +46,9 @@ async function requestOnce(state, service, input, { run, isCurrent = () => true 
   const candidate = Delivery.candidate(ctx.db, ctx.geoKey, ctx.room.inhabitants, { patron: input.actor });
   if (!candidate) throw Error('No known, reachable local recipient is available yet. Visit another venue and ask again.');
   const data = {
-    sender: input.actor, senderRole: String(candidate.giver.job || candidate.giver.venueDuty || '').slice(0, 100),
+    sender: input.actor, senderRole: String(candidate.giver.job || candidate.giver.venueDuty || ''),
     origin: ctx.room.name, venue: ctx.room.cityRoom?.establishmentType, floorUse: ctx.room.cityRoom?.floorProgram?.use,
-    recipient: candidate.recipient.name, recipientRole: String(candidate.recipient.job || '').slice(0, 100), destination: candidate.destination.name,
+    recipient: candidate.recipient.name, recipientRole: String(candidate.recipient.job || ''), destination: candidate.destination.name,
     publicWorld: JSON.stringify(require('./publicWorldKnowledge').facts(ctx.db, ctx.room)).slice(0, 1700)
   };
   if (!run) {

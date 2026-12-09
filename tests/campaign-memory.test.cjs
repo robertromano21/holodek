@@ -54,6 +54,7 @@ test('an archive is run-scoped, bounded, detached from callers and has a hard se
   assert.equal(index.add(row('wrong', 'obsidian', { runId: 'other' })), null);
   const results = index.search('obsidian', { maxChars: 1800 });
   assert.ok(JSON.stringify(results).length <= 1800);
+  assert.ok(index.get(results[0].id).text.length > 1800, 'The archive retains the complete original text.');
   results[0].text = 'changed'; assert.notEqual(index.get(results[0].id).text, 'changed');
   assert.deepEqual(index.search('obsidian', { limit: 0 }), []);
 });

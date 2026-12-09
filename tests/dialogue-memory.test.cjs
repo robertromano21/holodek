@@ -29,7 +29,7 @@ test('revisited characters hydrate their saved memory before adding new speech o
   assert.deepEqual(p.actors.Mason.memory.notes, ['Player promised to look for my brother.']);
   assert.equal(Memory.memoryContext(state(), ['Mason'], JSON.parse(JSON.stringify(p)))[0].recollection.player[0], 'Do you still need my help?');
 });
-test('in-memory characters, string lengths and prompt context remain bounded', () => {
+test('dialogue memory retains full text within its character count and prompt context budgets', () => {
   const s = state();
   for (let i = 0; i < 100; i++) {
     Memory.rememberPlayerInput(s, 'Q'.repeat(1000), [`Soul ${i}`]);
@@ -37,7 +37,7 @@ test('in-memory characters, string lengths and prompt context remain bounded', (
   }
   assert.equal(Object.keys(s.getDialogueMemory().characters).length, 64);
   const memory = s.getDialogueMemory().characters['Soul 99'];
-  assert.equal(memory.recent[0].length, 320); assert.equal(memory.notes[0].length, 180); assert.equal(memory.player[0].length, 280);
+  assert.equal(memory.recent[0].length, 1000); assert.equal(memory.notes[0].length, 1000); assert.equal(memory.player[0].length, 1000);
   const context = Memory.memoryContext(s, Array.from({ length: 100 }, (_, i) => `Soul ${99-i}`), null, 2400);
   assert.ok(context.length && context.length <= 8 && JSON.stringify(context).length <= 2400);
 });

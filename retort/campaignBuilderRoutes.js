@@ -11,7 +11,13 @@ function install(app, express, port, sharedState, { broadcast = () => {}, busy =
   const db = () => JSON.parse(sharedState.getRoomNameDatabase() || '{}'), setDb = d => sharedState.setRoomNameDatabase(JSON.stringify(d));
   const cur = () => { const c = sharedState.getLastCoords(); return c ? `${c.x},${c.y},${c.z}` : '0,0,0'; };
   const json = express.json({ limit: '2mb' });
-  const safe = name => String(name || 'world').replace(/[^\w-]+/g, '_').slice(0, 60) || 'world';
+  const safe = name => {
+    const text = String(name || 'world');
+    const slug = text.replace(/[^\w-]+/g, '_') || 'world';
+    if (slug.length <= 60) return slug;
+    const suffix = require('node:crypto').createHash('sha256').update(text).digest('hex').slice(0, 16);
+    return slug.slice(0, 43) + '-' + suffix;
+  };
   const wrap = fn => (req, res) => { try { const r = fn(req, res); if (r !== undefined) res.json(r); } catch (e) { res.status(400).json({ error: e.message }); } };
   const guard = (req, res, next) => busy() ? res.status(409).json({ error: 'A turn is in progress; try again in a moment.' }) : next();
 
@@ -73,11 +79,11 @@ function install(app, express, port, sharedState, { broadcast = () => {}, busy =
   // world1: live progress for the slow new-world steps so the panel can show what Holodek is doing (GET /builder/progress).
   const progress = { stage: null, stages: [], error: null, at: 0 }, stage = (name, error = null) => { Object.assign(progress, { stage: name, error, at: Date.now() }); if (name && !progress.stages.includes(name)) progress.stages.push(name); console.info('[BuilderProgress]', JSON.stringify({ stage: name, error })); };
   app.get('/builder/progress', (req, res) => res.json({ ok: true, ...progress }));
-  const draft = async body => { progress.stages = []; stage('setting bible'); const prompt = String(body.prompt || '').slice(0, 2000), seed = String(body.seed || prompt || 'a new world').slice(0, 200);
+  const draft = async body => { progress.stages = []; stage('setting bible'); const prompt = String(body.prompt || ''), seed = String(body.seed || prompt || 'a new world');
     const History=require('./worldAuthoringHistory'),recentWorlds=History.read();
     const bible = await Setting.generate(seed, { runner: Setting.defaultRunner, picked: body.genres || null, prompt, instructions:body.instructions,recentWorlds });
     bible.gamePrompt = prompt;
-    bible.instructions={verbatim:String(body.instructions||'').slice(0,3000)};
+    bible.instructions={verbatim:String(body.instructions||'')};
     return Setting.withDraft(bible, async () => { // draft calls are translated and linted as this world, never as Children of the Grave
       stage('master prompt'); const master = await Setting.generateMaster(bible, prompt, { runner: Setting.defaultRunner,recentWorlds }); bible.masterDraft = master.text; bible.gmName = master.gmName;
       stage('world roster'); Object.assign(bible, await Setting.generateRoster(bible, { runner: Setting.defaultRunner })); // classes + races, cached in the world file
@@ -93,10 +99,10 @@ function install(app, express, port, sharedState, { broadcast = () => {}, busy =
       if(selected&&signature(selected)!==signature(saved))throw Error('The selected genres changed after this world was authored. Build the setting again so its architecture, peoples and classes match before starting.');
     }
     Object.assign(b,Setting.validateRoster(b));
-    if (typeof req.body.expanded === 'string' && b.instructions) b.instructions.expanded = req.body.expanded.slice(0, 4000);
+    if (typeof req.body.expanded === 'string' && b.instructions) b.instructions.expanded = req.body.expanded;
     if(req.body.gmName&&!Setting.validGmName(req.body.gmName))throw Error('The GM name and optional title must contain nonempty name text.');
     Setting.setMaster(b, Setting.withInstructions(req.body.master || b.masterDraft, b.instructions)); if (req.body.gmName) b.gmName = req.body.gmName; Setting.setTestMode(false); if (req.body.genres) { const g = Setting.normalizePicked(req.body.genres); if (g) { b.genres = g.map(x => x.genre); b.genreWeights = g; b.genresPicked = true; } }
-    b.party = req.body.party !== false; b.mainCharacter = String(req.body.mainCharacter || '').replace(/\s+/g, ' ').trim().slice(0, 600);
+    b.party = req.body.party !== false; b.mainCharacter = String(req.body.mainCharacter || '').replace(/\s+/g, ' ').trim();
     B.setPlayerText('mainCharacter', b.mainCharacter); // player-provided: never filtered or renamed, even if it uses a Children of the Grave name
     if (b.mainCharacter || !b.party) Setting.setMaster(b, String(b.masterPrompt || '').replace(/\n## Main character[\s\S]*$/, '') + `\n## Main character\n${b.mainCharacter ? 'The player chose this main character (authoritative): ' + b.mainCharacter : 'The player will create the main character.'}\nParty: ${b.party ? 'the player travels with companions from this world.' : 'the player travels solo; do not add companions.'}`);
     d['0,0,0'].setting = b; delete d['0,0,0'].settingDraft; setDb(d); Setting.setActive(b); Setting.rememberNames(b);

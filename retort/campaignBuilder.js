@@ -5,19 +5,19 @@ const Flags = require('./worldFlags');
 const TILES = ['floor', 'wall', 'pillar', 'water', 'pit', 'stairs', 'ramp'];
 const OBJECT_TYPES = ['weapon', 'armor', 'scroll', 'book', 'key', 'potion', 'treasure', 'coins', 'quest', 'container', 'lever', 'door', 'altar', 'other'];
 const clamp = (v, lo, hi, d) => Number.isFinite(Number(v)) ? Math.max(lo, Math.min(hi, Number(v))) : d;
-const text = (v, max, d = '') => String(v ?? d).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
+const text = (v, d = '') => String(v ?? d).replace(/[\u0000-\u001f]/g, ' ').trim();
 
 // ---- objects: the game's real schema {name, type, properties:{attack, damage, ac, magic}, ...} ----
 function object(o = {}) {
-  const type = OBJECT_TYPES.includes(o.type) ? o.type : 'other', name = text(o.name, 80);
+  const type = OBJECT_TYPES.includes(o.type) ? o.type : 'other', name = text(o.name);
   if (!name) throw Error('object needs a name');
   const p = o.properties || o;
   const out = { name, type, properties: { attack: clamp(p.attack ?? p.attack_modifier, -5, 10, 0), damage: clamp(p.damage ?? p.damage_modifier, -5, 10, 0), ac: clamp(p.ac, -5, 10, 0), magic: clamp(p.magic, 0, 10, 0) },
-    value: clamp(o.value, 0, 1e6, 0), description: text(o.description, 400), builder: true };
-  if (type === 'book' || type === 'scroll') out.bookLore = o.generateOnOpen === false ? { title: text(o.title, 90, name), author: text(o.author, 60, 'Anonymous'), published: text(o.published, 40),
-    chapters: (o.chapters || []).slice(0, 20).map((c, i) => ({ n: i + 1, title: text(c.title, 80, `Chapter ${i + 1}`), text: text(c.text, 6000) || null })) } : { pending: true };
+    value: clamp(o.value, 0, 1e6, 0), description: text(o.description), builder: true };
+  if (type === 'book' || type === 'scroll') out.bookLore = o.generateOnOpen === false ? { title: text(o.title, name), author: text(o.author, 'Anonymous'), published: text(o.published),
+    chapters: (o.chapters || []).slice(0, 20).map((c, i) => ({ n: i + 1, title: text(c.title, `Chapter ${i + 1}`), text: text(c.text) || null })) } : { pending: true };
   if (type === 'container') out.contents = (o.contents || []).map(object);
-  if (o.unlocks) out.unlocks = { coordinates: text(o.unlocks.coordinates, 20), direction: text(o.unlocks.direction, 12) };
+  if (o.unlocks) out.unlocks = { coordinates: text(o.unlocks.coordinates), direction: text(o.unlocks.direction) };
   return out;
 }
 function placeObject(db, key, o, { position } = {}) {
@@ -38,17 +38,17 @@ function deleteObject(db, key, index) { const list = db[key]?.objects || []; if 
 // ---- encounters: injected into the room's real population record (roomPopulation / hostilePursuit shape) ----
 const SURPRISE = ['default', 'force', 'never'];
 function monster(m = {}) {
-  const name = text(m.name, 60); if (!name) throw Error('monster needs a name');
+  const name = text(m.name); if (!name) throw Error('monster needs a name');
   const level = clamp(m.level, 1, 30, 1), hp = clamp(m.hp, 1, 999, 6 + level * 4), ac = clamp(m.ac, 0, 30, 10 + Math.floor(level / 3));
-  return { name, race: text(m.race, 40, 'Monster'), level, hp, ac, attacks: (m.attacks || [{ name: 'Claw', damage: '1d6' }]).slice(0, 4).map(a => ({ name: text(a.name, 30), damage: text(a.damage, 12, '1d6') })),
-    abilities: (m.abilities || []).slice(0, 6).map(a => text(a, 60)), loot: (m.loot || []).map(object), allegiance: ['Hostile', 'Neutral', 'Friendly'].includes(m.disposition) ? m.disposition : 'Hostile',
-    spriteParts: m.spriteParts || null, weapon: text(m.weapon, 40) || null };
+  return { name, race: text(m.race, 'Monster'), level, hp, ac, attacks: (m.attacks || [{ name: 'Claw', damage: '1d6' }]).slice(0, 4).map(a => ({ name: text(a.name), damage: text(a.damage, '1d6') })),
+    abilities: (m.abilities || []).slice(0, 6).map(a => text(a)), loot: (m.loot || []).map(object), allegiance: ['Hostile', 'Neutral', 'Friendly'].includes(m.disposition) ? m.disposition : 'Hostile',
+    spriteParts: m.spriteParts || null, weapon: text(m.weapon) || null };
 }
 function encounter(e = {}) {
   const members = (e.monsters || []).map(monster); if (!members.length) throw Error('encounter needs monsters');
   const count = clamp(e.groupSize, 1, 12, members.length), list = Array.from({ length: count }, (_, i) => ({ ...members[i % members.length], name: count > members.length ? `${members[i % members.length].name} ${i + 1}` : members[i].name }));
   const trigger = ['enter', 'timer', 'turns', 'quest', 'interaction'].includes(e.trigger?.kind) ? e.trigger : { kind: 'enter' };
-  return { id: text(e.id, 40) || `enc-${Date.now().toString(36)}`, members: list, positions: e.positions || [], trigger, surprise: SURPRISE.includes(e.surprise) ? e.surprise : 'default',
+  return { id: text(e.id) || `enc-${Date.now().toString(36)}`, members: list, positions: e.positions || [], trigger, surprise: SURPRISE.includes(e.surprise) ? e.surprise : 'default',
     waves: (e.waves || []).slice(0, 4).map(w => ({ after: clamp(w.after, 1, 50, 3), monsters: (w.monsters || []).map(monster) })), boss: e.boss ? monster(e.boss) : null };
 }
 // ambush semantics match retort/surprise.js: forced => armed party surprise (first turn only); never => non-null, no roll.
@@ -71,25 +71,25 @@ function handRoom(spec = {}) {
     const c = spec.cells?.[`${x},${y}`] || {}, edge = x === 0 || y === 0 || x === w - 1 || y === h - 1;
     const tile = TILES.includes(c.tile) ? c.tile : edge ? 'wall' : 'floor';
     cells[`${x},${y}`] = { tile: tile === 'pillar' ? 'wall' : tile === 'water' || tile === 'pit' || tile === 'stairs' || tile === 'ramp' ? 'floor' : tile, kind: tile,
-      floorHeight: clamp(c.floorHeight, -4, 8, tile === 'pit' ? -2 : 0), ceilHeight: clamp(c.ceilHeight, 1, 16, 4), material: text(c.material, 30) || undefined };
+      floorHeight: clamp(c.floorHeight, -4, 8, tile === 'pit' ? -2 : 0), ceilHeight: clamp(c.ceilHeight, 1, 16, 4), material: text(c.material) || undefined };
   }
-  const exits = (spec.exits || []).filter(e => /^(north|south|east|west|up|down|portal)$/.test(e.direction)).map(e => ({ direction: e.direction, kind: ['door', 'gate', 'portal', 'opening'].includes(e.kind) ? e.kind : 'opening', to: text(e.to, 20) }));
+  const exits = (spec.exits || []).filter(e => /^(north|south|east|west|up|down|portal)$/.test(e.direction)).map(e => ({ direction: e.direction, kind: ['door', 'gate', 'portal', 'opening'].includes(e.kind) ? e.kind : 'opening', to: text(e.to) }));
   const start = spec.start && cells[`${spec.start.x},${spec.start.y}`]?.tile === 'floor' ? spec.start : { x: Math.floor(w / 2), y: h - 2 };
-  return { layout: { width: w, height: h }, cells, start, roof: spec.roof !== false, lights: (spec.lights || []).slice(0, 24).map(l => ({ x: clamp(l.x, 0, w, 1), y: clamp(l.y, 0, h, 1), color: text(l.color, 9, '#ffcc77'), radius: clamp(l.radius, 1, 20, 5) })),
-    walls: spec.walls || {}, exits, classification: { biome: text(spec.biome, 30, 'temple'), indoor: spec.roof !== false }, archTheme: text(spec.theme, 30) || null, builder: { mode: 'hand' } };
+  return { layout: { width: w, height: h }, cells, start, roof: spec.roof !== false, lights: (spec.lights || []).slice(0, 24).map(l => ({ x: clamp(l.x, 0, w, 1), y: clamp(l.y, 0, h, 1), color: text(l.color, '#ffcc77'), radius: clamp(l.radius, 1, 20, 5) })),
+    walls: spec.walls || {}, exits, classification: { biome: text(spec.biome, 'temple'), indoor: spec.roof !== false }, archTheme: text(spec.theme) || null, builder: { mode: 'hand' } };
 }
 function installRoom(db, key, spec) {
   const room = db[key] ||= { exits: {}, objects: [] };
-  Object.assign(room, { name: text(spec.name, 80, 'Hand-built Room'), description: text(spec.description, 2000), localHistory: text(spec.history, 2000),
+  Object.assign(room, { name: text(spec.name, 'Hand-built Room'), description: text(spec.description), localHistory: text(spec.history),
     exits: Object.fromEntries(handRoom(spec).exits.map(e => [e.direction, e.to || true])), builderDungeon: handRoom(spec), builderMode: 'hand',
-    murals: (spec.murals || []).map(m => ({ title: text(m.title, 80), text: text(m.text, 600) })) });
+    murals: (spec.murals || []).map(m => ({ title: text(m.title), text: text(m.text) })) });
   return room;
 }
 function roomModes(db) { return Object.fromEntries(Object.entries(db).map(([k, r]) => [k, r.builderMode || (r.builderAssisted ? 'assisted' : 'generated')])); }
 
 // ---- worlds: save/load JSON; "Play this world" seeds a normal campaign and AI fills only unbuilt rooms ----
-function world(spec = {}) { return { version: 1, name: text(spec.name, 80, 'Untitled World'), extent: { depth: clamp(spec.extent?.depth, 1, 20, 6), width: clamp(spec.extent?.width, 3, 40, 9) },
-  start: spec.start || '0,0,0', cities: (spec.cities || []).map(c => ({ name: text(c.name, 60), site: text(c.site, 20), role: text(c.role, 20, 'market') })), biomes: spec.biomes || {}, rooms: spec.rooms || {}, setting: spec.setting || null }; }
+function world(spec = {}) { return { version: 1, name: text(spec.name, 'Untitled World'), extent: { depth: clamp(spec.extent?.depth, 1, 20, 6), width: clamp(spec.extent?.width, 3, 40, 9) },
+  start: spec.start || '0,0,0', cities: (spec.cities || []).map(c => ({ name: text(c.name), site: text(c.site), role: text(c.role, 'market') })), biomes: spec.biomes || {}, rooms: spec.rooms || {}, setting: spec.setting || null }; }
 const save = w => JSON.stringify(world(w));
 const load = json => world(JSON.parse(json));
 function seedCampaign(db, w) { for (const [k, spec] of Object.entries(w.rooms)) installRoom(db, k, spec); db['0,0,0'] ||= {}; db['0,0,0'].builderWorld = { name: w.name, start: w.start, cities: w.cities, built: Object.keys(w.rooms) }; return db; }

@@ -13,9 +13,9 @@ const commit = slice('function processGameUpdate(', 'async function adjudicateAc
 const dispatch = slice('  // Mechanical puzzle commands never enter a model session', "  let dialogueParts = personalNarrative.split");
 const quiet = { log() {}, info() {}, warn() {}, error() {} };
 
-function fixture(kind = 'alignment') {
+function fixture(kind = 'alignment', puzzle) {
   // A fixed alignment fixture makes the completion boundary easy to test.
-  const p = P.compile({ kind, title: 'Archive', context: 'The instrument seals a cabinet.', lore: 'An old route is recorded within.',
+  const p = puzzle || P.compile({ kind, title: 'Archive', context: 'The instrument seals a cabinet.', lore: 'An old route is recorded within.',
     controls: ['West', 'East'].map((name, index) => ({ id: name.toLowerCase(), label: `${name} ${kind === 'alignment' ? 'dial' : 'button'}`,
       mark: ['Crown', 'Eye'][index], options: ['Sun', 'Moon', 'Wave'], initial: 0, goal: index + 1 })), order: ['west', 'east'] });
   const dungeon = { geoKey: '0,0,0', layout: { width: 32, height: 32 }, start: { x: 16, y: 16 },
@@ -34,7 +34,9 @@ function fixture(kind = 'alignment') {
     getRoomNameDatabase: () => JSON.stringify(state.database), setRoomNameDatabase: value => state.database = JSON.parse(value),
     getCombatCharactersString: () => JSON.stringify(state.roster), setCombatCharactersString: value => state.roster = JSON.parse(value),
     getUpdatedGameConsole: () => state.text, setUpdatedGameConsole: value => state.text = value };
-  const context = { sharedState, Inhabitants: I, PhysicalPuzzles: P, ActionFeedback: Feedback, preparePhysicalPuzzleAction: Actions.prepare,
+  const context = { sharedState, directCombat: false, Inhabitants: I, PhysicalPuzzles: P, ActionFeedback: Feedback, preparePhysicalPuzzleAction: Actions.prepare,
+    require: require('node:module').createRequire(require.resolve('../retort/retortWithUserInput')),
+    StoryPrompts: { isHolodek1: () => false },
     ReadableItems:require('../assets/readableItems'),prepareReadableAction:require('../retort/readableActions').prepare,
     bindPhysicalPuzzleTask: Actions.bindTask, ...Progress, applyAdditionalOutcomes: State.applyAdditionalOutcomes, parseSheets,
     console: quiet, broadcast: event => state.events.push(event),
@@ -69,6 +71,44 @@ test('the real physical command path returns reads turns invalid settings and re
   assert.equal(f.state.events.filter(event => event.kind === 'puzzle-complete').length, 1);
   const again = await f.act('east'); assert.equal(again.actionOnly, true); assert.match(again.content, /already solved/);
   await f.act('receiver'); assert.equal(f.state.narrationCalls, 1); assert.equal(f.state.roster[0].xp, 350);
+});
+
+test('a saved winch with an old fresco caption ID still moves and inspects its gate locally', async () => {
+  const outputLabel = 'The gate creaks open revealing a passage.';
+  const story = 'a'.repeat(239);
+  const p = P.compile({ kind: 'channels', moduleKit: 'wooden_winch', arrangement: 'staggered', clueStyle: 'woven_banner',
+    title: 'Temple Winch', context: 'A wooden winch controls the temple gate.', lore: 'A record lies beyond the gate.', outputLabel,
+    controls: [{ id: 'west', label: 'West lever', mark: 'Sun', initial: 0, goal: 1 },
+      { id: 'east', label: 'East lever', mark: 'Moon', initial: 0, goal: 1 }],
+    roomArt: [{ kind: 'fresco', surface: 'wall', label: 'Temple Fresco', description: 'The temple founders.', motifs: ['human'],
+      figures: [{ subject: 'human', pose: 'standing', story: `${story} tail` }] }] });
+  assert.equal(p.roomArt[0].figures[0].story, `${story} tail`);
+  assert.deepEqual(P.compile(p), p);
+
+  // The old validator truncated the caption at a space and hashed the result.
+  const legacy = structuredClone(p);
+  legacy.roomArt[0].figures[0].story = `${story} `;
+  legacy.id = 'mechanism:f8f76991';
+  assert.notEqual(legacy.id, p.id);
+  const rebuilt = fixture('channels', legacy);
+  assert.equal(rebuilt.state.dungeon.physicalPuzzle.definition.id, legacy.id);
+
+  const f = fixture('channels', P.compile(legacy)), saved = f.state.database['0,0,0'].puzzleMechanism;
+  const originalState = saved.state;
+  f.state.database['0,0,0'].puzzleMechanism = { ...legacy, state: originalState };
+  const inspect = await f.act('receiver', `inspect ${outputLabel}`);
+  assert.match(inspect.content, /counterweight gate is dormant/);
+
+  originalState.revision++;
+  assert.match((await f.act('west')).content, /mechanism changed/);
+  originalState.revision--;
+  assert.match((await f.act('west')).content, /West lever moves to open/);
+  assert.equal(f.state.database['0,0,0'].puzzleMechanism.id, legacy.id);
+  assert.equal(f.state.dungeon.physicalPuzzle.state.revision, 1);
+  assert.equal(f.state.narrationCalls, 0);
+  const solved = await f.act('east');
+  assert.equal(solved.newlyCompleted.completed, true);
+  assert.equal(f.state.roster[0].xp, 350);
 });
 
 test('mechanical dispatch occurs before both quest generation and the main Retort session', () => {

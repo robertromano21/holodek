@@ -9,7 +9,7 @@ function room(){const d={layout:{width:24,height:24},start:{x:12,y:12},cells:{},
 function artwork(){return{kind:'relief',surface:'wall',format:'mural',label:'The Ancient Vigil',motifs:['Mortacia','Dragon'],
   carvingStyle:'acanthus',carvingBorder:'meander',carvingDepth:'incised',axis:'y',sign:-1,
   position:{x:4,y:22.99,z:.55},size:{x:5.8,y:.08,z:.65},tile:'carving'};}
-test('four fictional scripts have distinct stable alphabets and detached bounded descriptors',()=>{
+test('four fictional scripts have distinct stable alphabets and retain complete text',()=>{
   const alphabets=new Set();
   for(const style of Scripts.styles){const glyphs=[...Scripts.alphabet].map(c=>Scripts.glyph(c,style));
     assert.equal(new Set(glyphs.map(g=>g.join(''))).size,36);alphabets.add(JSON.stringify(glyphs));
@@ -19,8 +19,9 @@ test('four fictional scripts have distinct stable alphabets and detached bounded
   assert.equal(alphabets.size,4);assert.ok(Scripts.glyph('?').every(r=>r==='0000000'));
   const raw={text:'The watch endures.',heading:'The Vigil',seed:'vigil'},before=JSON.stringify(raw);
   assert.deepEqual(Scripts.describe(raw),Scripts.describe(raw));assert.equal(JSON.stringify(raw),before);
-  assert.equal(Scripts.describe({text:'x'.repeat(3000)}).text.length,1600);
-  assert.notEqual(Scripts.describe({text:'x'.repeat(1599)+'a'}).key,Scripts.describe({text:'x'.repeat(1599)+'b'}).key);
+  const text='The watch endures. '.repeat(180).trim();
+  assert.equal(Scripts.describe({text}).text,text);
+  assert.notEqual(Scripts.describe({text:text+'a'}).key,Scripts.describe({text:text+'b'}).key);
 });
 test('engraved reference glyphs remain canonical, deterministic and unaffected by border wear',()=>{
   const pairs=[{mark:'Sun',option:'Moon'},{mark:'Dragon',option:'Wave'}],raw={heading:'The Vigil',text:'The watch endures.',seed:'vigil',style:'draconic'};

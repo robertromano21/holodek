@@ -139,6 +139,18 @@ test('canonical figures never expose mortal identity overrides; ordinary figures
   const statue = Transport.strictSchema(Schema.toJSON({ row: p.sculptures.type[0] })).properties.row;
   assert.equal(statue.anyOf[0].properties.race, undefined); assert.equal(statue.anyOf[1].properties.deity, undefined);
 });
+test('figure captions are structured plain text and survive authoring and validation in full', () => {
+  const parameters = Contract.parameters(Puzzle.fallback('caption', 'Temple'));
+  const schema = Schema.toJSON(C.authoringParameters(parameters)).properties.roomArt.items;
+  const figure = { subject: 'human', pose: 'standing', name: 'Keeper ' + 'of the passage '.repeat(12).trim(),
+    role: 'Archivist ' + 'of the temple '.repeat(12).trim(), story: 'The winch was rebuilt by hand. '.repeat(25).trim() };
+  const value = { ...artwork('fresco'), figures: [figure] };
+  assert.equal(Transport.matches(value, schema), true);
+  const row = Art.validate([value])[0].figures[0];
+  for (const key of ['name', 'role', 'story']) assert.equal(row[key], figure[key]);
+  for (const story of [123, '   ', 'Caption\ncontinued.', '<b>Caption</b>'])
+    assert.equal(Transport.matches({ ...value, figures: [{ ...figure, story }] }, schema), false);
+});
 test('mechanism counts and indexes match seeded kind rather than allowing impossible control states', () => {
   for (const kind of Object.keys(Puzzle.toolbox().mechanics)) {
     const brief = Puzzle.fallback('shared', 'Temple', { kind }), p = Contract.parameters(brief), schema = Schema.toJSON(p);

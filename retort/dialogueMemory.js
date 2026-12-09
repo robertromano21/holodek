@@ -1,12 +1,12 @@
 'use strict';
-const trim = (value, limit = 220) => String(value || '').replace(/[\r\n]/g, ' ').trim().slice(0, limit);
+const trim = value => String(value || '').replace(/[\r\n]/g, ' ').trim();
 const Profiles = require('../assets/characterProfiles');
 function entryFor(state, name, population) {
   const ledger = state.getDialogueMemory(), record = population?.actors?.[name] || population?.companions?.[name];
   const saved = Object.hasOwn(ledger.characters, name) ? ledger.characters[name] : record?.memory;
-  const list = (values, count, limit) => (Array.isArray(values) ? values : []).slice(-count).map(value => trim(value, limit)).filter(Boolean);
-  const entry = { first: trim(saved?.first, 320), recent: list(saved?.recent, 3, 320),
-    notes: list(saved?.notes, 3, 180), player: list(saved?.player, 2, 280),
+  const list = (values, count) => (Array.isArray(values) ? values : []).slice(-count).map(trim).filter(Boolean);
+  const entry = { first: trim(saved?.first), recent: list(saved?.recent, 3),
+    notes: list(saved?.notes, 3), player: list(saved?.player, 2),
     ...(record?.profile || saved?.profile ? { profile: record?.profile || saved.profile } : {}) };
   delete ledger.characters[name];
   Object.defineProperty(ledger.characters, name, { value: entry, enumerable: true, configurable: true, writable: true });
@@ -20,17 +20,20 @@ function rememberDialogue(state, population, rows, kind = 'ambient') {
   for (const row of rows || []) {
     if (!row?.speaker || !row.line) continue;
     const entry = entryFor(state, row.speaker, population);
-    const line = trim(row.line, 320);
+    const line = trim(row.line);
     if (!entry.first) entry.first = line;
     entry.recent = [...entry.recent.filter(s => s !== line), line].slice(-3);
-    if (row.remember) entry.notes = [...entry.notes.filter(s => s !== trim(row.remember, 180)), trim(row.remember, 180)].slice(-3);
+    if (row.remember) {
+      const note = trim(row.remember);
+      entry.notes = [...entry.notes.filter(s => s !== note), note].slice(-3);
+    }
     const record = population?.actors?.[row.speaker] || population?.companions?.[row.speaker];
     if (record) record.memory = entry;
     ledger.recent = [...ledger.recent, { speaker: row.speaker, line: trim(line), kind }].slice(-6);
   }
 }
 function rememberPlayerInput(state, input, names, population) {
-  const value = trim(input, 280);
+  const value = trim(input);
   if (!value) return;
   for (const name of names) {
     const entry = entryFor(state, name, population);
@@ -40,14 +43,25 @@ function rememberPlayerInput(state, input, names, population) {
 function memoryContext(state, names, population, maxChars) {
   const policy=require('./dialogueContextPolicy'),limits=policy.limits();maxChars ??= limits.ledgerChars;
   const ledger = state.getDialogueMemory(), result = [];
+  const fits = row => JSON.stringify([...result, row]).length <= maxChars;
   for (const name of [...new Set(names)].slice(0, limits.people)) {
     const record = population?.actors?.[name] || population?.companions?.[name];
     const memory = Object.hasOwn(ledger.characters, name) ? ledger.characters[name] : record?.memory;
     if (!memory) continue;
     const row = { name, recollection: { first: memory.first, recent: memory.recent, notes: memory.notes, player: memory.player,
       ...(memory.profile || record?.profile ? { profile: policy.background(memory.profile || record.profile) } : {}) } };
-    if (JSON.stringify([...result,row]).length > maxChars) break;
-    result.push(row);
+    if (fits(row)) {
+      result.push(row);
+      continue;
+    }
+    const reduced = { name, recollection: { first: '', recent: [], notes: [], player: [] } };
+    for (const field of ['recent', 'player', 'notes']) {
+      for (const value of [...(memory[field] || [])].reverse()) {
+        reduced.recollection[field].unshift(value);
+        if (!fits(reduced)) reduced.recollection[field].shift();
+      }
+    }
+    if (reduced.recollection.recent.length || reduced.recollection.player.length || reduced.recollection.notes.length) result.push(reduced);
   }
   return result;
 }

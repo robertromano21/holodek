@@ -12,7 +12,7 @@
     if(!stream){stream={key:null,busy:false,pending:Promise.resolve()};streams.set(conversationId,stream);}
     if(stream.busy)return stream.pending.then(()=>append(db,{conversationId,geoKey,speaker,line,runId}));
     stream.busy=true;
-    const speech = `${String(speaker).slice(0, 70)}: "${String(line).replace(/[\r\n]/g, ' ').slice(0, 320)}"`;
+    const speech = `${String(speaker)}: "${String(line).replace(/[\r\n]/g, ' ')}"`;
     const work=new Promise((resolve, reject) => {
       const transaction = db.transaction(['conversation'], 'readwrite');
       const store = transaction.objectStore('conversation');

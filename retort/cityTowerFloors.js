@@ -25,7 +25,7 @@ function legacyInstall(database,anchorKey,{groundKey,site:providedSite}={}){
         if(!key)throw Error('No private address available for tower floor.');
       }
       const floorType=prior?.room.cityRoom?.establishmentType||program.type;
-      const name=prior?.room.name||`${ground.name.slice(0,50)} Level ${floor}`;
+      const name=prior?.room.name||`${ground.name} Level ${floor}`;
       const room=prior?.room||{name,indoor:true,isIndoor:true,isOutdoor:false,complexId:`city-building:${key}`,
         classification:{...ground.classification,indoor:true},exits:{},objects:[],monsters:{inRoom:'None',state:'None',equippedProperties:'None'},
         environmentIntent:{...ground.environmentIntent,targetKey:key,indoor:true,narrativeHint:`Inside ${ground.name}, floor ${floor}; ${use}.`},
@@ -71,7 +71,7 @@ function install(database,anchorKey,options={}){
     const count=record.plan.storeys;
     for(let n=0;n<Math.min(2,count);n++)record.floors[n]||={plan:Plans.floor(record.plan,n)};
     c.vertical={...c.vertical,floor:0,storeys:count-1,groundKey:ref.hostKey,directory:Array.from({length:count},(_,floor)=>({
-      floor,key:ref.hostKey,buildingId:ref.buildingId,name:floor?`${room.name.slice(0,50)} Level ${floor}`:room.name}))};
+      floor,key:ref.hostKey,buildingId:ref.buildingId,name:floor?`${room.name} Level ${floor}`:room.name}))};
     for(const direction of ['up','down']){
       const exit=room.exits?.[direction],destination=database[exit?.targetCoordinates]?.cityRoom;
       if(destination?.architecture?.buildingId===ref.buildingId&&destination?.architecture?.hostKey===ref.hostKey)delete room.exits[direction];

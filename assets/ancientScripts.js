@@ -7,7 +7,7 @@
   const WIDTH=96,HEIGHT=112,glyphCache=new Map();
   function hash(value){let n=2166136261;for(const c of String(value))n=Math.imul(n^c.charCodeAt(0),16777619)>>>0;return n;}
   function describe(raw={}){
-    const text=String(raw.text||'The departed remember the ancient covenant.').slice(0,1600),heading=String(raw.heading||'The ancient covenant').slice(0,90);
+    const text=String(raw.text||'The departed remember the ancient covenant.'),heading=String(raw.heading||'The ancient covenant');
     const seed=String(raw.seed||heading+' '+text).slice(0,120),style=styles.includes(raw.style)?raw.style:styles[hash(seed)%styles.length];
     return{version:1,style,seed,heading,text,key:hash(style+'|'+seed+'|'+heading+'|'+text).toString(16)};
   }

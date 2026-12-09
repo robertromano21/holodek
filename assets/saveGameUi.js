@@ -235,7 +235,7 @@
     const data = await api('/game-saves'); rows.replaceChildren();
     for (const slot of data.slots) {
       const row = root.document.createElement('div'); row.className = 'save-slot';
-      const label = root.document.createElement('input'); label.maxLength = 80; label.value = slot.label || ''; label.placeholder = 'Name this save'; label.setAttribute('aria-label', 'Save slot ' + slot.slot + ' name');
+      const label = root.document.createElement('input'); label.value = slot.label || ''; label.placeholder = 'Name this save'; label.setAttribute('aria-label', 'Save slot ' + slot.slot + ' name');
       const info = root.document.createElement('div'); info.textContent = slot.occupied ? slot.damaged ? 'Damaged save: ' + slot.error : `${slot.roomName} | Turn ${slot.turns} | ${new Date(slot.savedAt).toLocaleString()}` : 'Empty slot';
       const heading = root.document.createElement('strong'); heading.textContent = 'Slot ' + slot.slot;
       const saveButton = root.document.createElement('button'); saveButton.textContent = 'Save';

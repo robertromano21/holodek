@@ -115,7 +115,7 @@ function normalize(raw) {
       if (assembly.state === 'burnt') if (!cond.includes('burnt')) cond.push('burnt');
       if (assembly.state === 'glowing' || assembly.glow) if (!cond.includes('glowing')) cond.push('glowing');
       return {
-        name: String(s.name).slice(0, 60), type: slug(s.name), shape: allowedShape(shape) ? shape : 'block',
+        name: String(s.name), type: slug(s.name), shape: allowedShape(shape) ? shape : 'block',
         count: clamp(s.count, 1, 12, 1) | 0, placement: PLACEMENTS.includes(s.placement) ? s.placement : 'scattered',
         blocking: s.blocking !== false,
         width: clamp(s.width, 0.2, 1, wh.width), height: clamp(s.height, 0.2, 1.4, wh.height),

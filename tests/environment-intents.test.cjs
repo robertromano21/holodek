@@ -238,12 +238,13 @@ test('task limits retain the active index beyond eight and cap task, element and
   const { $, calls } = assistant(choices);
   const plan = await chooseEnvironmentIntents($, input({ tasks, taskIndex: 20 }));
   assert.equal(plan.protected.tasks[0].index, 20);
+  assert.equal(plan.protected.tasks[0].elements[0].name, element.name);
+  assert.equal(plan.protected.tasks[0].desc, undefined);
   assert.ok(plan.protected.tasks.length <= 8);
   assert.ok(JSON.stringify(plan.protected.tasks).length <= 6010);
   for (const item of plan.protected.tasks) {
-    assert.ok(item.elements.length <= 8);
-    assert.ok(item.hardRequirements.length <= 8);
-    assert.ok(item.desc.length <= 300);
+    assert.ok((item.elements?.length || 0) <= 8);
+    assert.ok((item.hardRequirements?.length || 0) <= 8);
   }
   assert.ok(!calls.prompts[0].includes('OMIT_PRIVATE'));
   assert.equal(JSON.stringify(tasks), before);

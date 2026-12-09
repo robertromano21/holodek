@@ -36,6 +36,17 @@ test('normalizing or reconstructing a population preserves long resident dialogu
   const population = Inhabitants.createPopulation('0,1,0', rows);
   assert.equal(population.actors[rows[0].name].dialogue[0], longGreeting);
 });
+test('attributed speech and memory retain a line beyond the former hard character limit', () => {
+  const line = 'The archive records the names engraved along the passage. '.repeat(500).trim();
+  const speech = Inhabitants.extractAttributedSpeech('Sella Ashline says, "' + line + '"', ['Sella Ashline']);
+  assert.equal(speech[0].line, line);
+  const memory = { characters: {}, recent: [] }, state = { getDialogueMemory: () => memory };
+  const ledger = require('../retort/dialogueMemory');
+  ledger.rememberDialogue(state, null, speech);
+  ledger.rememberPlayerInput(state, line, ['Sella Ashline']);
+  assert.deepEqual(memory.characters['Sella Ashline'].recent, [line]);
+  assert.deepEqual(memory.characters['Sella Ashline'].player, [line]);
+});
 for (const dialogue of [['One.', 'Two.'], ['One.', 'Two.', '   '], ['One.', null, 'Three.'], 'Not an array']) {
   test('missing, empty or non-text dialogue is still invalid: ' + JSON.stringify(dialogue), async () => {
     const rows = fixtures(16); rows[0].dialogue = dialogue;

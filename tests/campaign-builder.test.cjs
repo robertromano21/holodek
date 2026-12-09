@@ -19,6 +19,15 @@ t('books: hand-written chapters or generate-on-open; containers hold real object
   B.placeObject(db, 'k', { name: 'Iron Chest', type: 'container', contents: [{ name: 'Silver', type: 'coins', value: 30 }] }); assert.equal(db.k.objects[2].contents[0].type, 'coins');
   B.duplicateObject(db, 'k', 2); assert.equal(db.k.objects[3].name, 'Iron Chest (copy)'); B.deleteObject(db, 'k', 3); assert.equal(db.k.objects.length, 3);
 });
+t('builder preserves complete names, room text, mural captions and book chapters', () => {
+  const title = 'Long title ' + 'of the eastern arch '.repeat(12).trim();
+  const text = 'There are names beyond the entrance. '.repeat(200).trim();
+  const db = {}, room = B.installRoom(db, '0,0,0', { name: title, description: text, history: text, murals: [{ title, text }] });
+  const book = B.placeObject(db, '0,0,0', { name: title, description: text, type: 'book', generateOnOpen: false, chapters: [{ title, text }] });
+  assert.equal(room.name, title); assert.equal(room.description, text); assert.equal(room.localHistory, text);
+  assert.deepEqual(room.murals, [{ title, text }]); assert.equal(book.name, title); assert.equal(book.description, text);
+  assert.deepEqual(book.bookLore.chapters, [{ n: 1, title, text }]);
+});
 t('forced surprise: armed ambush gives the monsters ONLY the first turn (surprise.js order + one-shot consume)', () => {
   const enc = B.encounter({ id: 'e1', surprise: 'force', monsters: [{ name: 'Ash Ghoul', level: 2 }], groupSize: 2 });
   const pop = {}; const g = B.injectEncounter(pop, enc, [{ x: 3, y: 3 }, { x: 4, y: 3 }]);
