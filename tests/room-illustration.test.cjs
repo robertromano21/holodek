@@ -19,9 +19,9 @@ async function service(t, s, author) {
   return { dir, value: Service.createService(s, { cacheDirectory: dir, author, logger: { info() {}, warn() {} } }) };
 }
 function render(plan, seed = 'test') { const c = createCanvas(320, 200); Art.paint(c.getContext('2d'), plan, seed); return c; }
-function framedTemple() {
+function framedTemple(kind = 'rubble') {
   const plan = { ...F.temple(), framing: { emphasis: 'landmark', distance: 'middle' } };
-  plan.layers.push({ ...F.layer('broken_relief', 92, 42, 27, 25), ink: { outline: '0,5 90,0 100,100 0,100', texture: 'stipple' } });
+  plan.layers.push({ ...F.layer(kind, 92, 42, 27, 25), ink: { outline: '0,5 90,0 100,100 0,100', texture: 'stipple' } });
   return plan;
 }
 test('three room compositions are distinct, deterministic, opaque and strictly sixteen-color pixel art', () => {
@@ -163,12 +163,12 @@ test('a described pair of colonnades locks the camera and supports both rows', a
   const target = { geoKey: '0,0,0', name: 'Storm Gallery', indoor: false,
     description: 'A roofless gallery faces amber storm light. Two rows of fluted columns recede toward a broken arch. Uneven cloud banks gather overhead.' };
   const plan = { ...F.vista(), view: 'courtyard', framing: { emphasis: 'landmark', distance: 'middle' } };
-  plan.layers[10] = { ...plan.layers[10], kind: 'column' };
+  plan.layers[10] = { ...plan.layers[10], kind: 'pillar' };
   plan.layers.push(F.layer('shadow', 0, 0, 320, 200, '#251526', '#251526', '#251526'));
   const $ = { user() {}, assistant: { async generation({ parameters }) {
     assert.deepEqual(parameters.view.enum, ['courtyard']);
     assert.deepEqual(parameters.projection.enum, ['one_point']);
-    assert.ok(parameters.layers[0].type.kind.enum.includes('pillar'));
+    assert.ok(parameters.layers.type[0].type.kind.enum.includes('pillar'));
     return { content: JSON.stringify(plan) };
   } } };
   const drawn = await Service.generate($, target);
@@ -210,14 +210,14 @@ test('default framing upgrades art once and accepts an older saved recipe until 
     assert.deepEqual(parameters.framing.type.emphasis.enum, Art.framingEmphases);
     assert.deepEqual(parameters.framing.type.distance.enum, Art.subjectDistances);
     assert.deepEqual(parameters.projection.enum, Art.projections);
-    assert.deepEqual(parameters.layers[0].type.brush.enum, Art.brushes);
-    assert.equal(parameters.layers[0].type.ink.pattern, Art.inkPlanPattern);
-    assert.equal(parameters.layers[0].type.depth.required, true);
+    assert.deepEqual(parameters.layers.type[0].type.brush.enum, Art.brushes);
+    assert.equal(parameters.layers.type[0].type.ink.pattern, Art.inkPlanPattern);
+    assert.equal(parameters.layers.type[0].type.depth.required, true);
     return { content: JSON.stringify({ ...plan, layers: [...plan.layers.slice(0, -1), { ...plan.layers.at(-1), ink: 'stipple 0,5 90,0 100,100 0,100' }] }) };
   } } }, target);
 });
 test('old framed and legacy palette rasters are repainted from their saved recipes', () => {
-  for (const [plan, version] of [[framedTemple(), 9], [F.temple(), 1]]) {
+  for (const [plan, version] of [[framedTemple('broken_relief'), 9], [F.temple(), 1]]) {
     const source = 'a'.repeat(64), png = render(plan).toDataURL();
     const record = { version: 1, source, plan, rasters: { version, source, modern: png, retro: png } };
     const saved = Service.accepted(record, source);
@@ -278,8 +278,12 @@ test('Grave Master receives saved identity, enum tools and physical constraints,
   const s = state(); s.db()['0,0,0'].solution = 'hidden secret'; s.db()['0,0,0'].inhabitants = { actors: { unseen: 'spy' } };
   const target = Service.context(s, '0,0,0'), prompts = [];
   const $ = { user: text => { prompts.push(text); }, assistant: { generation: async options => {
-    assert.equal(options.strictParameters, true); assert.equal(options.parameters.layers[0].type.kind.pattern, '^[a-z][a-z0-9_-]{0,40}$'); // known genre names include hyphens
-    const layer = options.parameters.layers[0].type;
+    assert.equal(options.strictParameters, true); assert.deepEqual(options.parameters.layers.type[0].type.kind.enum, Art.allKinds);
+    assert.equal(options.parameters.layers.minItems, 6);
+    assert.equal(options.parameters.layers.maxItems, 36);
+    assert.ok(new RegExp(options.parameters.sky.pattern).test('#20202A'));
+    const layer = options.parameters.layers.type[0].type;
+    assert.ok(!new RegExp(layer.detail.pattern).test('soot-dark ceiling'));
     for (const [slot, variants] of Object.entries(Grammar.PART_VARIANTS))
       assert.deepEqual(layer.parts.type[slot].enum, variants);
     assert.deepEqual(layer.assembly.type.preset.enum, Grammar.presetNames());
@@ -294,7 +298,7 @@ test('Grave Master receives saved identity, enum tools and physical constraints,
     }
     return { content: JSON.stringify(framedTemple()) };
   } } };
-  assert.deepEqual(await Service.generate($, target), framedTemple());
+  assert.deepEqual(await Service.generate($, target), Art.validate(framedTemple()));
   const prompt = prompts.join(''); assert.ok(prompt.includes(target.name) && prompt.includes(target.description));
   assert.ok(prompt.includes('320x200') && prompt.includes('Room name AND saved description'));
   assert.ok(prompt.includes('exact symbolic enum values, not descriptive prose'));
@@ -303,7 +307,7 @@ test('Grave Master receives saved identity, enum tools and physical constraints,
 test('malformed structured plans are retried, never substituted with an unrelated procedural room', async () => {
   let calls = 0;
   const $ = { user() {}, assistant: { generation: async () => ({ content: JSON.stringify(++calls === 1 ? { view: 'bad' } : framedTemple()) }) } };
-  assert.deepEqual(await Service.generate($, Service.context(state(), '0,0,0')), framedTemple()); assert.equal(calls, 2);
+  assert.deepEqual(await Service.generate($, Service.context(state(), '0,0,0')), Art.validate(framedTemple())); assert.equal(calls, 2);
   $.assistant.generation = async () => ({ content: '{}' });
   await assert.rejects(Service.generate($, Service.context(state(), '0,0,0')), /not generated/);
 });
@@ -323,21 +327,23 @@ test('a Grok-style enclosed room with separate ceiling and light layers renders 
   assert.equal(result.layers[1].kind, 'light_rays');
   assert.notDeepEqual(render(result).toBuffer(), render({ ...result, layers: result.layers.slice(1) }).toBuffer());
 });
-test('unsupported component names repair only the original kind fields after backdrop cleanup', async () => {
+test('unsupported component names and prose pigments repair only the invalid fields', async () => {
   const plan = framedTemple();
   plan.layers.unshift({ ...F.layer('sky', 0, 0, 320, 85) },
     F.layer('unknown_overhead_vault', 0, 0, 320, 32), F.layer('unknown_bone_debris', 19, 147, 48, 25));
+  const detail = plan.layers[1].detail;
+  plan.layers[1].detail = 'soot-dark ceiling';
   const prompts = [], requests = [];
   const user = (strings, ...values) => prompts.push(Array.isArray(strings) ? String.raw({ raw: strings }, ...values) : strings);
   const result = await Service.generate({ user, assistant: { generation: async ({ parameters }) => {
     requests.push(Object.keys(parameters));
-    return { content: JSON.stringify(requests.length === 1 ? plan : { fix_0: 'ceiling', fix_1: 'rubble' }) };
+    return { content: JSON.stringify(requests.length === 1 ? plan : { fix_0: 'ceiling', fix_1: detail, fix_2: 'rubble' }) };
   } } }, Service.context(state(), '0,0,0'));
-  assert.deepEqual(requests[1], ['fix_0', 'fix_1']);
+  assert.deepEqual(requests[1], ['fix_0', 'fix_1', 'fix_2']);
   assert.match(prompts.at(-1), /unknown_overhead_vault/);
   assert.match(prompts.at(-1), /\$\.layers\[1\]\.kind/);
   assert.deepEqual(result, Art.validate({ ...plan, layers: [
-    { ...plan.layers[1], kind: 'ceiling' }, { ...plan.layers[2], kind: 'rubble' }, ...plan.layers.slice(3),
+    { ...plan.layers[1], kind: 'ceiling', detail }, { ...plan.layers[2], kind: 'rubble' }, ...plan.layers.slice(3),
   ] }));
 });
 test('generation is deduplicated, saved with its room, and persists through a missing local cache', async t => {

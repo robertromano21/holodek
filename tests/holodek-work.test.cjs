@@ -9,6 +9,7 @@ function value(schema, name = '', index = 0) {
   if (type === 'object') return Object.fromEntries(Object.entries(schema.properties || {}).map(([key, child]) => [key, value(child, key, index)]));
   if (type === 'array') return Array.from({ length: schema.minItems ?? 2 }, (_, i) => value(schema.items, name, index + i));
   if (type === 'boolean') return false;
+  if (type === 'number' && schema.multipleOf === 1) return Math.max(schema.minimum ?? 0, Math.min(schema.maximum ?? Infinity, 1));
   if (type === 'number') return Math.max(schema.minimum ?? -Infinity, Math.min(schema.maximum ?? Infinity,
     name === 'ceil' ? 5 : name === 'x' || name === 'y' ? .2 : name === 'w' || name === 'h' ? .12 : schema.minimum ?? 0));
   if (/color|shade|detail|sky|ground|shadow|stone|accent|light/.test(name)) return '#a09070';

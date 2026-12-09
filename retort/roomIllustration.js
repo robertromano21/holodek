@@ -6,12 +6,16 @@ const Art = require('../assets/roomIllustration');
 const Grammar = require('../assets/sceneryGrammar');
 const Pieces = require('../assets/sceneryPieces');
 const Contracts = require('./generationContracts');
+const Repair = require('./generationRepair');
 const Catalog = require('../assets/designCatalog');
 const Flags = require('./worldFlags');
 const directory = path.join(__dirname, '..', '.retort-data', 'room-art');
 const compositionEnabled = () => Flags.on('ROOM_ART_COMPOSITION');
 const RoomArtPrompt = require('../assets/roomArtPrompt');
 const { inkInstructions, sceneCamera, sceneDirection, structureInstructions, atmosphereInstructions } = RoomArtPrompt;
+const hexColor = /^#[0-9a-fA-F]{6}$/;
+const baseColors = ['sky', 'ground', 'shadow', 'stone', 'accent', 'light'];
+const pigmentFields = ['color', 'shade', 'detail'];
 const pieceRefs = [
   'wall_seg', 'wall_seg:stone', 'roof', 'roof:gable', 'roof:dome', 'roof:onion',
   'tower_body', 'floor', 'window', 'window:arched', 'door', 'archway',
@@ -126,13 +130,33 @@ async function generate($, target) {
   const brushFields = framed ? { brush: { ...Contracts.choice(Art.brushes), optional: true } } : {};
   const flatPaintLayers = new Set(['background', 'sky', 'shadow', 'shadows', 'rim', 'rim_light', 'highlight', 'highlights', 'outline', 'fill', 'light']);
   const validate = raw => {
-    const sourceIndexes = [];
+    const issues = [];
+    const checkColors = (value, fields, path) => {
+      for (const field of fields) {
+        const color = value[field];
+        if (!hexColor.test(color) && !(Number.isInteger(color) && color >= 0 && color < Art.palette.length)) issues.push({
+          path: `${path}.${field}`, message: 'Use a #RRGGBB pigment, with no descriptive prose.',
+        });
+      }
+    };
+    if (Array.isArray(raw?.layers)) {
+      checkColors(raw, baseColors, '$');
+      raw.layers.forEach((layer, index) => {
+        if (framed && flatPaintLayers.has(layer?.kind)) return;
+        const path = `$.layers[${index}]`;
+        if (!Art.allKinds.includes(layer?.kind)) issues.push({
+          path: path + '.kind',
+          message: 'Choose the closest supported component from the Retort enum.',
+        });
+        if (layer) checkColors(layer, pigmentFields, path);
+      });
+      if (issues.length) throw Repair.invalid(issues);
+    }
     if (framed && Array.isArray(raw?.layers)) {
       // A pencil layer can start off the left or top edge. If the model
       // leaves the entire footprint outside the frame, keep the crop visible.
-      raw = { ...raw, layers: raw.layers.flatMap((layer, index) => {
+      raw = { ...raw, layers: raw.layers.flatMap(layer => {
         if (flatPaintLayers.has(layer?.kind)) return [];
-        sourceIndexes.push(index);
         if (!layer) return [layer];
         const { x, y, w, h } = layer;
         return [{ ...layer, x: x + w <= 0 && w > 2 ? -Math.floor(w * .38) : x,
@@ -140,16 +164,7 @@ async function generate($, target) {
       }) };
     }
     const aligned = camera?.paired && Array.isArray(raw?.layers) && raw.layers.every(Boolean) && raw.layers.length < 34;
-    let plan;
-    try { plan = Art.validate(aligned ? alignColonnade(raw, camera) : raw); }
-    catch (error) {
-      if (error.code === 'ROOM_ART_UNKNOWN_KIND' && !aligned)
-        error.issues = error.unknown.map(({ index, kind }) => ({
-          path: `$.layers[${sourceIndexes[index] ?? index}].kind`,
-          message: `Replace "${kind}" with the closest supported component kind from the work order. Preserve the layer's subject.`,
-        }));
-      throw error;
-    }
+    const plan = Art.validate(aligned ? alignColonnade(raw, camera) : raw);
     if (framed && !plan.framing) throw Error('Room illustration is missing framing.');
     return plan;
   };
@@ -159,8 +174,9 @@ async function generate($, target) {
     architectureBrief = RoomArtPrompt.architecturePrompt(target);
     await $.user(architectureBrief);
   }
-  const number = (min, max) => ({ type: Number, minimum: min, maximum: max });
-  const colors = Object.fromEntries(['sky', 'ground', 'shadow', 'stone', 'accent', 'light'].map(k => [k, Contracts.text(7)]));
+  const number = (min, max) => ({ type: Number, minimum: min, maximum: max, multipleOf: 1 });
+  const pigment = { ...Contracts.text(7, 'Hex pigment in #RRGGBB format.'), pattern: hexColor.source };
+  const colors = Object.fromEntries(baseColors.map(k => [k, pigment]));
   const result = await Contracts.request($, { component: 'room-illustration', context: { geoKey: target.geoKey }, maxTokens: 4200,
     localWork: { brief: (framed ? `Draw this saved place in 320x200 pixelated pen and ink. Room data: ${JSON.stringify(target)}. Depict only described scenery. Block the main value masses from far to near, with muted distant shapes, saturated near forms and directional light. Choose a solid, cluster or hatch brush for every layer. A vista can have no hero. ${sceneDirection(target)} ${structureInstructions} ${inkInstructions} ${atmosphereInstructions}` : brief) + '\n' + architectureBrief,
       arrays: { layers: { min: 12, max: 24, batch: 3 } } },
@@ -170,14 +186,12 @@ async function generate($, target) {
       ...(camera?.composition ? { composition: Contracts.choice([camera.composition]) } : {}),
       detailLevel: Contracts.choice(['sparse', 'moderate', 'rich']),
       layout: Contracts.choice(['auto', 'manual']),
-      layers: Contracts.list({ kind: { type: String, minLength: 1, maxLength: 41, pattern: '^[a-z][a-z0-9_-]{0,40}$',
-        description: 'Use an exact component kind from the work order. A new name requires a valid ink contour, parts, or assembly.',
-        ...(camera?.paired ? { enum: Art.allKinds } : {}) },
+      layers: { type: Contracts.list({ kind: Contracts.choice(Art.allKinds),
         x: number(-80, 319), y: number(-60, 199), w: number(3, 400), h: number(3, 260),
-        color: Contracts.text(7), shade: Contracts.text(7), detail: Contracts.text(7), count: number(1, 10), pattern: Contracts.choice(Art.patterns),
+        color: pigment, shade: pigment, detail: pigment, count: number(1, 10), pattern: Contracts.choice(Art.patterns),
         depth: { ...Contracts.choice(Art.depthBands), ...(framed ? { required: true } : {}) },
         role: Contracts.choice(['hero', 'framing', 'backdrop', 'skyline', 'prop', 'ground', 'sky']),
-        ...recipeFields(), ...inkFields, ...brushFields }) },
+        ...recipeFields(), ...inkFields, ...brushFields }), minItems: 6, maxItems: 36 } },
     validate });
   if (!result.value) throw new Error(`Room art was not generated: ${result.error?.message || 'invalid plan'}`, { cause: result.error });
   return result.value;
