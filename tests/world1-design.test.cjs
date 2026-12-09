@@ -73,7 +73,7 @@ test('pyramids: decorative pass after wasteland generation; temple and generatio
   assert.equal(new Set(geos).size, 4, 'four distinct pyramid forms');
 });
 
-test('room pictures: new set pieces/palettes/lighting appended, validated with safe fallback, crisp dithered pixel finish', () => {
+test('room pictures keep catalog pieces, full Modern color, and crisp legacy pixel blocks', () => {
   const Art = require('../assets/roomIllustration');
   for (const k of ['ridge', 'portico', 'stars']) assert.ok(Art.kinds.includes(k));
   assert.equal(Art.kinds.length, 33, 'original kinds list unchanged');
@@ -90,7 +90,7 @@ test('room pictures: new set pieces/palettes/lighting appended, validated with s
   const d = g.getImageData(0, 0, 320, 200).data, colors = new Set(); let blocky = true;
   for (let y = 0; y < 200; y += 2) for (let x = 0; x < 320; x += 2) { const k = (y * 320 + x) * 4; colors.add(d[k] << 16 | d[k + 1] << 8 | d[k + 2]);
     for (const [dx, dy] of [[1, 0], [0, 1], [1, 1]]) { const q = ((y + dy) * 320 + x + dx) * 4; if (d[q] !== d[k] || d[q + 1] !== d[k + 1] || d[q + 2] !== d[k + 2]) blocky = false; } }
-  assert.ok(blocky, '2x2 nearest-neighbour blocks (lower internal resolution, crisp)'); assert.ok(colors.size <= 25, `limited palette (${colors.size})`);
+  assert.ok(blocky, '2x2 nearest-neighbour blocks stay crisp'); assert.ok(colors.size > 25, `full Modern shades (${colors.size})`);
   const R = require('../retort/roomIllustration');
   assert.deepEqual(Object.keys(R.catalogFields()).sort(), ['composition', 'lighting', 'motif', 'palette']);
   assert.match(R.catalogPrompt({ name: 'Tartarus Wasteland', description: 'dunes', biome: '' }), /pyramid_stepped/);

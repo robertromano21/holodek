@@ -3,6 +3,8 @@ const {header,Cpu}=require('../tools/analyze-sid-reference.cjs');
 const {Chip,CLK}=require('./sidVoice/jsid');
 const Extended=require('./sid10582'),Format=require('./sidExportFormat');
 const VoiceScore=require('./sidVoice/registerScore');
+const Timing=require('./sidMusicTiming');
+const RoomMix=require('./sidMusicMix');
 function binaryView(input){
   const bytes=new Uint8Array(input.buffer||input,input.byteOffset||0,input.byteLength),d=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   bytes.readUInt16BE=n=>d.getUint16(n,false);bytes.readUInt16LE=n=>d.getUint16(n,true);bytes.readUInt32BE=n=>d.getUint32(n,false);
@@ -14,7 +16,14 @@ function inspect(input){
   const {core,extension}=Format.split(input),{data,...info}=header(binaryView(core));
   if(info.version===2){const b=binaryView(core);if(b[122]||b[123])throw Error('Multi-SID files require a full SID player.');}
   if(extension){Extended.validate(extension.palette);if(!['1x','2x','4x'].includes(extension.clock)||
-    !Number.isFinite(extension.nativeBpm)||extension.nativeBpm<40||extension.nativeBpm>240)throw Error('Unsupported 10582 timing');}
+    !Number.isFinite(extension.nativeBpm)||extension.nativeBpm<40||extension.nativeBpm>240)throw Error('Unsupported 10582 timing');
+    if(extension.tempo!==undefined){
+      Timing.timeline(extension.tempo,extension.bars);
+      const starts=extension.subtuneBars;
+      if(!Array.isArray(starts)||starts.length!==info.songs||starts[0]!==0||
+        starts.some((bar,i)=>!Number.isInteger(bar)||bar>=extension.bars||i&&bar<=starts[i-1]))throw Error('Invalid 10582 subtune timing.');
+    }
+  }
   const seconds=extension?.seconds??Number(info.released.match(/;sec=([\d.]+)/)?.[1]);
   return{...info,extension,registerDriver:info.released.startsWith('HDK10582N'),seconds:Number.isFinite(seconds)&&seconds>0?seconds:null,bytes:core.length};
 }
@@ -27,8 +36,12 @@ function createEngine(input,{sampleRate=44100,subtune=1,clock:clockOverride,mode
   if(!Number.isInteger(subtune)||subtune<1||subtune>h.songs)throw Error('Invalid subtune');
   const clock=h.clock==='NTSC'?1022727:CLK;
   const selected=model==='auto'?(extension||info.registerDriver?'10582':'8580'):model;
-  const cpu=new Cpu(),chip=new Chip(sampleRate,{model:selected,clk:clock,aa:true}),regs=new Uint8Array(64),used=new Set();
+  const voiceGains=RoomMix.isRoomMusic(info)?RoomMix.VOICE_GAINS:undefined;
+  const cpu=new Cpu(),chip=new Chip(sampleRate,{model:selected,clk:clock,aa:true,voiceGains}),regs=new Uint8Array(64),used=new Set();
   const layer=extension&&selected==='10582'?new Extended.Layer(sampleRate,Number((clockOverride||extension.clock)[0]),extension.palette):null;
+  const tempo=layer&&extension.tempo?Timing.timeline(extension.tempo,extension.bars):null;
+  const loopFrames=tempo?Timing.atUnit(tempo,extension.bars*16):0;
+  const startFrame=tempo?Timing.atUnit(tempo,extension.subtuneBars[subtune-1]*16):0;
   cpu.mem.set(h.data,h.load);cpu.onWrite=(address,value)=>{
     if(address>=0xd400&&address<=(info.registerDriver?0xd43f:0xd418)){
       const raw=address-0xd400,r=selected==='8580'?raw&31:raw;
@@ -48,8 +61,10 @@ function createEngine(input,{sampleRate=44100,subtune=1,clock:clockOverride,mode
       chip.render(buf,buf.length,.22);
       if(layer){
         const time=(a+begin)/sampleRate,frequency=(regs[0]|regs[1]<<8)*clock/16777216;
-        layer.frame({time,frequency,gate:!!(regs[4]&1),envelope:chip.v[0].env,
-          noise:!!(regs[18]&0x80)&&!!(regs[18]&1),bar:time*(extension.nativeBpm||120)/240});
+        const frameInSong=tempo?(startFrame+frame+part/2)%loopFrames:0;
+        const span=tempo?.findLast(item=>item.startFrame<=frameInSong);
+        layer.frame({time,frequency,gate:!!(regs[4]&1),envelope:chip.v[0].env*(voiceGains?.[0]??1),
+          noise:!!(regs[18]&0x80)&&!!(regs[18]&1),bar:span?Timing.barAtFrame(span,frameInSong):time*extension.nativeBpm/240});
         const wet=new Float32Array(buf.length);layer.render(wet);for(let j=0;j<buf.length;j++)buf[j]+=wet[j];
       }
       for(let i=begin;i<end;i++){

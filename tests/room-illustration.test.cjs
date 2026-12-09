@@ -19,6 +19,11 @@ async function service(t, s, author) {
   return { dir, value: Service.createService(s, { cacheDirectory: dir, author, logger: { info() {}, warn() {} } }) };
 }
 function render(plan, seed = 'test') { const c = createCanvas(320, 200); Art.paint(c.getContext('2d'), plan, seed); return c; }
+function framedTemple() {
+  const plan = { ...F.temple(), framing: { emphasis: 'landmark', distance: 'middle' } };
+  plan.layers.push({ ...F.layer('broken_relief', 92, 42, 27, 25), ink: { outline: '0,5 90,0 100,100 0,100', texture: 'stipple' } });
+  return plan;
+}
 test('three room compositions are distinct, deterministic, opaque and strictly sixteen-color pixel art', () => {
   const allowed = new Set(Art.palette.map(c => [1, 3, 5].map(n => parseInt(c.slice(n, n + 2), 16)).join(',')));
   const images = new Set();
@@ -68,6 +73,207 @@ test('Modern paintings use unrestricted colors and richer landscape tools; only 
   const prompt = Service.prompt(Service.context(state(), '0,0,0'));
   assert.ok(prompt.includes('unrestricted #RRGGBB') && prompt.includes('description carries the day'));
 });
+test('Modern framed portraits retain pigments beyond the base palette and Retro maps them to C64', () => {
+  const plan = { ...F.vista(), framing: { emphasis: 'landmark', distance: 'middle' }, lighting: 'golden_hour', palette: 'tartarus_noon' };
+  plan.layers.push({ ...F.layer('fresco', 24, 108, 36, 29, '#19c5e6', '#123454', '#e933aa'), depth: 'mid' });
+  const pixels = render(plan, 'console-ink').getContext('2d').getImageData(0, 0, 320, 200).data;
+  const colors = new Set();
+  let dark = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    assert.equal(pixels[i + 3], 255);
+    colors.add(pixels[i] + ',' + pixels[i + 1] + ',' + pixels[i + 2]);
+    if (pixels[i] + pixels[i + 1] + pixels[i + 2] < 48) dark++;
+  }
+  assert.ok(colors.has('25,197,230'), 'the painted cyan stays distinct from the base terrain colors');
+  assert.ok(colors.has('233,51,170'), 'the smaller magenta marks retain their local pigment');
+  assert.ok(colors.size > 16, 'Modern is free to use the full RGB range');
+  assert.ok(dark > 400, 'contours and shadow inks should stay near black');
+  const Retro = require('../assets/retroGraphics');
+  const retro = Retro.palettePixels(pixels, Art.width, Art.height);
+  const legal = new Set(Retro.palette.map(rgb => rgb.join(',')));
+  for (let i = 0; i < retro.length; i += 4) assert.ok(legal.has(retro.slice(i, i + 3).join(',')));
+  assert.deepEqual(render(plan, 'console-ink').toBuffer(), render(plan, 'console-ink').toBuffer());
+});
+test('room framing keeps vistas open, places distant landmarks without centering, and sets a receding nave', () => {
+  const vista = { ...F.vista(), composition: 'high_vista', layout: 'auto', framing: { emphasis: 'vista', distance: 'distant' } };
+  assert.deepEqual(Grammar.applyLayout(Art.validate(vista)).layers, vista.layers);
+  assert.deepEqual(Grammar.applyLayout(Art.validate({ ...vista, framing: { emphasis: 'distributed', distance: 'middle' } })).layers, vista.layers);
+  const layers = vista.layers.map(p => p.kind === 'citadel' ? { ...p, x: 201, y: 49, role: 'hero' } : p);
+  const castle = { ...vista, composition: 'off_center_landmark', layers, framing: { emphasis: 'landmark', distance: 'distant' } };
+  const far = Grammar.applyLayout(Art.validate(castle)).layers.find(p => p.kind === 'citadel');
+  assert.equal(far.depth, 'far'); assert.ok(far.h <= 44);
+  assert.ok(Math.abs(far.x + far.w / 2 - (201 + 91 / 2)) <= .5);
+  assert.deepEqual(Grammar.applyLayout(Art.validate({ ...castle, layout: 'manual' })).layers, layers);
+
+  const nave = { ...F.temple(), composition: 'symmetrical_nave', layout: 'auto', framing: { emphasis: 'landmark', distance: 'middle' } };
+  nave.layers = nave.layers.map(p => p.kind === 'pillar' ? { ...p, role: 'framing' } : p);
+  nave.layers.push({ ...F.layer('pillar', 90, 10, 22, 165), role: 'framing' }, { ...F.layer('pillar', 214, 10, 22, 165), role: 'framing' });
+  const [left, right, innerLeft, innerRight] = Grammar.applyLayout(Art.validate(nave)).layers.filter(p => p.kind === 'pillar');
+  assert.ok(innerLeft.h < left.h && innerRight.h < right.h);
+  assert.ok(innerLeft.y + innerLeft.h < left.y + left.h && innerRight.y + innerRight.h < right.y + right.h);
+  assert.equal(nave.layers.at(-1).h, 165);
+  assert.throws(() => Art.validate({ ...nave, framing: { emphasis: 'center-everything', distance: 'near' } }), /framing/);
+});
+test('the framed painter draws planned marks natively and matches the browser renderer without a raster overlay', () => {
+  const raw = { ...F.vista(), framing: { emphasis: 'vista', distance: 'distant' }, composition: 'high_vista',
+    layout: 'auto', lighting: 'golden_hour', palette: 'tartarus_noon' };
+  raw.layers[3].ink = { outline: '0,92 19,45 45,57 74,8 100,64 100,100 0,100', texture: 'hatch' };
+  const node = render(raw, 'shared');
+  const altered = { ...raw, layers: raw.layers.map(p => p.ink ? { ...p, ink: { ...p.ink, texture: 'crosshatch' } } : p) };
+  assert.notDeepEqual(node.toBuffer(), render(altered, 'shared').toBuffer());
+  for (const outline of ['0,0 3,3 9,9', '0,0 50,70 101,100', '0,0 100,18 20,100;']) {
+    const invalid = { ...raw, layers: raw.layers.map(p => p.ink ? { ...p, ink: { ...p.ink, outline } } : p) };
+    assert.throws(() => Art.validate(invalid), /ink outline/);
+  }
+  const inked = { ...raw, layers: raw.layers.map(p => p.kind === 'mountain' && !p.ink ? { ...p, brush: 'hatch' } : p) };
+  assert.notDeepEqual(node.toBuffer(), render(inked, 'shared').toBuffer());
+  const quiet = createCanvas(320, 200), canvasContext = quiet.getContext('2d');
+  canvasContext.putImageData = () => assert.fail('Framed pixel marks must be painted during the draw.');
+  Art.paint(canvasContext, raw, 'shared');
+  assert.deepEqual(quiet.toBuffer(), node.toBuffer());
+  const root = { HolodekFlags: { ART_CATALOG: true, ROOM_PIXEL: true } }; root.window = root;
+  for (const file of ['designCatalog.js', 'sceneryGrammar.browser.js', 'roomIllustration.js'])
+    vm.runInNewContext(fsSync.readFileSync(path.join(__dirname, '../assets', file), 'utf8'), root);
+  const browser = createCanvas(320, 200);
+  root.RoomIllustration.paint(browser.getContext('2d'), raw, 'shared');
+  assert.deepEqual(browser.toBuffer(), node.toBuffer());
+});
+
+test('room projections change architecture and authored window light reaches the floor', () => {
+  const plan = { ...F.vista(), view: 'interior', groundPattern: 'tiles', layout: 'manual',
+    framing: { emphasis: 'distributed', distance: 'near' }, composition: 'corridor_depth' };
+  const p = F.layer;
+  plan.layers = [
+    p('window', 66, 37, 44, 54, '#dfbe87', '#3c2741', '#fff0b3'),
+    p('bookshelf', 183, 46, 112, 109, '#7b453d', '#271c31', '#edb67e'),
+    p('table', 75, 126, 109, 41, '#966346', '#2c2034', '#e4bf7e'),
+    p('pillar', 18, 9, 19, 177, '#947663', '#352336', '#d5ab80'),
+    p('pillar', 306, 12, 18, 171, '#746671', '#36233b', '#caa582'),
+    p('rubble', 23, 181, 27, 16, '#79544b', '#332438', '#a77a57'),
+  ].map(layer => ({ ...layer, depth: 'mid', brush: 'cluster' }));
+  assert.throws(() => Art.validate({ ...plan, projection: 'oblique' }), /projection/);
+  assert.equal(new Set(Art.projections.map(projection => render({ ...plan, projection }).toBuffer().toString('base64'))).size, 4);
+  const withWindow = render({ ...plan, projection: 'one_point' }).getContext('2d');
+  const shut = { ...plan, projection: 'one_point', layers: [{ ...plan.layers[0], kind: 'wall' }, ...plan.layers.slice(1)] };
+  const withoutWindow = render(shut).getContext('2d');
+  const sample = ctx => [...ctx.getImageData(148, 179, 68, 17).data].reduce((sum, value, i) => i % 4 === 3 ? sum : sum + value, 0);
+  assert.ok(sample(withWindow) > sample(withoutWindow) * 1.05);
+});
+test('a described pair of colonnades locks the camera and supports both rows', async () => {
+  const target = { geoKey: '0,0,0', name: 'Storm Gallery', indoor: false,
+    description: 'A roofless gallery faces amber storm light. Two rows of fluted columns recede toward a broken arch. Uneven cloud banks gather overhead.' };
+  const plan = { ...F.vista(), view: 'courtyard', framing: { emphasis: 'landmark', distance: 'middle' } };
+  plan.layers[10] = { ...plan.layers[10], kind: 'column' };
+  plan.layers.push(F.layer('shadow', 0, 0, 320, 200, '#251526', '#251526', '#251526'));
+  const $ = { user() {}, assistant: { async generation({ parameters }) {
+    assert.deepEqual(parameters.view.enum, ['courtyard']);
+    assert.deepEqual(parameters.projection.enum, ['one_point']);
+    assert.ok(parameters.layers[0].type.kind.enum.includes('pillar'));
+    return { content: JSON.stringify(plan) };
+  } } };
+  const drawn = await Service.generate($, target);
+  const columns = drawn.layers.filter(layer => layer.role === 'framing');
+  assert.equal(drawn.composition, 'symmetrical_nave');
+  assert.equal(drawn.lighting, 'backlit_silhouette');
+  assert.ok(!drawn.layers.some(p => p.kind === 'shadow'));
+  assert.equal(columns.filter(layer => layer.x + layer.w / 2 < drawn.vanishing).length, 2);
+  assert.equal(columns.filter(layer => layer.x + layer.w / 2 > drawn.vanishing).length, 2);
+  assert.ok(columns.every(layer => layer.kind === 'pillar' && Art.brushes.includes(layer.brush)));
+});
+test('default framing upgrades art once and accepts an older saved recipe until a new plan is ready', async t => {
+  const Flags = require('../retort/worldFlags');
+  assert.equal(Flags.DEFAULTS.ROOM_ART_COMPOSITION, true);
+  const flag = Flags.on;
+  let enabled = false;
+  t.mock.method(Flags, 'on', name => name === 'ROOM_ART_COMPOSITION' ? enabled : flag(name));
+  const s = state(), target = Service.context(s, '0,0,0');
+  const plan = framedTemple();
+  let calls = 0;
+  const { value, dir } = await service(t, s, async () => ++calls === 1 ? F.temple() : plan);
+  const legacy = await value.ensure('0,0,0', 'test-run');
+  enabled = true;
+  assert.deepEqual(Service.accepted(legacy, Service.fingerprint(target)), legacy);
+  assert.deepEqual(await value.ensure('0,0,0', 'test-run'), legacy);
+  const upgraded = await value.ensure('0,0,0', 'test-run', { upgradeLegacy: true });
+  assert.deepEqual(upgraded.plan.framing, plan.framing);
+  assert.equal(legacy.source, upgraded.source);
+  assert.ok((await fs.readdir(dir)).includes(upgraded.source + '.framed.json'));
+  assert.deepEqual(await value.ensure('0,0,0', 'test-run'), upgraded);
+  assert.equal(calls, 2);
+  const prompt = Service.prompt(target);
+  assert.match(prompt, /A far castle can be a small off-center silhouette/);
+  assert.match(prompt, /A vista can have no hero/);
+  assert.match(prompt, /Draw this like pixelated pen and ink/);
+  assert.match(prompt, /cartoony adventure-game style/);
+  assert.match(prompt, /rounded overlapping billows with dark cores and lit rims/);
+  await Service.generate({ user() {}, assistant: { generation: async ({ parameters }) => {
+    assert.deepEqual(parameters.framing.type.emphasis.enum, Art.framingEmphases);
+    assert.deepEqual(parameters.framing.type.distance.enum, Art.subjectDistances);
+    assert.deepEqual(parameters.projection.enum, Art.projections);
+    assert.deepEqual(parameters.layers[0].type.brush.enum, Art.brushes);
+    assert.equal(parameters.layers[0].type.ink.pattern, Art.inkPlanPattern);
+    assert.equal(parameters.layers[0].type.depth.required, true);
+    return { content: JSON.stringify({ ...plan, layers: [...plan.layers.slice(0, -1), { ...plan.layers.at(-1), ink: 'stipple 0,5 90,0 100,100 0,100' }] }) };
+  } } }, target);
+});
+test('old framed and legacy palette rasters are repainted from their saved recipes', () => {
+  for (const [plan, version] of [[framedTemple(), 9], [F.temple(), 1]]) {
+    const source = 'a'.repeat(64), png = render(plan).toDataURL();
+    const record = { version: 1, source, plan, rasters: { version, source, modern: png, retro: png } };
+    const saved = Service.accepted(record, source);
+    assert.deepEqual(saved.plan, plan);
+    assert.equal(saved.rasters, undefined);
+    record.rasters.version = Art.rasterVersion(plan);
+    assert.deepEqual(Service.accepted(record, source).rasters, record.rasters);
+  }
+});
+test('close contours carry heavier pressure on the shadow side than distant or lit edges', () => {
+  const plan = { ...framedTemple(), view: 'landscape', horizon: 108, vanishing: 160, groundPattern: 'plain',
+    ground: '#c59972', sky: '#c59972', shadow: '#151122', light: '#ffe8ab',
+    layers: Array.from({ length: 6 }, (_, i) => F.layer('wall', 245 + i * 4, 170, 3, 3, '#c59972', '#3e2835', '#fff7cc')) };
+  const shape = { ...F.layer('ink_test_panel', 64, 100, 40, 94, '#b97846', '#151122', '#ffe8ab'),
+    ink: { outline: '0,0 100,0 100,100 0,100', texture: 'solid' } };
+  const pixels = depth => render({ ...plan, layers: [...plan.layers, { ...shape, depth }] }).getContext('2d').getImageData(0, 0, 320, 200).data;
+  const near = pixels('foreground'), far = pixels('far');
+  const dark = (data, x) => Array.from({ length: 56 }, (_, i) => data[((122 + i) * 320 + x) * 4] < 65).filter(Boolean).length;
+  assert.ok(dark(near, 63) > dark(far, 63) + 10);
+  assert.ok(dark(near, 63) > dark(near, 105) + 10);
+});
+test('a saved nave keeps its structural painters and projected floor despite excessive custom ink', () => {
+  const plan = { ...framedTemple(), composition: 'symmetrical_nave', layout: 'manual', groundPattern: 'cracked' };
+  const box = { outline: '0,0 100,0 100,100 0,100', texture: 'hatch' };
+  const pillar = (x, w) => ({ ...F.layer('pillar', x, 40, w, 138), role: 'framing', ink: box, assembly: { preset: 'column_ruin' } });
+  const floor = { ...F.layer('floor', 0, 128, 320, 72, '#ff003c'), role: 'ground', depth: 'foreground', ink: box };
+  plan.layers.push(pillar(18, 30), pillar(75, 17), pillar(224, 17), pillar(272, 30), floor);
+  for (let i = 0; i < 9; i++) plan.layers.push({ ...F.layer('broken_relief', i * 10, 42, 8, 8), ink: plan.layers[11].ink });
+  const repaired = Art.validate(plan);
+  assert.equal(repaired.layout, 'auto');
+  assert.equal(repaired.layers.filter(p => p.ink).length, 6);
+  assert.ok(repaired.layers.filter(p => p.kind === 'pillar').every(p => !p.ink && !p.assembly));
+  assert.ok(!repaired.layers.find(p => p.kind === 'floor').ink);
+  assert.deepEqual(Art.validate(repaired), repaired);
+  assert.deepEqual(render(repaired).toBuffer(), render({ ...repaired, layers: repaired.layers.filter(p => p.kind !== 'floor') }).toBuffer());
+});
+test('smoke rises in widening billows through the same renderer as cloud banks', () => {
+  const background = { ...framedTemple(), view: 'landscape', horizon: 139, sky: '#f9d490', shadow: '#1c1226',
+    ground: '#7d4a38', stone: '#533243', light: '#ffe7a2', accent: '#bc5e32', groundPattern: 'plain',
+    lighting: 'backlit_silhouette', layers: Array.from({ length: 6 }, (_, i) => F.layer('wall', 0, 180 + i, 3, 3, '#7d4a38', '#1c1226', '#bc5e32')) };
+  const p = F.layer('smoke', 105, 12, 105, 125, '#bc5e32', '#1c1226', '#ffe7a2', 6);
+  const pixels = plan => render(plan, 'billows').getContext('2d').getImageData(0, 0, 320, 200).data;
+  const clear = pixels(background), smoke = pixels({ ...background, layers: [...background.layers, p] });
+  const difference = (y0, y1) => {
+    let count = 0;
+    for (let y = y0; y < y1; y++) for (let x = 99; x < 223; x++) {
+      const k = (y * 320 + x) * 4;
+      if (clear[k] - smoke[k] > 75) count++;
+    }
+    return count;
+  };
+  const lower = difference(102, 132);
+  assert.ok(lower > 120 && difference(22, 52) > lower * 1.4);
+  const cloud = pixels({ ...background, layers: [...background.layers, { ...p, kind: 'cloud' }] });
+  assert.notDeepEqual(cloud, smoke);
+});
 test('Grave Master receives saved identity, enum tools and physical constraints, never private puzzle/actor state', async () => {
   const s = state(); s.db()['0,0,0'].solution = 'hidden secret'; s.db()['0,0,0'].inhabitants = { actors: { unseen: 'spy' } };
   const target = Service.context(s, '0,0,0'), prompts = [];
@@ -86,9 +292,9 @@ test('Grave Master receives saved identity, enum tools and physical constraints,
       assert.ok(refs.includes('wall_seg:stone') && refs.includes('roof:onion') && refs.includes('window:arched'));
       for (const ref of refs) assert.doesNotThrow(() => Grammar.validateAssembly({ [field]: [ref] }));
     }
-    return { content: JSON.stringify(F.temple()) };
+    return { content: JSON.stringify(framedTemple()) };
   } } };
-  assert.deepEqual(await Service.generate($, target), F.temple());
+  assert.deepEqual(await Service.generate($, target), framedTemple());
   const prompt = prompts.join(''); assert.ok(prompt.includes(target.name) && prompt.includes(target.description));
   assert.ok(prompt.includes('320x200') && prompt.includes('Room name AND saved description'));
   assert.ok(prompt.includes('exact symbolic enum values, not descriptive prose'));
@@ -96,14 +302,47 @@ test('Grave Master receives saved identity, enum tools and physical constraints,
 });
 test('malformed structured plans are retried, never substituted with an unrelated procedural room', async () => {
   let calls = 0;
-  const $ = { user() {}, assistant: { generation: async () => ({ content: JSON.stringify(++calls === 1 ? { view: 'bad' } : F.temple()) }) } };
-  assert.deepEqual(await Service.generate($, Service.context(state(), '0,0,0')), F.temple()); assert.equal(calls, 2);
+  const $ = { user() {}, assistant: { generation: async () => ({ content: JSON.stringify(++calls === 1 ? { view: 'bad' } : framedTemple()) }) } };
+  assert.deepEqual(await Service.generate($, Service.context(state(), '0,0,0')), framedTemple()); assert.equal(calls, 2);
   $.assistant.generation = async () => ({ content: '{}' });
   await assert.rejects(Service.generate($, Service.context(state(), '0,0,0')), /not generated/);
 });
+test('a Grok-style enclosed room with separate ceiling and light layers renders on its first attempt', async () => {
+  const plan = framedTemple();
+  plan.layers.unshift({ ...F.layer('ceiling', 0, 0, 320, 32), depth: 'far', role: 'backdrop' },
+    { ...F.layer('light_rays', 126, 5, 47, 72), depth: 'mid' });
+  let calls = 0;
+  const target = Service.context(state(), '0,0,0');
+  const result = await Service.generate({ user() {}, assistant: { generation: async () => {
+    calls++;
+    return { content: JSON.stringify(plan) };
+  } } }, target);
+  assert.equal(calls, 1);
+  assert.match(Service.prompt(target), /Use ceiling with a far or backdrop role/);
+  assert.equal(result.layers[0].kind, 'ceiling');
+  assert.equal(result.layers[1].kind, 'light_rays');
+  assert.notDeepEqual(render(result).toBuffer(), render({ ...result, layers: result.layers.slice(1) }).toBuffer());
+});
+test('unsupported component names repair only the original kind fields after backdrop cleanup', async () => {
+  const plan = framedTemple();
+  plan.layers.unshift({ ...F.layer('sky', 0, 0, 320, 85) },
+    F.layer('unknown_overhead_vault', 0, 0, 320, 32), F.layer('unknown_bone_debris', 19, 147, 48, 25));
+  const prompts = [], requests = [];
+  const user = (strings, ...values) => prompts.push(Array.isArray(strings) ? String.raw({ raw: strings }, ...values) : strings);
+  const result = await Service.generate({ user, assistant: { generation: async ({ parameters }) => {
+    requests.push(Object.keys(parameters));
+    return { content: JSON.stringify(requests.length === 1 ? plan : { fix_0: 'ceiling', fix_1: 'rubble' }) };
+  } } }, Service.context(state(), '0,0,0'));
+  assert.deepEqual(requests[1], ['fix_0', 'fix_1']);
+  assert.match(prompts.at(-1), /unknown_overhead_vault/);
+  assert.match(prompts.at(-1), /\$\.layers\[1\]\.kind/);
+  assert.deepEqual(result, Art.validate({ ...plan, layers: [
+    { ...plan.layers[1], kind: 'ceiling' }, { ...plan.layers[2], kind: 'rubble' }, ...plan.layers.slice(3),
+  ] }));
+});
 test('generation is deduplicated, saved with its room, and persists through a missing local cache', async t => {
   const s = state(); let calls = 0, release;
-  const { value } = await service(t, s, async target => { calls++; assert.equal(target.name, s.db()['0,0,0'].name); await new Promise(r => { release = r; }); return F.temple(); });
+  const { value } = await service(t, s, async target => { calls++; assert.equal(target.name, s.db()['0,0,0'].name); await new Promise(r => { release = r; }); return framedTemple(); });
   const first = value.ensure('0,0,0', 'test-run'), second = value.ensure('0,0,0', 'test-run');
   while (!release) await new Promise(r => setImmediate(r));
   s.db()['0,0,0'].hp = 3; s.db()['0,0,0'].objects.push('new discovery'); release();
@@ -117,7 +356,7 @@ test('generation is deduplicated, saved with its room, and persists through a mi
 });
 test('disk recipes restore a room without an API call; changed descriptions invalidate art', async t => {
   const s = state(); let calls = 0;
-  const { value, dir } = await service(t, s, async () => { calls++; return F.temple(); });
+  const { value, dir } = await service(t, s, async () => { calls++; return framedTemple(); });
   const record = await value.ensure('0,0,0', 'test-run'); delete s.db()['0,0,0'].illustration;
   const restarted = Service.createService(s, { cacheDirectory: dir, author: () => { throw Error('No call'); } });
   assert.deepEqual(await restarted.ensure('0,0,0', 'test-run'), record);

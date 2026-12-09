@@ -124,14 +124,22 @@ function eligible(state, ctx, {favor=true,groupRecruitment=false}={}) {
   if (!require('../assets/pantheonCharacters').canRecruit(ctx.actor) || ctx.record.recruitable === false || ctx.record.deityId) return false;
   return !require('./questScenes').recruitmentGuard(state, `add ${ctx.actor.name} to party`);
 }
-function objectiveText(objective, name) {
+function objectiveText(objective, name, playerFacing = false) {
   const completion=objective.kind==='conversation'?`Speak naturally with ${name}.`:objective.kind==='read'?`Read "${objective.item}", chapter ${objective.chapter}.`:
     objective.kind==='retrieve'?`Give ${objective.item} to ${name}.`:objective.kind==='puzzle'?`Solve the existing puzzle in ${objective.roomName}.`:
     objective.kind==='defeat'?`Defeat ${objective.target}.`:'This older request needs to be replaced. Invite this resident again.';
-  return objective.planVersion===1 && !require('./residentTaskPlan').RETIRED.test(objective.instruction || '')?`${objective.instruction}\nCompletion: ${completion}`:completion;
+  const instruction = objective.instruction || '';
+  if (objective.planVersion !== 1 || require('./residentTaskPlan').RETIRED.test(instruction)) return completion;
+  const directions = playerFacing
+    ? instruction.trim().split(/(?<=[.!?])\s+/)
+      .map(sentence => sentence.replace(/\bme\b/gi, () => name).replace(/\bmy\b/gi, () => name + '’s'))
+      .filter(sentence => !/\b(?:I|mine|myself|we|us|our|ours|ourselves)\b/i.test(sentence))
+      .join(' ')
+    : instruction;
+  return directions ? `${directions}\nCompletion: ${completion}` : completion;
 }
 const conditionsOf=m=>m.conditions?.length?m.conditions:[m.objective];
-const conditionsText=(list,name)=>list.map(o=>objectiveText(o,name)).join(' Also: ');
+const conditionsText=(list,name,playerFacing)=>list.map(o=>objectiveText(o,name,playerFacing)).join(' Also: ');
 function authoredConditions(event,option) {
   if(event.taskPlan)return require('./residentTaskPlan').parse(event.taskPlan,option.candidates,{primary:option.taskPrimaryKind});
   const rows=event.conditions?.length?event.conditions:[{objectiveId:event.favorObjectiveId}];
@@ -458,8 +466,16 @@ function context(state, names) {
     ...(m.invitationPending?{reward:m.reward}:{}),readyToReport:m.readyToReport,recruited:!!m.recruitedAt,invitationPending:!!m.invitationPending,
     ...(m.recruitmentGroupId?{groupApproval:Groups.describe(state,m)}:{}) }));
 }
-function requestDescription(m) {
-  return m.objective?`${m.title}: ${conditionsText(conditionsOf(m),m.recipient)}`:m.requestDescription || m.description;
+function requestDescription(m, playerFacing = false) {
+  return m.objective?`${m.title}: ${conditionsText(conditionsOf(m),m.recipient,playerFacing)}`:m.requestDescription || m.description;
+}
+function taskPresentation(m) {
+  const request = requestDescription(m, true);
+  return {
+    request,
+    description: m.objective ? `${request} ${participation(m)}` : m.description,
+    progress: m.progress?.match(/^\d+\/\d+ conditions verified\./)?.[0] || m.progress
+  };
 }
 function presentation(state) {
   const coords=state.getLastCoords(),roomKey=`${coords.x},${coords.y},${coords.z}`,db=dbOf(state),floor=require('./hostLocalFloors').identity(db[roomKey]?.cityFloorContext);
@@ -631,4 +647,4 @@ function preserveRoster(state,incoming) {
   return JSON.stringify(roster);
 }
 module.exports={ SOURCE, helpIntent, nearby, candidates, prepare, accept, assess, refresh, transact, command, objectiveText, context, recruitedNames, preserveConsole, preserveRoster,
-  recruit,dialogueOptions,applyDialogue,settleConsent,authoredConditions,conditionParameter,conversationParameter,conversationProof,adjudicateConversation,recruitmentRefusal,refusalMessage,invitationIntent,favorDecision,neutralInvitation,presentation,requestDescription };
+  recruit,dialogueOptions,applyDialogue,settleConsent,authoredConditions,conditionParameter,conversationParameter,conversationProof,adjudicateConversation,recruitmentRefusal,refusalMessage,invitationIntent,favorDecision,neutralInvitation,presentation,requestDescription,taskPresentation };

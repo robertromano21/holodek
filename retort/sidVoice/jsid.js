@@ -4,12 +4,13 @@
 // bit 19, ADSR with SID rate table + exponential decay), one multimode state-variable filter (cutoff 11-bit, 4-bit
 // resonance, LP/BP/HP, routing, voice-3-off), 4-bit master volume. Registers are written exactly like $D400-$D418.
 const CLK = 985248;
+const UNITY_VOICE_GAINS = [1, 1, 1];
 const ATT = [2, 8, 16, 24, 38, 56, 68, 80, 100, 250, 500, 800, 1000, 3000, 5000, 8000]; // ms (decay/release x3)
 const CAL = [[0, 30], [60, 389], [100, 630], [150, 1015], [220, 1455], [300, 2200], [400, 2653], [550, 3541], [700, 5085], [900, 6181], [1100, 7877], [1400, 8999], [1700, 10627], [2047, 12000]];
 function cutHz(r) { for (let i = 1; i < CAL.length; i++) if (r <= CAL[i][0]) { const [r0, f0] = CAL[i - 1], [r1, f1] = CAL[i]; return f0 + (f1 - f0) * (r - r0) / (r1 - r0); } return 12000; }
 class Chip {
   constructor(sr, opt = {}) { this.dc = opt.model === '6581' ? 0.8 : opt.model === '8580' ? 0.03 : 0; this.aa = !!opt.aa; this.clk = opt.clk || CLK; this.cut = opt.cut || 1; this.sr = sr; this.x = opt.model === '10582'; this.r = new Uint8Array(this.x ? 64 : 32); if (this.x) { this.r[25] = this.r[26] = this.r[27] = 255; this.fe = [0, 0, 0]; this.fph = [0, 0, 0]; this.fy1 = 0; this.fy2 = 0; this.fdc = 0; this.nm = 0; this.nz = [0, 0, 0, 0]; } this.v = [0, 1, 2].map(() => ({ acc: 0, lfsr: 0x7ffff8, env: 0, st: 0, gate: 0, prevBit: 0, hold: 2048, lastO: 2048 })); this.sched = []; this.holdTau = opt.model === '6581' ? 0.05 : 0.8; // waveform-0 floating-DAC hold decay (s)
-    this.lp = 0; this.bp = 0; this.inc = this.clk / sr; }
+    this.lp = 0; this.bp = 0; this.inc = this.clk / sr; this.voiceGains = opt.voiceGains || UNITY_VOICE_GAINS; }
   write(a, x) { if (a >= 25 && !this.x) return; /* stock SID: $19-$1C are read-only, nothing above $1C */ const old = this.r[a]; this.r[a] = x;
     if (this.x && a === 30) { for (let i = 0; i < 3; i++) if (x >> (4 + i) & 1) this.fph[i] = 1; this.r[30] = x & 0x0f; } /* 10582: FENV trigger strobes self-clear */ if (a % 7 === 4 && a < 21) { const v = this.v[(a / 7) | 0], g = x & 1; if (x & 8) v.acc = 0; /* TEST bit: oscillator reset & held */ if (g && !(old & 1)) v.st = 1; if (!g && (old & 1)) v.st = 3; } }
   // cycle-exact write inside the next render call: applied when the chip clock reaches `cyc` cycles after the call starts
@@ -23,6 +24,7 @@ class Chip {
     for (let i = 0; i < 3; i++) { fr.push((r[i * 7] | r[i * 7 + 1] << 8) * this.inc); pw.push((r[i * 7 + 2] | (r[i * 7 + 3] & 15) << 8)); wf.push(r[i * 7 + 4] >> 4); }
     for (const v of this.v) v.acc0 = v.acc;
     let lp = this.lp, bp = this.bp;
+    const voiceGains = this.voiceGains;
     const X = this.x, LV = X ? [r[25] / 255, r[26] / 255, r[27] / 255] : null, MU = X ? r[28] : 0, FEN = X ? r[30] & 7 : 0, fA = X ? 1 / (((r[29] & 15) + 1) * 0.0005 * sr) : 0, fD = X ? Math.exp(-1 / (((r[29] >> 4) + 1) * 0.002 * sr / 2.3)) : 0;
     const FM = X && (r[31] & 1) && !(MU & 8) && r[35] > 0, fHz = X ? r[32] | r[33] << 8 : 0, fbw = X ? Math.max(20, r[34] * 4) : 0, fRt = FM ? Math.exp(-Math.PI * fbw / sr) : 0, fW = FM ? 2 * Math.PI * Math.min(fHz, sr * 0.45) / sr : 0, fC1 = 2 * fRt * Math.cos(fW), fC2 = -fRt * fRt, fB0 = Math.sin(fW) || 1e-3, fL = X ? r[35] / 255 : 0, fSrc = X ? (r[31] >> 1) & 3 : 0, fDiv = X ? ((r[31] >> 5) & 3) + 1 : 1, fFilt = X && (r[31] & 16);
     let fy1 = X ? this.fy1 : 0, fy2 = X ? this.fy2 : 0;
@@ -38,7 +40,7 @@ class Chip {
       for (let i = 0; i < 3; i++) { const u = this.v[i]; u.wrapped = u.acc + fr[i] >= 16777216; }
       for (let i = 0; i < 3; i++) {
         const v = this.v[i], ctl = r[i * 7 + 4], mod = this.v[(i + 2) % 3]; const e = v.env;
-        if (wf[i] === 0) { if (e > 0.0001 && v.held) { v.hold = 2048 + (v.hold - 2048) * Math.exp(-1 / (sr * this.holdTau)); const x = (v.hold - 2048) / 2048 * e; if (route >> i & 1) fin += x; else if (!(i === 2 && v3off)) dir += x; } continue; } // no waveform selected: DAC holds last level if (e <= 0.0001) { v.acc = (v.acc + fr[i]) % 16777216; continue; }
+        if (wf[i] === 0) { if (e > 0.0001 && v.held) { v.hold = 2048 + (v.hold - 2048) * Math.exp(-1 / (sr * this.holdTau)); const x = (v.hold - 2048) / 2048 * e * voiceGains[i]; if (route >> i & 1) fin += x; else if (!(i === 2 && v3off)) dir += x; } continue; } // no waveform selected: DAC holds last level if (e <= 0.0001) { v.acc = (v.acc + fr[i]) % 16777216; continue; }
         const prev = v.acc; v.acc = (ctl & 8) ? 0 : (v.acc + fr[i]) % 16777216; let o;
         if ((ctl & 2) && mod.wrapped) v.acc = 0; // hard sync: reset when the modulating voice's accumulator wraps
         if (wf[i] & 8) { if (((prev >> 19) & 1) === 0 && ((v.acc >> 19) & 1) === 1) { const b = ((v.lfsr >> 22) ^ (v.lfsr >> 17)) & 1; v.lfsr = ((v.lfsr << 1) | b) & 0x7fffff; }
@@ -51,6 +53,7 @@ class Chip {
         let x = (o - 2048) / 2048 * e;
         if (X) { if (FEN >> i & 1) { const p = this.fph[i]; if (p === 1) { this.fe[i] += fA; if (this.fe[i] >= 1) { this.fe[i] = 1; this.fph[i] = 2; } } else if (p === 2) { this.fe[i] *= fD; if (this.fe[i] < 1e-4) { this.fe[i] = 0; this.fph[i] = 0; } } x = (o - 2048) / 2048 * this.fe[i]; } // fast noise/burst envelope replaces ADSR
           x *= (MU >> i & 1) ? 0 : LV[i]; } // 8-bit level, hard mute (instant, held; ADSR keeps counting underneath)
+        x *= voiceGains[i];
         if (route >> i & 1) fin += x; else if (!(i === 2 && v3off)) dir += x;
       }
       if (FM) { let ex = 0; if ((fSrc === 0 || fSrc === 2) && this.v[0].wrapped && ++this.fdc >= fDiv) { this.fdc = 0; ex += 1; } if (fSrc >= 1) ex += (((this.v[2].lfsr >> 22) & 1) - 0.5) * 0.25; // excitation: glottal pulse on voice-1 wrap (/divider) and/or noise

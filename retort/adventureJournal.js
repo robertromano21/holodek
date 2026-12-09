@@ -1,6 +1,7 @@
 'use strict';
 const Q = require('./questProgress');
 const Factions = require('./factionMemory');
+const ResidentFavors = require('./residentFavors');
 const Scenes = () => require('./questScenes');
 function factsFor(task, database, history) {
   return history.flatMap(h => {
@@ -58,11 +59,12 @@ function project(state) {
       status: history.some(h => h.from === rumor.resolvedBy) ? 'Checked against the records' : 'Unverified; not a completion requirement' }] : [])].slice(-24),
     factions: Factions.project(database), history: archive,
     contracts: Object.values(database).flatMap(r => Object.values(r?.minorMissions || {}))
-      .filter(m => ['accepted', 'completed'].includes(m.status) || m.source==='engine-resident-favor-v1' && ['offered','failed'].includes(m.status)).slice(-32)
-      .map(m => ({ id: m.id, title: m.title || m.arc?.title || null, description: m.description,
-        request: m.requestDescription || m.description, status: m.status, recipient: m.recipient,
+      .filter(m => ['accepted', 'completed'].includes(m.status) || m.source===ResidentFavors.SOURCE && ['offered','failed'].includes(m.status)).slice(-32)
+      .map(m => ({ id: m.id, title: m.title || m.arc?.title || null, status: m.status, recipient: m.recipient,
         room: database[m.roomKey]?.name || m.roomName || null, roomKey: m.roomKey || null,
         readyToReport: !!m.readyToReport, source: m.source,
-        ...(m.source==='engine-resident-favor-v1'?{progress:m.progress,reward:m.reward,recruited:!!m.recruitedAt}: {}) })) };
+        ...(m.source === ResidentFavors.SOURCE
+          ? { ...ResidentFavors.taskPresentation(m), reward: m.reward, recruited: !!m.recruitedAt }
+          : { description: m.description, request: m.requestDescription || m.description }) })) };
 }
 module.exports = { archive, project };

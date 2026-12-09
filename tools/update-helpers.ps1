@@ -1,3 +1,5 @@
+param([switch]$Check)
+
 $ErrorActionPreference = 'Stop'
 $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $manifestPath = Join-Path $root '.retort-data\helper-updater\current.json'
@@ -9,6 +11,17 @@ if (-not $installer.StartsWith(($root + [System.IO.Path]::DirectorySeparatorChar
 }
 if ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant() -ne $manifest.installerHash) {
     throw 'The helper updater changed after verification. Do not restart yet.'
+}
+if ($manifest.verificationHash) {
+    $receipt = Join-Path (Split-Path -Parent $installer) 'verified.json'
+    if ((Get-FileHash -LiteralPath $receipt -Algorithm SHA256).Hash.ToLowerInvariant() -ne $manifest.verificationHash) {
+        throw 'The release verification receipt has changed.'
+    }
+}
+if ($Check) {
+    & node $installer --check
+    if ($LASTEXITCODE -ne 0) { throw 'The release did not pass verification.' }
+    exit 0
 }
 Write-Host 'Checking the exact verified PC release and all three selected local or website helpers...'
 Write-Host ("Verified engine: {0}" -f $manifest.engineHash)

@@ -107,20 +107,33 @@ test('primitive answer lengths follow previously accepted rhythm choices', async
 });
 
 async function capture(call) {
-  const previous = C.request; let options;
-  C.request = async (_agent, given) => { options ||= given; throw Error('offline contract capture'); };
+  const previous = C.request, stages = [];
+  C.request = async (_agent, given) => {
+    if (given.component === 'sid-music-direction') {
+      stages.push(given);
+      return { value: given.validate(value(Schema.toJSON(given.parameters))) };
+    }
+    if (!stages.some(stage=>stage.component!=='sid-music-direction')) stages.push(given);
+    throw Error('offline contract capture');
+  };
   try { await call({ user: async () => {}, system: async () => {} }); } catch {}
   finally { C.request = previous; }
-  assert.ok(options?.localWork); return options;
+  assert.ok(stages.length && stages.every(stage=>stage.localWork)); return stages;
 }
 
-for (const component of ['music', 'art', 'mechanism']) test(component + ' actual authoring contract fits every native local request', async () => {
+for (const component of ['music', 'art', 'ink art', 'mechanism']) test(component + ' actual authoring contract fits every native local request', async t => {
+  const art = component === 'art' || component === 'ink art';
+  if (art) {
+    const Flags = require('../retort/worldFlags'), on = Flags.on;
+    t.mock.method(Flags, 'on', name => name === 'ROOM_ART_COMPOSITION' ? component === 'ink art' : on(name));
+  }
   const before = Models.current().id; Models.restore('holodek-1');
-  let options;
+  let stages;
   try {
-    options = await capture($ => component === 'music' ? require('../retort/sidComposition').generate($, {
-      description: 'A ruined observatory with a wind-driven bronze orrery.', roomKey: '1,0,0', runId: 'offline' }) :
-      component === 'art' ? require('../retort/roomIllustration').generate($, {
+    stages = await capture($ => component === 'music' ? require('../retort/sidComposition').generate($, {
+      description: 'A ruined observatory with a wind-driven bronze orrery.'+' A bronze vane casts a moving shadow.'.repeat(98),
+      roomKey: '1,0,0', runId: 'offline' }) :
+      art ? require('../retort/roomIllustration').generate($, {
         name: 'The Broken Observatory', description: 'A ruined observatory with a wind-driven bronze orrery.', geoKey: '1,0,0', indoor: false }) :
       require('../retort/physicalPuzzleDesign').generateDesign($, {
         roomName: 'The Broken Observatory', roomDescription: 'A ruined observatory with a wind-driven bronze orrery.', seed: 'offline' }));
@@ -139,15 +152,24 @@ for (const component of ['music', 'art', 'mechanism']) test(component + ' actual
       }
       if (node.sky !== undefined && node.shadow !== undefined)
         Object.assign(node, { sky: '#8090aa', ground: '#776644', shadow: '#181818', stone: '#998877', light: '#ffeebb' });
+      if (Object.hasOwn(node, 'ink')) node.ink = 'hatch-falling 0,0 75,20 100,100 0,100';
       Object.values(node).forEach(fill);
     };
     fill(sample);
     return sample;
   };
-  const { result, requests } = await runtime($ => C.request($, { ...options, attempts: 1, validate: raw => raw }),
-    component === 'art' ? artAnswer : undefined);
-  assert.ok(result.value, result.error?.message);
-  assert.ok(requests.length > 2); assert.ok(requests.every(body => size(body) <= Budget.CEILING));
+  if(component==='music')assert.deepEqual(stages.map(stage=>stage.component),['sid-music-direction','sid-composition']);
+  for(const stage of stages){
+    const { result, requests } = await runtime($ => C.request($, { ...stage, attempts: 1, validate: raw => raw }),
+      art ? artAnswer : undefined);
+    assert.ok(result.value, result.error?.message);
+    assert.ok(requests.length > (stage.component === 'sid-music-direction' ? 0 : 2));
+    assert.ok(requests.every(body => size(body) <= Budget.CEILING));
+    if (component === 'ink art') {
+      assert.equal(result.value.framing.emphasis, 'landmark');
+      assert.ok(result.value.layers.some(layer => layer.ink === 'hatch-falling 0,0 75,20 100,100 0,100'));
+    }
+  }
 });
 
 test('custom tiles assemble separately authored geometry, detail and bounded drawing steps', async () => {

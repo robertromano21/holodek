@@ -1,7 +1,9 @@
 'use strict';
 const Grammar = require('./sidMusicGrammar');
 const Theory = require('./sidMusicTheory');
+const Episodes = require('./sidMusicEpisodes');
 const degrees = Array.from({ length: 12 }, (_, i) => i - 4);
+const roomBrief = description => [...new Set(description.split(/(?<=[.!?])\s+/))].join(' ');
 function contourChoices({ values, count, path }) {
   const motif = path.endsWith('.motifContour'), maxRepeats = Math.floor((count - 1) / 2);
   function legal(notes) {
@@ -16,7 +18,7 @@ function contourChoices({ values, count, path }) {
   }
   return (values.length ? degrees : [0]).filter(note => canComplete([...values, note]));
 }
-function rules() {
+function rules(episodePaths = []) {
   const spec = Theory.planPromptSpec();
   return {
     field(path, source, prior) {
@@ -26,24 +28,35 @@ function rules() {
         return { ...source, enum: source.enum.filter(tag => !prior.acceptedRows.some(row => row.tag === tag)) };
       if (/^\$\.themes\[\d+\]\.role$/.test(path))
         return { ...source, enum: [spec.suiteForms[prior.suiteForm][prior.nextIndex]] };
+      if (/\.episodes\[\d+\]\.role$/.test(path))
+        return { ...source, enum: [Episodes.ROLES[prior.nextIndex]] };
+      if (/\.episodes\[3\]\.keyShift$/.test(path))
+        return { ...source, enum: [0] };
+      if (/\.episodes\[\d+\]\.paths$/.test(path)) {
+        const compatible = episodePaths.filter(route => Theory.PROGRESSIONS[route.split('/')[0]].modes.includes(prior.scale));
+        return { ...source, type: [{ ...source.type[0], enum: compatible }] };
+      }
       return source;
     },
     arrays: {
       themes: { count: (_root, prior) => spec.suiteForms[prior.suiteForm]?.length ?? 0, max: 3, batch: 1, split: true },
+      episodes: { count: Episodes.ROLES.length, batch: 1, split: true },
       ambience: { min: 1, max: 3, batch: 1, split: true },
       motifContour: { count: (_root, prior) => prior.motifRhythm.split(',').length, sequence: contourChoices },
       contrastContour: { count: (_root, prior) => prior.contrastRhythm.split(',').length, sequence: contourChoices },
-      developmentPath: { min: 3, max: 6, sequence: ({ values }) => spec.developmentTransforms.filter(op => op !== values.at(-1)) },
+      developmentPath: { min: 2, max: 6, sequence: ({ values }) => spec.developmentTransforms.filter(op => op !== values.at(-1)) },
       rhythmicDevelopment: { min: 2, max: 4, sequence: ({ values, prior }) => Grammar.RHYTHMIC_OPS.filter(op =>
         !values.includes(op) && (op !== 'diminish_repeat' || !prior.motifRhythm.split(',').map(Number).includes(16))) }
     },
     repairFields(message) {
       if (/^\$\.motifContour:/.test(message)) return ['motifContour'];
       if (/^\$\.themes\[\d+\]\.motifContour:/.test(message)) return ['themes'];
+      if (/^\$\.episodes\b/.test(message)) return ['episodes'];
+      if (/^\$\.themes\[\d+\]\.episodes\b/.test(message)) return ['themes'];
       if (/repeats a recent|shared Mortacia motif|rhythmic\/interval cell/i.test(message)) return ['motifRhythm', 'motifContour'];
       const keys = new Set();
       for (const line of message.split('\n')) {
-        const field = /^room\.(\w+)/.exec(line)?.[1];
+        const field = /^(?:room|\$)\.(\w+)/.exec(line)?.[1];
         if (field) keys.add(field);
         else if (/^(reflective|danger|mortacia)\b|^themes\b/.test(line)) keys.add('themes');
         else return undefined;
@@ -52,4 +65,4 @@ function rules() {
     }
   };
 }
-module.exports = { rules, contourChoices };
+module.exports = { rules, contourChoices, roomBrief };

@@ -1,0 +1,11 @@
+{
+  "ts": "2026-12-01T22:40:39.581Z",
+  "phase": "review_ready",
+  "request": "b551f117-9b73-40ed-b952-57ab4d10e601",
+  "session": "c8addecf-4db8-4dc1-8491-b4874dbc330b",
+  "model": "gpt-6-luna",
+  "genre": "cosmic-horror",
+  "indoor": true,
+  "critique": "The stairway is only a thin, low horizontal run and does not read clearly as the centre of interest; the dark pool at the far arch instead dominates as a deep opening, so the dry well and stairway-skirts-the-edge idea is ambiguous. The pale, nearly uniform stone and strong green-white wash flatten the vault, while the black arch and bright horizontal lip make the scene feel like a flooded tunnel rather than a dry cosmic-horror well. The largest specific issue is the subject’s weak silhouette and lack of separation from the floor. Keep the fixed geometry, but use a darker, more restrained palette and a narrow green grazing light to distinguish the stair edge and far lip; add only subtle stone floor detail and sparse debris.",
+  "plan": {}
+}

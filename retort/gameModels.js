@@ -101,9 +101,13 @@ async function probeLocal(fetchImpl = globalThis.fetch) { // which local catalog
 }
 const DEFAULT_MODEL = 'gpt-6-luna';
 let client;
-function getClient() {
+function getDirectOpenAIClient() {
   if (!process.env.OPENAI_API_KEY || process.env.HOLODEK_OPENAI_KEY_PLACEHOLDER === '1') return null;
-  client ||= new (require('openai').OpenAI)({ apiKey: process.env.OPENAI_API_KEY, timeout: 60000, maxRetries: 0 });
+  return client ||= new (require('openai').OpenAI)({ apiKey: process.env.OPENAI_API_KEY, timeout: 60000, maxRetries: 0 });
+}
+function getClient() {
+  const client = getDirectOpenAIClient();
+  if (!client) return null;
   const website = require('./websiteAi');
   if (website.service().useForGameModels()) return { ...website.modelClient(website.service(), 'openai'), models: client.models };
   return client;
@@ -225,4 +229,4 @@ function install(app, models = service) {
     '/character-traits', '/spells/cast', '/room-population/engage', '/room-population/autonomy'],
   (_req, _res, next) => models.withSnapshot(next));
 }
-module.exports = { ...service, DEFAULT_MODEL, catalog, createModelService, install, getLocalClient, getXaiClient, getGroqClient, providerOf, probeLocal, OLLAMA_URL, chooseStartupDefault, LOCAL_DEFAULT, saveKey, keys, storedKeys, loadSavedKeys };
+module.exports = { ...service, DEFAULT_MODEL, catalog, createModelService, install, getDirectOpenAIClient, getLocalClient, getXaiClient, getGroqClient, providerOf, probeLocal, OLLAMA_URL, chooseStartupDefault, LOCAL_DEFAULT, saveKey, keys, storedKeys, loadSavedKeys };

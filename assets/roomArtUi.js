@@ -20,7 +20,7 @@
   }
   function raster(record) {
     const saved = record.rasters, png = value => typeof value === 'string' && value.length < 1024 * 1024 && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(value);
-    if (saved?.version === 1 && saved.source === record.source && png(saved.modern) && png(saved.retro)) return { src: saved.modern, retroSrc: saved.retro };
+    if (saved?.version === root.RoomIllustration.rasterVersion(record.plan) && saved.source === record.source && png(saved.modern) && png(saved.retro)) return { src: saved.modern, retroSrc: saved.retro };
     const c = document.createElement('canvas'); c.width = root.RoomIllustration.width; c.height = root.RoomIllustration.height;
     root.RoomIllustration.paint(c.getContext('2d'), record.plan, record.source);
     return { src: root.ArtViewerUi.source(c, false), retroSrc: root.ArtViewerUi.source(c, true) };

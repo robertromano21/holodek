@@ -1,0 +1,15 @@
+{
+  "ts": "2026-12-01T22:35:34.763Z",
+  "phase": "thumbnails_ready",
+  "request": "fed3c28b-71df-4e55-a857-229b72adab45",
+  "session": "c8addecf-4db8-4dc1-8491-b4874dbc330b",
+  "model": "gpt-6-luna",
+  "genre": "gothic-horror",
+  "indoor": true,
+  "studies": [
+    "interior_hall_two_point two_point/standing/h0.56 light window | back_wall:arch:d26:s9:x0.5 side_walls:windows:d20:s8:x0.5 floor:flagstone:d29:s0.2:x0.5 furniture:bell:SUBJECT:d19:s5.5:x0.53 stairs:spiral:d17:s2.2:x0.43 chains:hanging:d18:s4.8:n2:x0.59 ceiling:beams:d13:s3:x0.5 light_rays:shafts:d16:s7:x0.65:y0.02 ground_detail:worn_tiles:d15.4",
+    "interior_low_angle three_point/low/h0.68 light window | back_wall:arch:d28:s10:x0.5 side_walls:windows:d22:s8:x0.5 floor:flagstone:d30:s0.2:x0.5 furniture:bell:SUBJECT:d17:s6.5:x0.52 stairs:spiral:d16:s2.4:x0.42 ceiling:beams:d11:s4:x0.5 chains:hanging:d16:s5:n2:x0.61 light_rays:shafts:d15:s8:x0.34:y0.02 ground_detail:worn_tiles:d14.3",
+    "interior_high_angle one_point/raised/h0.42 light window | back_wall:arch:d27:s9:x0.5 side_walls:windows:d21:s8:x0.5 floor:flagstone:d29:s0.2:x0.5 furniture:bell:SUBJECT:d20:s5.4:x0.52 stairs:spiral:d16:s2.1:x0.5 ceiling:beams:d13:s3.5:x0.5 chains:hanging:d18:s4.8:n2:x0.4 light_rays:shafts:d17:s7:x0.7:y0.02 ground_detail:worn_tiles:d12.1"
+  ],
+  "selected": 0
+}

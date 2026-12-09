@@ -284,6 +284,41 @@ test('journal projects the next quest action and accepted mission identity witho
   assert.equal(state.getRoomNameDatabase(), JSON.stringify(database));
 });
 
+test('saved resident requests name the handoff recipient in the journal and Current Task', async () => {
+  const Journal = require('../retort/adventureJournal');
+  const roomKey = '0,0,0', roomName = 'Ruined Temple Entrance';
+  const missions = [
+    { id: 'knife', title: 'The Knife’s Welcome', item: 'temple entry bone knife', recipient: 'Tavren Pell', invitationPending: true, status: 'accepted' },
+    { id: 'mantle', title: 'The Mantle That Carried Grief', item: 'storm worn burial mantle', recipient: 'Vaskel Emberjaw', status: 'completed' }
+  ].map(({ item, ...mission }) => {
+    const instruction = `Check beside the blank tablets. Bring the ${item} to me so I can study it.`;
+    return { ...mission, roomKey, roomName, type: 'resident-favor', source: 'engine-resident-favor-v1', runId: 'run',
+      requestDescription: instruction, description: instruction, offer: instruction,
+      objective: { kind: 'retrieve', planVersion: 1, item, instruction },
+      progress: mission.status === 'accepted' ? `0/1 conditions verified. ${instruction}` : 'Request complete. The work is verified.',
+      ...(mission.invitationPending ? { reward: { type: 'recruitment' } } : {}) };
+  });
+  const saved = JSON.stringify({ [roomKey]: { name: roomName, minorMissions: { knife: missions[0], mantle: missions[1] } } });
+  const data = Journal.project({ getRoomNameDatabase: () => saved, getDungeonRunId: () => 'run' });
+  const [knife, mantle] = data.contracts;
+  assert.match(knife.description, /Give temple entry bone knife to Tavren Pell\./);
+  assert.match(knife.description, /Check beside the blank tablets\./);
+  assert.equal(knife.progress, '0/1 conditions verified.');
+  assert.match(mantle.description, /Give storm worn burial mantle to Vaskel Emberjaw\./);
+  assert.doesNotMatch(JSON.stringify(data.contracts), /\bme\b/i);
+  assert.match(JSON.parse(saved)[roomKey].minorMissions.knife.offer, /to me/);
+  const f = fixture();
+  f.fetch(async () => ({ ok: true, json: async () => data }));
+  await f.root.CurrentTasksUi.refresh();
+  assert.equal(f.nodes.get('current-tasks-count').textContent, '1');
+  const action = f.nodes.get('current-tasks-next').textContent;
+  assert.match(action, /Give temple entry bone knife to Tavren Pell\./);
+  assert.doesNotMatch(action, /\bme\b/i);
+  const conversation = require('../retort/residentFavors').taskPresentation({ ...missions[0],
+    objective: { kind: 'conversation', planVersion: 1, instruction: 'Tell me what draws you beyond this entrance.' } });
+  assert.match(conversation.request, /Tell Tavren Pell what draws you beyond this entrance\./);
+});
+
 test('journal exposes known future quest actions as planned without advancing them', () => {
   const Journal = require('../retort/adventureJournal'), Q = require('../retort/questProgress');
   const task = { type: 'retrieve', desc: 'Recover the seal.', status: 'Pending',

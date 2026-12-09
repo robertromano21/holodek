@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const Theory = require('../retort/sidMusicTheory');
+const Timing = require('../retort/sidMusicTiming');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function waveStats(bytes) {
@@ -53,12 +54,14 @@ function assemblyStats(text) {
     patterns.set(label, events);
   }
   const voices = [0, 1, 2].map(i => {
-    const order = bytes(rows.get(`v${i}_order`) || '').filter(n => n !== 255);
+    const row = rows.get(`v${i}_order`) || '';
     const table = [...(rows.get(`v${i}_pat_lo`) || '').matchAll(/<pat(\d+)/g)].map(m => 'pat' + m[1]);
-    if (!order.length || !table.length) throw Error('Missing SID order/table for voice ' + i);
-    const events = order.flatMap(n => { const e = patterns.get(table[n]); if (!e) throw Error('Bad pattern pointer.'); return e; });
+    const order = table.length ? bytes(row).filter(n => n !== 255).map(n=>table[n]) :
+      [...row.matchAll(/<pat(\d+)/g)].map(m=>'pat'+m[1]);
+    if (!order.length) throw Error('Missing SID order for voice ' + i);
+    const events = order.flatMap(label => { const e = patterns.get(label); if (!e) throw Error('Bad pattern pointer.'); return e; });
     const timed = events.filter(e => !e.cmd), ticks = [...new Set(timed.map(e => e.ticks))].sort((a,b) => a-b);
-    return { uniquePatterns: table.length, orderEntries: order.length, totalTicks: timed.reduce((s,e) => s+e.ticks,0),
+    return { uniquePatterns: new Set(order).size, orderEntries: order.length, totalTicks: timed.reduce((s,e) => s+e.ticks,0),
       ticks, notes: timed.filter(e => !e.rest).length, rests: timed.filter(e => e.rest).length,
       chordEvents: timed.filter(e => e.chord).length, noiseEvents: timed.filter(e => e.noise).length,
       instrumentCommands: events.filter(e => e.cmd === 'inst').length };
@@ -70,13 +73,15 @@ function audit({ wav, asm, json }) {
   const wb = fs.readFileSync(wav), ab = fs.readFileSync(asm), jb = fs.readFileSync(json), song = JSON.parse(jb);
   const assembly = assemblyStats(ab.toString('utf8')), wave = waveStats(wb);
   const t16 = Math.max(2, Math.round(Math.round(3000 / song.bpm) / 4));
+  const spans = song.plan?.tempo ? Timing.timeline(song.plan.tempo,song.plan.bars) : null;
+  const plannedFrames = units => spans ? Timing.atUnit(spans,units) : units*t16;
   return { files: Object.fromEntries([[wav,wb],[asm,ab],[json,jb]].map(([file,bytes]) => [path.resolve(file), { bytes: bytes.length, sha256: sha(bytes) }])),
     title: song.title, key: song.key, scale: song.scale, bpm: song.bpm, plan: song.plan, analysis: Theory.analyze(song),
     patches: song.voices.map(v => ({ role: v.role, waveform: v.waveform, adsr: v.adsr, pulseWidth: v.pulseWidth, pwmSpeed: v.pwmSpeed, vibrato: v.vibrato })),
-    wave, assembly, timing: { sixteenthFrames: t16, nativeBpm: 750 / t16,
+    wave, assembly, timing: { ...(spans?{tempo:song.plan.tempo}:{sixteenthFrames:t16,nativeBpm:750/t16}),
       nativeSeconds: assembly.voices[0].totalTicks / 50,
       wavSecondsAtNominalTempo: Theory.expandVoice(song.voices[0]).filter(s=>!s.cmd).reduce((n,s)=>n+240/song.bpm/s.duration,0),
-      jsonMatchesAssemblyTiming: assembly.voices.every((v,i)=>v.totalTicks === Theory.analyze(song).voiceLengths16ths[i] * t16) },
+      jsonMatchesAssemblyTiming: assembly.voices.every((v,i)=>v.totalTicks === plannedFrames(Theory.analyze(song).voiceLengths16ths[i])) },
     limitation: 'PCM/score audit, not an auditory judgment or listening comparison.' };
 }
 if (require.main === module) console.log(JSON.stringify(audit({ wav: process.argv[2] || 'sid/room_A.wav',

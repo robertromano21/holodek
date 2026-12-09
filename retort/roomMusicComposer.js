@@ -23,6 +23,7 @@ function contextFor(state, roomKey, monsters) {
   try { if (typeof db === 'string') db = JSON.parse(db); } catch { db = {}; }
   const room = db[roomKey] || {}, pc = state.getCurrentPC?.();
   return {
+    ...require('./settingLayer').roomMusicSetting(room, db['0,0,0']?.setting),
     roomName: room.name || room.roomName,
     ...(room.planarRealm ? { plane: { name: room.planarRealm.name, nature: bounded(room.planarRealm.nature, 700),
       population: bounded(room.planarRealm.population, 400),
@@ -49,7 +50,7 @@ function logComposition(song, context, directory = path.join(__dirname, '..', 'l
 
 async function generate($, state, descriptionOrToken, monstersOrContext = {}, roomKey = '') {
   const input = monstersOrContext && !Array.isArray(monstersOrContext) ? monstersOrContext : {};
-  const description = bounded(input.roomDescription || descriptionOrToken || '', 3500);
+  const description = input.roomDescription || descriptionOrToken || '';
   const monsters = Array.isArray(monstersOrContext) ? monstersOrContext : input.monstersInRoom || [];
   const context = contextFor(state, roomKey, Array.isArray(monsters) ? monsters : []);
   const song = await Composition.generate($, { description, roomKey, context,

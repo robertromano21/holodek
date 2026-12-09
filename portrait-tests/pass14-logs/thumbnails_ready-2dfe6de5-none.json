@@ -1,0 +1,14 @@
+{
+  "ts": "2026-12-01T22:37:04.225Z",
+  "phase": "thumbnails_ready",
+  "request": "2dfe6de5-9d9b-4b0e-98c6-d793b89b1b57",
+  "session": "c8addecf-4db8-4dc1-8491-b4874dbc330b",
+  "model": "gpt-6-luna",
+  "indoor": false,
+  "studies": [
+    "ruins_field two_point/standing/h0.55 light sun | sky:storm:y0.08 mountains:ridge:d1100:s260:n1:x0.5 ground:ash:d900:n1:x0.5 temple_front:ruined:SUBJECT:d48:s20:n1:x0.5 rubble:stone:d9:s0.12:n4:x0.24 ground_detail:cracks:d7:s0.12:n1:x0.68 scatter:wasteland:d14:n5",
+    "mountain_pass three_point/raised/h0.48 light sun | sky:storm:y0.06 ground:ash:d1200:n1:x0.5 mountains:ridge:d950:s390:n1:x0.5 temple_front:ruined:SUBJECT:d62:s18:n1:x0.55 rocks:scree:d11:s0.8:n3:x0.22 scatter:wasteland:d8:s0.2:n1:x0.76 ground_detail:cracks:d27.3",
+    "rolling_hills one_point/low/h0.62 light sun | sky:storm:y0.1 mountains:ridge:d1400:s240:n1:x0.5 ground:ash:d850:n1:x0.5 road:sand_track:d170:n1:x0.5 temple_front:ruined:SUBJECT:d38:s19:n1:x0.5 rubble:stone:d10:s0.12:n3:x0.79 scatter:wasteland:d14:n5 ground_detail:cracks:d9.8 rocks:boulders:d4.7:s0.55:n3:x0.16"
+  ],
+  "selected": 0
+}

@@ -53,14 +53,14 @@ test('live logging keeps console output and appends formatted specs across sessi
     console.log('[SceneSpec] %s %j', '0,0,1', { layout: 'outdoor', width: 512 });
     console.error(new Error('diagnostic test error'));
     await logger.close();
-    logger = installServerLogger(directory);
+    logger = installServerLogger(directory, { component: 'portrait-workshop' });
     console.log('[SceneGfx] second session');
     await logger.close();
     logger = null;
     const log = fs.readFileSync(path.join(directory, 'server.log'), 'utf8');
     assert.match(log, /\[\d{4}-\d{2}-\d{2}T[^\]]+\] \[log\] \[SceneSpec\] 0,0,1 {"layout":"outdoor","width":512}/);
     assert.match(log, /Error: diagnostic test error/);
-    assert.match(log, /\[SceneGfx\] second session/);
+    assert.match(log, /\[portrait-workshop pid=\d+\] \[SceneGfx\] second session/);
     assert.equal((log.match(/Session started/g) || []).length, 2);
     assert.ok(terminal.some(args => args[0] === '[SceneSpec] %s %j'));
   } finally {

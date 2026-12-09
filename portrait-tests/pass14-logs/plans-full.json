@@ -1,0 +1,179 @@
+{
+  "The Moth Belfry / thumbnails_started": {
+    "room": "The Moth Belfry",
+    "genre": "gothic-horror",
+    "indoor": true,
+    "phase": "thumbnails_started"
+  },
+  "The Moth Belfry / thumbnails_ready": {
+    "room": "The Moth Belfry",
+    "genre": "gothic-horror",
+    "indoor": true,
+    "phase": "thumbnails_ready",
+    "selected": 0,
+    "views": [
+      "interior_hall_two_point/two_point/standing",
+      "interior_low_angle/three_point/low",
+      "interior_high_angle/one_point/raised"
+    ],
+    "studies": [
+      "interior_hall_two_point two_point/standing/h0.56 light window | back_wall:arch:d26:s9:x0.5 side_walls:windows:d20:s8:x0.5 floor:flagstone:d29:s0.2:x0.5 furniture:bell:SUBJECT:d19:s5.5:x0.53 stairs:spiral:d17:s2.2:x0.43 chains:hanging:d18:s4.8:n2:x0.59 ceiling:beams:d13:s3:x0.5 light_rays:shafts:d16:s7:x0.65:y0.02 ground_detail:worn_tiles:d15.4",
+      "interior_low_angle three_point/low/h0.68 light window | back_wall:arch:d28:s10:x0.5 side_walls:windows:d22:s8:x0.5 floor:flagstone:d30:s0.2:x0.5 furniture:bell:SUBJECT:d17:s6.5:x0.52 stairs:spiral:d16:s2.4:x0.42 ceiling:beams:d11:s4:x0.5 chains:hanging:d16:s5:n2:x0.61 light_rays:shafts:d15:s8:x0.34:y0.02 ground_detail:worn_tiles:d14.3",
+      "interior_high_angle one_point/raised/h0.42 light window | back_wall:arch:d27:s9:x0.5 side_walls:windows:d21:s8:x0.5 floor:flagstone:d29:s0.2:x0.5 furniture:bell:SUBJECT:d20:s5.4:x0.52 stairs:spiral:d16:s2.1:x0.5 ceiling:beams:d13:s3.5:x0.5 chains:hanging:d18:s4.8:n2:x0.4 light_rays:shafts:d17:s7:x0.7:y0.02 ground_detail:worn_tiles:d12.1"
+    ]
+  },
+  "The Moth Belfry / drawing_ready": {
+    "room": "The Moth Belfry",
+    "genre": "gothic-horror",
+    "indoor": true,
+    "phase": "drawing_ready",
+    "plan": "interior_hall_two_point two_point/standing/h0.56 light window | back_wall:arch:d26:s9:x0.5 side_walls:windows:d20:s8:x0.5 floor:flagstone:d29:s0.2:x0.5 furniture:bell:SUBJECT:d19:s5.5:x0.53 stairs:spiral:d17:s2.2:x0.43 chains:hanging:d18:s4.8:n2:x0.59 ceiling:beams:d13:s3:x0.5 moulding:frieze:d21:s0.35:x0.5 light_rays:shafts:d16:s7:x0.65:y0.02 ground_detail:worn_tiles:d15.4:x0.5"
+  },
+  "The Moth Belfry / review_ready": {
+    "room": "The Moth Belfry",
+    "genre": "gothic-horror",
+    "indoor": true,
+    "phase": "review_ready",
+    "plan": "interior_hall_two_point two_point/standing/h0.56 light window | back_wall:arch:d26:s9:x0.5 side_walls:windows:d20:s8:x0.5 floor:flagstone:d29:s0.2:x0.5 furniture:bell:SUBJECT:d19:s5.5:x0.53 stairs:spiral:d17:s2.2:x0.43 chains:hanging:d18:s4.8:n2:x0.59 ceiling:beams:d13:s3:x0.5 moulding:frieze:d21:s0.35:x0.5 light_rays:shafts:d16:s7:x0.65:y0.02 ground_detail:worn_tiles:d15.4:x0.5 rubble:stone:d5:s0.25:n3:x0.22",
+    "critique": "The bell is the intended focal subject, but it is not recognizable at a glance: the rendered shape reads more like a dim hanging pipe or narrow column than a great bell. The spiral stairs are also barely legible as stairs, while the blue window light is excessively bright and visually overwhelms the room. The biggest specific issue is the bell’s silhouette and contrast; keep the existing subject geometry, but make the bell read clearly through a brighter warm-metal palette against the cold blue light. The hanging ropes and light rays are not visible, so the scene should rely on the existing window lighting rather than adding major parts.",
+    "assessment": "The revision is marginally better: its warm trim distinguishes the overhead structure from the cool moonlit masonry, while retaining the same readable tunnel-and-water scene. However, neither image clearly depicts the brief’s great bell, curved staircase, or torn ropes, so the preferred drawing does not pass all four checks.",
+    "preferred": "revision",
+    "changed": [
+      9,
+      10
+    ],
+    "meetsStyle": false
+  },
+  "Ruined Temple Entrance / thumbnails_started": {
+    "room": "Ruined Temple Entrance",
+    "indoor": false,
+    "phase": "thumbnails_started"
+  },
+  "Ruined Temple Entrance / thumbnails_ready": {
+    "room": "Ruined Temple Entrance",
+    "indoor": false,
+    "phase": "thumbnails_ready",
+    "selected": 0,
+    "views": [
+      "ruins_field/two_point/standing",
+      "mountain_pass/three_point/raised",
+      "rolling_hills/one_point/low"
+    ],
+    "studies": [
+      "ruins_field two_point/standing/h0.55 light sun | sky:storm:y0.08 mountains:ridge:d1100:s260:n1:x0.5 ground:ash:d900:n1:x0.5 temple_front:ruined:SUBJECT:d48:s20:n1:x0.5 rubble:stone:d9:s0.12:n4:x0.24 ground_detail:cracks:d7:s0.12:n1:x0.68 scatter:wasteland:d14:n5",
+      "mountain_pass three_point/raised/h0.48 light sun | sky:storm:y0.06 ground:ash:d1200:n1:x0.5 mountains:ridge:d950:s390:n1:x0.5 temple_front:ruined:SUBJECT:d62:s18:n1:x0.55 rocks:scree:d11:s0.8:n3:x0.22 scatter:wasteland:d8:s0.2:n1:x0.76 ground_detail:cracks:d27.3",
+      "rolling_hills one_point/low/h0.62 light sun | sky:storm:y0.1 mountains:ridge:d1400:s240:n1:x0.5 ground:ash:d850:n1:x0.5 road:sand_track:d170:n1:x0.5 temple_front:ruined:SUBJECT:d38:s19:n1:x0.5 rubble:stone:d10:s0.12:n3:x0.79 scatter:wasteland:d14:n5 ground_detail:cracks:d9.8 rocks:boulders:d4.7:s0.55:n3:x0.16"
+    ]
+  },
+  "Ruined Temple Entrance / drawing_ready": {
+    "room": "Ruined Temple Entrance",
+    "indoor": false,
+    "phase": "drawing_ready",
+    "plan": "ruins_field two_point/standing/h0.55 light sun | sky:storm:n1:y0.08 mountains:ridge:d1100:s260:n1:x0.5 haze:dust:d700:s0.1:n1:x0.5:y0.42 ground:ash:d900:n1:x0.5 temple_front:ruined:SUBJECT:d48:s20:n1:x0.5 stairs:ruined:d49:s2.2:n1:x0.5 column:fluted:d47:s9:n3:x0.37 arch:broken:d46:s5:n1:x0.58 rubble:stone:d9:s0.12:n4:x0.24 ground_detail:cracks:d7:s0.12:n1:x0.68 scatter:wasteland:d14:s0.15:n5:x0.47 rocks:scree:d22:s0.12:n3:x0.1 flyers:dragons:d620:s8:n2:x0.78:y0.31 fire:brazier:d43:s1.4:n1:x0.73"
+  },
+  "Ruined Temple Entrance / review_ready": {
+    "room": "Ruined Temple Entrance",
+    "indoor": false,
+    "phase": "review_ready",
+    "plan": "ruins_field two_point/standing/h0.55 light sun | sky:storm:n1:y0.08 mountains:ridge:d1100:s260:n1:x0.5 haze:dust:d700:s0.1:n1:x0.5:y0.42 ground:ash:d900:n1:x0.5 temple_front:ruined:SUBJECT:d48:s20:n1:x0.5 stairs:ruined:d49:s2.2:n1:x0.5 column:fluted:d47:s9:n3:x0.37 arch:broken:d46:s5:n1:x0.58 rubble:stone:d9:s0.12:n4:x0.24 ground_detail:cracks:d7:s0.12:n1:x0.68 scatter:wasteland:d14:s0.15:n5:x0.47 rocks:scree:d22:s0.12:n3:x0.1 flyers:dragons:d620:s8:n2:x0.78:y0.31 fire:brazier:d43:s1.4:n1:x0.73",
+    "critique": "The ruined temple reads clearly as the subject, but the biggest specific issue is the extreme scale/depth mismatch: the distant mountains are effectively invisible (3 pixels), while the temple fills much of the frame and is clipped at the top. The scene therefore reads as a temple against empty brown ground rather than an entrance in Tartarus’s vast, storm-swept wasteland. The intended correction is to make the distant landscape and dusty storm legible without changing the fixed composition; add only a small amount of foreground debris.",
+    "assessment": "The revision is slightly clearer in its layout, but neither version passes all four checks: the temple is recognizable, while the scene remains overly repetitive and densely patterned.",
+    "preferred": "revision",
+    "changed": [
+      8,
+      11
+    ],
+    "meetsStyle": false
+  },
+  "Penumbral Array / thumbnails_started": {
+    "room": "Penumbral Array",
+    "genre": "sci-fi",
+    "indoor": false,
+    "phase": "thumbnails_started"
+  },
+  "Penumbral Array / thumbnails_ready": {
+    "room": "Penumbral Array",
+    "genre": "sci-fi",
+    "indoor": false,
+    "phase": "thumbnails_ready",
+    "selected": 0,
+    "views": [
+      "open_landscape/one_point/low",
+      "rolling_hills/two_point/standing",
+      "hill_town_vista/one_point/raised"
+    ],
+    "studies": [
+      "open_landscape one_point/low/h0.48 light sun | sky:dusk:d2000:x0.5:y0.18 ground:rock:d900:x0.5 rocks:boulders:SUBJECT:d8:s1.1:n4:x0.3 scatter:rocky:d10:s0.28:n4:x0.54 mountains:ridge:d1100:s190:x0.5 tower:pylon:d130:s14:n5:x0.46 dome:habitat:d210:s24:n1:x0.81 ground_detail:cracks:d5.1 rocks:boulders:d2.5:s0.55:n3:x0.84",
+      "rolling_hills two_point/standing/h0.53 light sun | sky:dusk:d1900:x0.5:y0.2 ground:rock:d1200:x0.5 tower:pylon:SUBJECT:d75:s18:n7:x0.5 mountains:hills:d850:s115:x0.43 rocks:boulders:d12:s0.12:n3:x0.18 dome:habitat:d190:s22:n1:x0.79 ground_detail:cracks:d14.9 rocks:boulders:d7.2:s0.55:n3:x0.16 scatter:rocky:d14:n4",
+      "hill_town_vista one_point/raised/h0.56 light sun | sky:dusk:d2100:x0.5:y0.19 ground:rock:d1000:x0.5 dome:habitat:SUBJECT:d175:s28:n1:x0.62 mountains:ridge:d1300:s150:x0.5 rocks:boulders:d11:s1.2:n4:x0.34 tower:pylon:d125:s13:n5:x0.27999999999999997 ground_detail:cracks:d88.1 scatter:rocky:d14:n4"
+    ]
+  },
+  "Penumbral Array / drawing_ready": {
+    "room": "Penumbral Array",
+    "genre": "sci-fi",
+    "indoor": false,
+    "phase": "drawing_ready",
+    "plan": "open_landscape one_point/low/h0.48 light sun | sky:dusk:d2000:x0.5:y0.18 mountains:ridge:d1100:s190:x0.5 ground:rock:d900:x0.5 haze:horizon:d700:s0.1:n4:x0.58:y0.48 tower:pylon:d130:s14:n5:x0.46 dome:habitat:d210:s24:n1:x0.81 rocks:boulders:SUBJECT:d8:s1.1:n4:x0.3 ground_detail:cracks:d5.1:x0.36 rocks:boulders:d11:s0.12:n2:x0.84 scatter:rocky:d10:s0.28:n4:x0.57"
+  },
+  "Penumbral Array / review_ready": {
+    "room": "Penumbral Array",
+    "genre": "sci-fi",
+    "indoor": false,
+    "phase": "review_ready",
+    "plan": "open_landscape one_point/low/h0.48 light sun | sky:dusk:d2000:x0.5:y0.18 mountains:ridge:d1100:s190:x0.5 ground:rock:d900:x0.5 haze:horizon:d700:s0.1:n4:x0.58:y0.48 tower:pylon:d130:s14:n5:x0.46 dome:habitat:d210:s24:n1:x0.81 rocks:boulders:SUBJECT:d8:s1.1:n4:x0.3 ground_detail:cracks:d5.1:x0.36 scatter:rocky:d10:s0.28:n2:x0.57",
+    "critique": "The biggest specific issue is that the only subject is a foreground boulder group, not the solar vanes described in the brief; the pylons also read as scattered supports rather than staggered rows of vanes. Since major structures cannot be changed, the correction is limited to quieting the busy foreground and shifting the palette/light toward a clearer low-sun silver rim on the habitat.",
+    "assessment": "The revision on the right is marginally clearer: the dark foreground boulders and the low crater rim read more distinctly, while the distant habitat remains visible against the horizon. Both versions are very similar, though, and neither strongly shows the brief’s staggered rows of solar vanes or a recognizable habitat.",
+    "preferred": "revision",
+    "changed": [
+      8,
+      9
+    ],
+    "meetsStyle": false
+  },
+  "The Listening Vault / thumbnails_started": {
+    "room": "The Listening Vault",
+    "genre": "cosmic-horror",
+    "indoor": true,
+    "phase": "thumbnails_started"
+  },
+  "The Listening Vault / thumbnails_ready": {
+    "room": "The Listening Vault",
+    "genre": "cosmic-horror",
+    "indoor": true,
+    "phase": "thumbnails_ready",
+    "selected": 0,
+    "views": [
+      "interior_corner/two_point/standing",
+      "crypt_vault/one_point/standing",
+      "interior_high_angle/three_point/raised"
+    ],
+    "studies": [
+      "interior_corner two_point/standing/h0.52 light glow | back_wall:arch:d24:s9:x0.52 side_walls:plain:d8:s7:x0.13 floor:flagstone:d28:s0.2:x0.5 ceiling:groin:d18:s5:x0.5 moulding:cornice:d13.2:s0.35:x0.5 stairs:straight:SUBJECT:d13.2:s5:x0.42 lake:pool:d13.2:s0.2:x0.65 ground_detail:cracks:d6:s0.1:n3:x0.23",
+      "crypt_vault one_point/standing/h0.55 light glow | back_wall:arch:d31:s8:x0.5 side_walls:plain:d9:s7:x0.86 ceiling:vault:d19:s5:x0.5 floor:flagstone:d32:s0.2:x0.5 stairs:straight:SUBJECT:d21.2:s6:x0.51 lake:pool:d21.2:s0.25:x0.42 ground_detail:worn_tiles:d7:s0.1:n2:x0.74",
+      "interior_high_angle three_point/raised/h0.61 light glow | back_wall:arch:d26:s8:x0.5 side_walls:plain:d8:s7:x0.14 ceiling:groin:d19:s5:x0.5 floor:flagstone:d30:s0.2:x0.5 stairs:straight:SUBJECT:d20:s6:x0.45 lake:pool:d21.2:s0.25:x0.65 ground_detail:cracks:d6:s0.1:n3:x0.24"
+    ]
+  },
+  "The Listening Vault / drawing_ready": {
+    "room": "The Listening Vault",
+    "genre": "cosmic-horror",
+    "indoor": true,
+    "phase": "drawing_ready",
+    "plan": "interior_corner two_point/standing/h0.52 light glow | back_wall:arch:d24:s9:x0.52 ceiling:groin:d18:s5:x0.5 side_walls:plain:d8:s7:x0.13 floor:flagstone:d28:s0.2:x0.5 moulding:cornice:d13.2:s0.35:x0.5 stairs:straight:SUBJECT:d13.2:s5:x0.42 lake:pool:d13.2:s0.2:x0.65 wall_dressing:chains:d11:s2.2:n2:x0.81 ground_detail:cracks:d6:s0.1:n3:x0.23 rubble:stone:d5:s0.55:n3:x0.1 ground_detail:moss_patches:d4.5:s0.15:n2:x0.88"
+  },
+  "The Listening Vault / review_ready": {
+    "room": "The Listening Vault",
+    "genre": "cosmic-horror",
+    "indoor": true,
+    "phase": "review_ready",
+    "plan": "interior_corner two_point/standing/h0.52 light glow | back_wall:arch:d24:s9:x0.52 ceiling:groin:d18:s5:x0.5 side_walls:plain:d8:s7:x0.13 floor:flagstone:d28:s0.2:x0.5 moulding:cornice:d13.2:s0.35:x0.5 stairs:straight:SUBJECT:d13.2:s5:x0.42 lake:pool:d13.2:s0.2:x0.65 wall_dressing:chains:d11:s2.2:n2:x0.81 ground_detail:pebbles:d6:s0.08:n3:x0.24 rubble:stone:d5:s0.4:n2:x0.1 ground_detail:cracks:d5:s0.08:n2:x0.86",
+    "critique": "The stairway is only a thin, low horizontal run and does not read clearly as the centre of interest; the dark pool at the far arch instead dominates as a deep opening, so the dry well and stairway-skirts-the-edge idea is ambiguous. The pale, nearly uniform stone and strong green-white wash flatten the vault, while the black arch and bright horizontal lip make the scene feel like a flooded tunnel rather than a dry cosmic-horror well. The largest specific issue is the subject’s weak silhouette and lack of separation from the floor. Keep the fixed geometry, but use a darker, more restrained palette and a narrow green grazing light to distinguish the stair edge and far lip; add only subtle stone floor detail and sparse debris.",
+    "assessment": "The revision has stronger contrast and a more legible dark well opening, with the stair and green-lit far lip still visible. It reads more clearly than the first, though both remain heavily patterned.",
+    "preferred": "revision",
+    "changed": [
+      8,
+      9,
+      10
+    ],
+    "meetsStyle": false
+  }
+}

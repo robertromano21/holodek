@@ -1,9 +1,90 @@
 # Room SID Composition
 
+## Musical direction before composition
+
+Composer v10 takes the finished room description and its setting, then asks the
+model to choose musical direction through Retort enums. The direction selects
+the mood, tempo, main and contrast styles, phrase form, bass, arpeggio, texture,
+percussion and development arc. The score pass uses those choices for the room
+theme and can draw on an optional note for room-specific details. The full
+note is passed to the composer and saved with the score. The game and
+the SID Workshop share this workflow. A short room
+description is enough for the Workshop. Accepted direction is stored with the
+score and appears under **Musical direction** after generation.
+
+Every room can choose from the full style and compatible harmony catalogs. The
+direction chooses a main and contrast style, which the arranger uses for the
+room's statement and contrasting accompaniment. Side movements can choose
+their own styles. The model can combine harmonic and rhythmic ideas across the
+catalog while each room keeps its setting and its own lore. Motifs specific to
+Children of the Grave remain limited to its local campaign.
+
+Style supplies characteristic accompaniment figures. The named bass keeps
+its own rhythm, so a dark-metal section can add short root-and-fifth hits
+against a pedal or a gallop. A drone sustains the first half of the bar and
+leaves room for brief figures in the chosen arpeggio pattern at phrase ends
+and crests. Profile accompaniments, sparse textures and counterpoint also
+give the figure a place to sound. Short noise cues use the same bar grid.
+
+The room plan follows the direction's bass and percussion choices. Full
+sections play the named bass figure, including across an independent harmony
+groove. A gallop plays its long-short-short rhythm, octave and fifth even with
+cyberpunk or Western accompaniment. An answering bass can shift the accents.
+Sparse percussion gives the harmony voice a few sixteenth-note noise cues at
+contrast, crests and the final return. It can share the voice with quiet or
+contrapuntal parts. Each movement records its bass style and emitted hit count.
+
+## The full score
+
+Each movement opens with its theme and then moves through departure,
+development, climax and release. Retort authors a melodic cell for each
+episode and selects compatible harmonic paths in playing order, four for the
+room theme and three for a side movement. Episodes
+can change key, mode, bass figure, groove and texture. The arranger develops
+each path in place and plays it in full before moving to the next. A change in
+tonality has a short cadential bridge. Release reestablishes the movement's
+tonic, and the work closes with one return of the opening theme and a coda.
+The buildup and crest can continue across several phrases.
+
+The archive records episode start bars, keys, selected paths and realized
+chord phrases alongside the tempo map. The game and Workshop use this form
+for new compositions. Earlier scores retain their revision and playback.
+
+## Expressive SID scores
+
+New plans choose a pace, timbre, articulation and oscillator tuning. The
+three-voice score keeps its main motif and uses short melodic turns, bass
+answers, distinct accompaniment figures, faster crests and quieter cadences.
+The bass can alternate roots, fifths and octaves in an oom-pah pattern or drive
+with interrupted sixteenths. Short attacks use their own ADSR settings and
+early gate release. Pulse instruments use hardware pulse-width sweeps.
+Metallic cues ring-modulate the third triangle oscillator with the bass
+oscillator, which keeps running through a released gate. The selected tuning
+offsets are stored in the native frequency words, including arpeggios and
+vibrato. [MOS Technology SID register description](https://gryzor.info/imgs/9/9d/Mos_6581_sid.pdf)
+
+Each cue tempo is converted to a whole number of PAL play frames per bar.
+Sixteenth boundaries distribute those frames across the bar, so the melody,
+bass, harmonic voice, ambience and movement controls share one timeline.
+PSID and Workshop playback execute the emitted player. The 10582 export
+includes the tempo map for the optional companion layer. Archived plans
+without expression retain their original timing and instrument behavior.
+
+Holodek playback and Workshop WAV export mix room SID voices before the shared
+filter. The lead is trimmed by 5.2 dB, the bass is lifted by 0.5 dB, and the
+harmony/percussion channel is lifted by 1.9 dB. The 10582 resonator follows
+the lead trim while its percussion bursts retain their level. The mix applies
+to existing Holodek SID files in those players. Standalone hardware playback
+uses the original PSID register program.
+
+Run `node tools/audition-room-music.cjs --only=performance` to render paired
+8580 and 10582 WAV excerpts and full SID files for three hand-authored studies.
+Open `sid/music-auditions/index-performance.html` to compare the two synths.
+
 ## Scope And Ownership
 
-New rooms use `roomMusicComposer.js` -> `sidComposition.js` -> the version-4
-grammar in `sidMusicGrammar.js`, retaining the version-3 score/player format.
+New rooms use `roomMusicComposer.js` -> `sidComposition.js` ->
+`sidMusicGrammar.js`. Expressive scores extend the version-3 score format.
 Archived plans without a performance object keep their original arranger path.
 Existing cached arrangements stay cached. New songs use
 the normal two-slot WAV/ASM publishing path. Reference recordings are preserved
@@ -21,8 +102,8 @@ an assertion that the model wrote every note or the playback driver.
 Development is an executable enum, never prose:
 `transpose_up`, `transpose_down`, `invert`, `retrograde`,
 `fragment_sequence`, `tail_answer`. A separate ordered `developmentPath` selects
-successive developments of the original motif. Rationale and style labels are
-descriptive metadata; they are not parsed into musical instructions.
+successive developments of the original motif. Rationale is descriptive
+metadata. Main and contrast styles use exact arranger choices.
 
 ## Variety Revision
 
@@ -145,9 +226,16 @@ cover complete fields, mode/progression compatibility, exact bar sums, contour
 shape, explicit executable operations, permitted textures/percussion, required
 movement roles, final realized motif shape, range, equal voice durations, and
 tracker memory limits. Recent raw and realized motif identities are checked
-without treating a new key/title as a new composition. Rejected plans get a
-bounded repair attempt and diagnostic; exhausted repairs fail visibly rather
-than silently substitute a procedural song labeled as AI composition.
+without treating a new key or title as a new composition. Authored descriptions,
+titles, rationales and notes have no composer character limits. A native PSID
+header stores the title in its fixed-width field. The Workshop and score archive
+carry the full title.
+
+Retort can repair an invalid field while retaining the rest of the score. If
+musical direction or score authoring runs out of attempts, the composer builds
+a seeded score through the same four-episode arranger. Recovery uses the accepted
+direction when available. The Workshop and archive identify the backup
+arrangement, and the composition log records the failure stage and reason.
 
 These are engineering heuristics for this arranger, not universal laws of good
 music. They cannot prove beauty, originality across all music, or appropriate
@@ -231,14 +319,14 @@ the old arranger's extra quantization. Preserved reference files were not change
 The [original memory-map reference](https://www.cubic.org/~doj/c64/mapping128.pdf)
 documents the filter split.
 
-Remaining limitations, deliberately not disguised as implemented features:
+Earlier player limitations and remaining synthesis work:
 
 - The one-frame gate-off gap is not a complete configurable ADSR hard-restart
   protocol. True restart, legato and release policies need separate instrument
   contracts and hardware/emulator comparisons.
-- Native tempo uses whole PAL frames per sixteenth, so nominal 104 BPM is about
-  107.14 BPM and the reference native duration is 591.36 seconds, unlike the
-  nominal-tempo WAV. Fractional tempo scheduling is a later, isolated player task.
+- The legacy reference used one whole-frame duration per sixteenth, so nominal
+  104 BPM played at about 107.14 BPM. The expressive player uses shared
+  fractional sixteenth boundaries within each frame-quantized bar.
 - The enhanced browser WAV path is an oscillator-based JS renderer, not execution
   of the emitted 6502 player. Its filters/envelopes and instrument-command behavior
   are approximations. PCM analysis does not validate the native SID acoustics.
@@ -247,13 +335,11 @@ Remaining limitations, deliberately not disguised as implemented features:
   the 8580 core apart from configured mixer DC bias in the tested cases. Native
   extended ASM/PSID export and replacement of the dry oscillator renderer remain
   separate work; the original dry sound is intentionally preserved.
-- Per-movement instrument commands carry ADSR and waveform, not a complete new
-  PWM/filter automation program. Version 3 intentionally keeps the instrument
-  palette shared across movements. General wave tables, pitch slides, expressive
-  gate policies, ring/sync and instrument-role rotation are future synthesis work.
-- Native assembly/binary execution and listening comparisons still need a real
-  assembler and SID player; neither was installed in this environment. Tests emit
-  and inspect ASM while stubbing only the external assembler invocation.
+- Per-movement instrument commands carry ADSR and waveform. The expressive
+  player adds ring accents, staccato gates and a bounded pulse sweep. General
+  wave tables, pitch slides and oscillator sync remain separate synthesis work.
+- The bundled assembler and 6502/SID converter exercise the native register
+  program. Physical chip listening comparisons remain separate from this test.
 
 The order of further work should be listening/trace comparisons, instrument
 automation with renderer parity, fractional timing, then more elaborate textures.

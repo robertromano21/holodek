@@ -8,6 +8,21 @@ without first generating a WAV. Pause resumes the same chip state; seeking
 replays the driver off the audio thread to reconstruct that state. Looping,
 subtunes, the full selected duration, and a separate full-WAV export are supported.
 
+The Game genre picker includes the standard choices when the page opens.
+The server adds any enabled expansion genres. For a file opened offline,
+select a genre and follow **Open the local SID Workshop** once Holodek is running.
+The game menu and `tools\open-sid-workshop.ps1` open the Workshop on the same
+`gameServer` at `http://127.0.0.1:3000/sid-to-wav.html`.
+For **Generate New SID**, enter a brief room description. The composer creates
+musical direction and follows it when composing the score. Open **Musical
+direction** below the result to see the chosen styles and instructions.
+
+The hosted SID Workshop records its browser sessions, composition requests,
+and WAV exports in Holodek's `logs/server.log`. Filter for `WorkshopSession`
+and `"tool":"sid"`. WAV diagnostics send settings, elapsed time, and outcome.
+The SID and WAV bytes stay in the browser. Directly opened offline copies
+report local render activity in the browser console.
+
 Loading a file selects 8580 for a classic export or 10582 for an enhanced/native
 export. The Playback chip selector can override that choice in either direction;
 switching preserves the playback position and paused state. WAV export uses the

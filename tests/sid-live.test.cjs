@@ -1,6 +1,8 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),vm=require('node:vm');
 const Archive=require('../retort/sidArchive'),Converter=require('../retort/sidToWav');
+const {Chip}=require('../retort/sidVoice/jsid');
+const {VOICE_GAINS}=require('../retort/sidMusicMix');
 const Theory=require('../retort/sidMusicTheory'),Composition=require('../retort/sidComposition');
 const fixture=require('./fixtures/sid-leaving-threshold.json');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'sid-live-'));
@@ -21,6 +23,35 @@ test('file detection chooses the matching chip but explicit playback overrides w
   assert.ok(upgraded.read(44100).some(x=>Math.abs(x)>.001));
   assert.deepEqual(upgraded.report().extendedRegisters,[]);
   assert.throws(()=>Converter.createEngine(classic,{model:'unknown'}),/Choose 8580 or 10582/);
+});
+test('room playback applies independent mixer levels to both chips and keeps unmarked SID files at unity',()=>{
+  const classic=fs.readFileSync(path.join(archive.directory,'8580.sid'));
+  const external=Buffer.from(classic);
+  external.fill(0,54,118); // Keep the music program and remove the Holodek author/release fields.
+  const rms=samples=>Math.sqrt(samples.reduce((sum,x)=>sum+x*x,0)/samples.length);
+  function tone(voice,model,voiceGains) {
+    const chip=new Chip(22050,{model,voiceGains});
+    const base=7*voice;
+    chip.write(base,0x42);chip.write(base+1,0x1d);
+    chip.write(base+6,0xf0);chip.write(base+4,0x11);
+    chip.write(22,80);chip.write(23,1<<voice);chip.write(24,0x1f);
+    const out=new Float32Array(2205);
+    chip.render(out,out.length,.22);
+    return out;
+  }
+  for(const model of ['8580','10582']){
+    const options={sampleRate:22050,model};
+    const mixed=Converter.createEngine(classic,options).read(22050);
+    const original=Converter.createEngine(external,options).read(22050);
+    assert.notDeepEqual(mixed,original);
+    assert.ok(rms(mixed)>.02&&mixed.every(x=>Math.abs(x)<.98));
+    for(const [voice,level] of VOICE_GAINS.entries()){
+      // Subtract the 8580 DAC bias when comparing the isolated oscillator.
+      const dc=model==='8580'?.03*.22:0;
+      const solo=gains=>rms(tone(voice,model,gains).map(x=>x-dc));
+      assert.ok(Math.abs(solo(VOICE_GAINS)/solo()-level)<1e-5);
+    }
+  }
 });
 for(const chip of ['8580','10582'])for(const sr of [22050,44100,48000])test(chip+' incremental native frames do not depend on output chunk size at '+sr,()=>{
   const bytes=fs.readFileSync(path.join(archive.directory,chip+'.sid')),a=Converter.createEngine(bytes,{sampleRate:sr}),b=Converter.createEngine(bytes,{sampleRate:sr});

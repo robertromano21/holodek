@@ -1,6 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const Timing = require('./sidMusicTiming');
+const { VOICE_GAINS } = require('./sidMusicMix');
 
 const NOTE_TO_INDEX = new Map([
   ['C', 0], ['C#', 1], ['D', 2], ['D#', 3], ['E', 4], ['F', 5],
@@ -87,7 +89,7 @@ function noteToFrequency(note, octave) {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
-function buildVoiceSequence(voice, bpm) {
+function buildVoiceSequence(voice, bpm, tempo) {
   // zero-time command steps (instrument change) carry over to the following notes, like the 6502 player
   let inst = null;
   const raw = [];
@@ -96,16 +98,22 @@ function buildVoiceSequence(voice, bpm) {
     if (st && st.cmd) continue;   // filter commands are only approximated by the per-voice filter below
     raw.push(inst ? { ...st, _inst: inst } : st);
   }
+  let unit = 0;
+  const tune = Math.pow(2, (voice?.cents || 0) / 1200);
   const sequence = raw.map(step => {
-    const durationSec = durationToSeconds(step?.duration, bpm);
-    const freq = noteToFrequency(step?.note, step?.octave);
+    const endUnit = unit + 16 / step?.duration;
+    const durationSec = tempo ? (Timing.atUnit(tempo,endUnit)-Timing.atUnit(tempo,unit))/50 : durationToSeconds(step?.duration, bpm);
+    unit = endUnit;
+    const freq = noteToFrequency(step?.note, step?.octave) * tune;
     return {
       durationSec,
       freq,
       isRest: freq <= 0,
       chord: Array.isArray(step?.chord) ? step.chord : null,   // per-frame arpeggio (mirrors the 6502 player)
-      wave: step?.wave || step?._inst?.waveform || null,       // e.g. NOISE drum hit or instrument change
+      wave: step?.ring ? 'TRI' : step?.wave || step?._inst?.waveform || null,
       adsr: step?._inst?.adsr || null,
+      staccato: step?.staccato,
+      ring: step?.ring,
     };
   }).filter(step => step.durationSec > 0);
 
@@ -192,10 +200,12 @@ function renderArrangementFallback(musicJson, outBaseNoExt, seconds = 20, option
   const sampleRate = enhanced ? 44100 : 22050, fMax = 3900 * mult;
   const totalSamples = Math.max(1, Math.floor(sampleRate * Math.max(1, seconds)));
   const voices = Array.isArray(musicJson?.voices) ? musicJson.voices : [];
+  const tempo = musicJson.plan?.tempo ? Timing.timeline(musicJson.plan.tempo,musicJson.plan.bars) : null;
+  const samplesFor = seconds => Math.max(1,(tempo ? Math.round : Math.floor)(seconds * sampleRate));
   const master = new Float32Array(totalSamples);
 
   const states = voices.slice(0, 3).map((voice, index) => {
-    const sequence = buildVoiceSequence(voice, musicJson?.bpm);
+    const sequence = buildVoiceSequence(voice, musicJson?.bpm, tempo);
     const first = sequence[0];
     return {
       voice,
@@ -203,14 +213,15 @@ function renderArrangementFallback(musicJson, outBaseNoExt, seconds = 20, option
       index: 0,
       phase: 0,
       eventStart: 0,
-      eventEnd: Math.max(1, Math.floor(first.durationSec * sampleRate)),
+      eventEnd: samplesFor(first.durationSec),
       noise: 0x12345678 + index * 97,
-      gain: [0.32, 0.26, 0.22][index] || 0.22,
+      gain: 0.26 * VOICE_GAINS[index],
       dutyCycle: clamp(((Number(voice?.pulseWidth) || 2048) / 4095), 0.08, 0.92),
       // optional SID-style extras (absent on old songs -> old behaviour)
       pwmRate: (Number(voice?.pwmSpeed) || 0) * 50 / 3072,  // duty units per second (matches SID engine sweep)
       pwmDir: 1,
       vibrato: Number(voice?.vibrato) || 0,
+      lastFrequency: 0,
       lp: 0,
       lpCoef: (() => {
         const t = String(voice?.filter?.type || 'NONE').toUpperCase();
@@ -226,26 +237,32 @@ function renderArrangementFallback(musicJson, outBaseNoExt, seconds = 20, option
   for (let i = 0; i < totalSamples; i++) {
     let mix = 0;
 
-    for (const state of states) {
+    for (let voiceIndex = 0; voiceIndex < states.length; voiceIndex++) {
+      const state = states[voiceIndex];
       while (i >= state.eventEnd) {
         state.eventStart = state.eventEnd;
         state.index = (state.index + 1) % state.sequence.length;
-        const nextDuration = Math.max(1, Math.floor(state.sequence[state.index].durationSec * sampleRate));
+        const nextDuration = samplesFor(state.sequence[state.index].durationSec);
         state.eventEnd += nextDuration;
       }
 
       const event = state.sequence[state.index];
-      if (event.isRest) continue;
+      if (event.isRest && !tempo) continue;
 
       const elapsedSamples = i - state.eventStart;
       const elapsedSec = elapsedSamples / sampleRate;
       // 20ms gate gap before the next note (hard-restart feel, keeps repeated notes articulated)
-      const gated = Math.max(0.01, event.durationSec - 0.02);
+      const gateOff = event.staccato ? Math.floor(event.durationSec * 25 + 1e-6) / 50 : .02;
+      const gated = Math.max(0.01, event.durationSec - gateOff);
       const env = elapsedSec < gated ? envelopeForSample(event.adsr || state.voice?.adsr, elapsedSec, gated) : 0;
       if (state.pwmRate) {
         state.dutyCycle += state.pwmDir * state.pwmRate / sampleRate;
         if (state.dutyCycle > 0.86) state.pwmDir = -1;
         if (state.dutyCycle < 0.14) state.pwmDir = 1;
+      }
+      if (event.isRest) {
+        state.phase = (state.phase + state.lastFrequency / sampleRate) % 1;
+        continue;
       }
       let f = event.freq;
       if (event.chord) f *= Math.pow(2, (event.chord[Math.floor(elapsedSec * 50) % 3] || 0) / 12);
@@ -253,8 +270,10 @@ function renderArrangementFallback(musicJson, outBaseNoExt, seconds = 20, option
         f *= 1 + 0.006 * state.vibrato * Math.sin(2 * Math.PI * 5.5 * elapsedSec); // delayed vibrato on held notes
       }
       if (f > fMax) f = fMax; // SID oscillator ceiling at this clock
+      state.lastFrequency = f;
       state.phase = (state.phase + (f / sampleRate)) % 1;
-      const raw = sampleWaveform(event.wave || state.voice?.waveform, state.phase, state.dutyCycle, state);
+      const polarity = event.ring && states[voiceIndex - 1].phase >= .5 ? -1 : 1;
+      const raw = polarity * sampleWaveform(event.wave || state.voice?.waveform, state.phase, state.dutyCycle, state);
       state.lp += state.lpCoef * (raw - state.lp);
       mix += state.lp * env * state.gain;
     }
@@ -264,14 +283,15 @@ function renderArrangementFallback(musicJson, outBaseNoExt, seconds = 20, option
 
   if (options.chip === '10582') {
     const Extended = require('./sid10582'), palette = Extended.paletteFor(musicJson);
-    const layer = new Extended.Layer(sampleRate, mult, palette), lead = buildVoiceSequence(voices[0], musicJson.bpm), drums = buildVoiceSequence(voices[2], musicJson.bpm);
-    let index = 0, start = 0, end = Math.floor(lead[0].durationSec * sampleRate), drumIndex = 0, drumEnd = Math.floor(drums[0].durationSec * sampleRate);
+    const layer = new Extended.Layer(sampleRate, mult, palette), lead = states[0].sequence, drums = states[2].sequence;
+    let index = 0, start = 0, end = samplesFor(lead[0].durationSec), drumIndex = 0, drumEnd = samplesFor(drums[0].durationSec);
     for (let at = 0, tick = 0; at < totalSamples; tick++) {
-      while (at >= end) { start = end; index = (index + 1) % lead.length; end += Math.max(1, Math.floor(lead[index].durationSec * sampleRate)); }
-      while (at >= drumEnd) { drumIndex = (drumIndex + 1) % drums.length; drumEnd += Math.max(1, Math.floor(drums[drumIndex].durationSec * sampleRate)); }
+      while (at >= end) { start = end; index = (index + 1) % lead.length; end += samplesFor(lead[index].durationSec); }
+      while (at >= drumEnd) { drumIndex = (drumIndex + 1) % drums.length; drumEnd += samplesFor(drums[drumIndex].durationSec); }
       const ev = lead[index], elapsed = (at-start)/sampleRate, gate = !ev.isRest && at < end - sampleRate*.02;
-      layer.frame({ time:at/sampleRate, frequency:ev.freq, gate, envelope:gate ? envelopeForSample(ev.adsr || voices[0].adsr,elapsed,ev.durationSec) : 0,
-        noise:drums[drumIndex].wave === 'NOISE', bar:at/sampleRate*musicJson.bpm/240 });
+      const frame = at * 50 / sampleRate, span = tempo?.findLast(item => item.startFrame <= frame);
+      layer.frame({ time:at/sampleRate, frequency:ev.freq, gate, envelope:gate ? envelopeForSample(ev.adsr || voices[0].adsr,elapsed,ev.durationSec)*VOICE_GAINS[0] : 0,
+        noise:drums[drumIndex].wave === 'NOISE', bar:span ? Timing.barAtFrame(span,frame) : at/sampleRate*musicJson.bpm/240 });
       const next = Math.min(totalSamples, Math.round((tick+1)*sampleRate/100));
       const wet = new Float32Array(next-at); layer.render(wet);
       for(let i=0;i<wet.length;i++) master[at+i] = clamp(master[at+i]+wet[i],-.98,.98);
@@ -287,6 +307,7 @@ function songLoopSeconds(musicJson, mode) {
   const v = Array.isArray(musicJson?.voices) ? musicJson.voices[0] : null;
   if (!v || !Array.isArray(v.order) || !Array.isArray(v.patterns)) return null;
   const units = collectPattern(v).filter(st => !st?.cmd).reduce((acc, st) => acc + ({ 16: 1, 8: 2, 4: 4, 2: 8, 1: 16 }[Number(st?.duration)] || 2), 0);
+  if (musicJson.plan?.tempo) return Timing.atUnit(Timing.timeline(musicJson.plan.tempo,musicJson.plan.bars),units)/50;
   const bpm = Math.max(1, Number(musicJson.bpm) || 120);
   if (mode === 'sid') { // same tick maths as the 6502 player (50 Hz frames)
     const tpb = Math.max(1, Math.round((50 * 60) / bpm));
@@ -299,6 +320,7 @@ function songLoopSeconds(musicJson, mode) {
 // Movement boundaries = order positions where all three voices start a command-only pattern.
 // They match the PSID subtunes written by renderSid_poke.js (subtune 1 = whole song).
 function sidChunks(musicJson) {
+  if (musicJson.plan?.tempo) return null; // Preserve oscillator phase and PWM across movement boundaries.
   const voices = Array.isArray(musicJson?.voices) ? musicJson.voices : [];
   if (voices.length !== 3 || !voices.every(v => Array.isArray(v.order) && Array.isArray(v.patterns))) return null;
   const cmdOnly = (v, pos) => { const pat = v.patterns[v.order[pos]]; return Array.isArray(pat) && pat.length > 0 && pat.every(ev => ev && ev.cmd); };

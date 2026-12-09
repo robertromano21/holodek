@@ -1,0 +1,15 @@
+{
+  "ts": "2026-12-01T22:38:36.334Z",
+  "phase": "thumbnails_ready",
+  "request": "0e5107df-0f92-43a2-a1c3-7d5cf04dd995",
+  "session": "c8addecf-4db8-4dc1-8491-b4874dbc330b",
+  "model": "gpt-6-luna",
+  "genre": "sci-fi",
+  "indoor": false,
+  "studies": [
+    "open_landscape one_point/low/h0.48 light sun | sky:dusk:d2000:x0.5:y0.18 ground:rock:d900:x0.5 rocks:boulders:SUBJECT:d8:s1.1:n4:x0.3 scatter:rocky:d10:s0.28:n4:x0.54 mountains:ridge:d1100:s190:x0.5 tower:pylon:d130:s14:n5:x0.46 dome:habitat:d210:s24:n1:x0.81 ground_detail:cracks:d5.1 rocks:boulders:d2.5:s0.55:n3:x0.84",
+    "rolling_hills two_point/standing/h0.53 light sun | sky:dusk:d1900:x0.5:y0.2 ground:rock:d1200:x0.5 tower:pylon:SUBJECT:d75:s18:n7:x0.5 mountains:hills:d850:s115:x0.43 rocks:boulders:d12:s0.12:n3:x0.18 dome:habitat:d190:s22:n1:x0.79 ground_detail:cracks:d14.9 rocks:boulders:d7.2:s0.55:n3:x0.16 scatter:rocky:d14:n4",
+    "hill_town_vista one_point/raised/h0.56 light sun | sky:dusk:d2100:x0.5:y0.19 ground:rock:d1000:x0.5 dome:habitat:SUBJECT:d175:s28:n1:x0.62 mountains:ridge:d1300:s150:x0.5 rocks:boulders:d11:s1.2:n4:x0.34 tower:pylon:d125:s13:n5:x0.27999999999999997 ground_detail:cracks:d88.1 scatter:rocky:d14:n4"
+  ],
+  "selected": 0
+}

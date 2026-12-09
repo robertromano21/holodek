@@ -6,12 +6,24 @@
 <style>
 :root{--ink:#f2e6ca;--muted:#c4b496;--paper:#191b18;--line:#62705a;--gold:#dfb56b}
 *{box-sizing:border-box}body{margin:0;color:var(--ink);background:radial-gradient(ellipse at top left,#3c4230,transparent 60%),repeating-linear-gradient(0deg,#171a17 0 3px,#1b1e1a 3px 6px);font:18px Georgia,serif;min-height:100vh}
-main{max-width:860px;margin:auto;padding:42px 24px}h1{font-size:clamp(2.4rem,7vw,4.8rem);font-weight:normal;margin:.2em 0}h2{font-weight:normal;color:var(--gold)}.eyebrow{font:12px monospace;letter-spacing:.3em;color:var(--gold)}p{line-height:1.55;color:var(--muted)}section{background:#191b18ed;border:1px solid var(--line);padding:24px;margin:28px 0}.fields{display:flex;flex-wrap:wrap;gap:18px}label{display:grid;gap:8px;margin-bottom:20px}input,select,button,a.download{font:inherit;background:#30362a;color:var(--ink);border:1px solid #8c9779;padding:10px;max-width:100%}button,a.download{cursor:pointer}button:disabled{opacity:.4;cursor:default}button.primary{background:var(--gold);color:#171a17}a{color:var(--gold)}progress,audio{display:block;width:100%;margin:18px 0}#status{color:var(--ink);white-space:pre-wrap}#library article{border-top:1px solid var(--line);padding:12px 0}#library a{display:inline-block;margin:5px 20px 5px 0}small{font:13px monospace;color:var(--muted)}[hidden]{display:none!important}
+main{max-width:860px;margin:auto;padding:42px 24px}h1{font-size:clamp(2.4rem,7vw,4.8rem);font-weight:normal;margin:.2em 0}h2{font-weight:normal;color:var(--gold)}.eyebrow{font:12px monospace;letter-spacing:.3em;color:var(--gold)}p{line-height:1.55;color:var(--muted)}section{background:#191b18ed;border:1px solid var(--line);padding:24px;margin:28px 0}.fields{display:flex;flex-wrap:wrap;gap:18px}label{display:grid;gap:8px;margin-bottom:20px}input,select,textarea,button,a.download{font:inherit;background:#30362a;color:var(--ink);border:1px solid #8c9779;padding:10px;max-width:100%}textarea{width:100%;min-height:120px;resize:vertical}button,a.download{cursor:pointer}button:disabled{opacity:.4;cursor:default}button.primary{background:var(--gold);color:#171a17}a{color:var(--gold)}progress,audio{display:block;width:100%;margin:18px 0}#status,#compose-status{color:var(--ink);white-space:pre-wrap}#generated-links a{display:inline-block;margin:0 18px 12px 0}#library article{border-top:1px solid var(--line);padding:12px 0}#library a{display:inline-block;margin:5px 20px 5px 0}small{font:13px monospace;color:var(--muted)}[hidden]{display:none!important}
+#direction-text{white-space:pre-line}
 </style>
 <main>
 <div class="eyebrow">CHILDREN OF THE GRAVE / MUSIC ARCHIVE</div>
 <h1>Underworld<br>SID Workshop</h1>
-<p>Play a room's portable SID score live, or export a WAV you can keep and share. Playback synthesizes the SID as you listen, without creating a full recording first. This page works offline: your file stays in this browser.</p>
+<p>Compose a new room score, play a portable SID live, or export a WAV you can keep and share. Playback synthesizes the SID as you listen, without creating a full recording first. Opening and converting an existing file works offline; generating a score needs the local Holodek server and its configured music model.</p>
+<section>
+<h2>Generate New SID</h2>
+<p>Describe the room. The Workshop creates musical direction from your description, then composes and saves both SID versions.</p>
+<label>Game genre<select id="compose-genre"><option value="">Auto (follow the brief)</option><!--SID_GENRE_OPTIONS--></select></label>
+<label>Room description<textarea id="compose-brief" placeholder="A lantern-lit market hosting a midnight relay."></textarea></label>
+<button id="generate" class="primary">Generate New SID</button>
+<p id="compose-status" role="status" aria-live="polite">Ready to compose.</p>
+<p id="compose-local" hidden><a id="open-local-workshop" href="http://127.0.0.1:3000/sid-to-wav.html">Open the local SID Workshop</a> to generate with the selected genre. Start Holodek first.</p>
+<div id="generated-links" hidden></div>
+<details id="generated-direction" hidden><summary>Musical direction</summary><p id="direction-text"></p></details>
+</section>
 <section>
 <label>Open a SID or register-score file<input id="file" type="file" accept=".sid,.sidvoice,.sidregs"></label>
 <p id="info">Choose 8580.sid for the classic arrangement, or 10582.sid for the custom register layer as well.</p>
@@ -37,26 +49,117 @@ main{max-width:860px;margin:auto;padding:42px 24px}h1{font-size:clamp(2.4rem,7vw
 'use strict';
 const $=id=>document.getElementById(id),source=$('sid-worker').textContent;
 let worker=null,input=null,name='room',url=null,live=null,context=null,liveGeneration=0;
+let generating=false;
+let exporting=false;
+const session=globalThis.crypto?.randomUUID?.();
+function workshopEvent(phase,detail={}){
+  const event={phase,session,...detail};
+  if(location.protocol!=='file:'&&session)void fetch('/music/workshop-event',{method:'POST',keepalive:true,
+    headers:{'Content-Type':'application/json'},body:JSON.stringify(event)}).catch(()=>{});
+  else console.info('[SidWorkshop]',event);
+}
+workshopEvent('session_opened');
+const genrePicker=$('compose-genre');
+if(location.protocol==='file:'){
+  $('generate').disabled=true;
+  $('compose-status').hidden=true;
+  $('compose-local').hidden=false;
+  const link=$('open-local-workshop');
+  const target=new URL(link.href);
+  const updateLink=()=>{
+    if(genrePicker.value)target.searchParams.set('genre',genrePicker.value);
+    else target.searchParams.delete('genre');
+    link.href=target.href;
+  };
+  genrePicker.addEventListener('change',updateLink);
+  updateLink();
+}
+else {
+  let requested=new URLSearchParams(location.search).get('genre');
+  const options=()=>new Set(Array.from(genrePicker.options,option=>option.value));
+  const selectRequested=()=>{
+    if(requested&&options().has(requested)){
+      genrePicker.value=requested;
+      requested=null;
+    }
+  };
+  genrePicker.addEventListener('change',()=>{requested=null;});
+  selectRequested();
+  fetch('/music/workshop-genres',{cache:'no-store'}).then(response=>response.ok?response.json():[]).then(genres=>{
+    if(!Array.isArray(genres))return;
+    const present=options();
+    for(const genre of genres)if(typeof genre==='string'&&/^[a-z]+(?:-[a-z]+)*$/.test(genre)&&!present.has(genre)){
+      genrePicker.add(new Option(genre.replace(/(^|-)([a-z])/g,(_,sep,c)=>sep+c.toUpperCase()),genre));
+      present.add(genre);
+    }
+    selectRequested();
+  }).catch(()=>{}); // Standard genres are already in the page.
+}
+if(location.protocol!=='file:')$('generate').addEventListener('click',async()=>{
+  const description=$('compose-brief').value.trim();
+  if(!description){$('compose-status').textContent='Enter a brief room description.';return;}
+  if(generating)return;
+  generating=true;$('generate').disabled=true;$('generated-links').hidden=true;$('generated-direction').hidden=true;
+  $('compose-status').textContent='Writing musical direction and composing the score. This can take several minutes.';
+  try{
+    const response=await fetch('/music/generate-audition',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({description,genre:genrePicker.value,session})});
+    if(response.status===404)throw Error('Open the local SID Workshop to generate a score.');
+    const result=await response.json();
+    if(!response.ok)throw Error(result.error||'Composition failed.');
+    const base='/music-archive/'+encodeURIComponent(result.id)+'/';
+    const sid=await fetch(base+'10582.sid');
+    if(!sid.ok)throw Error('The score was composed, but its SID file could not be loaded.');
+    stopLive();clearOutput();input=await sid.arrayBuffer();name=result.title.replace(/[^a-z0-9-]+/gi,'-').replace(/^-|-$/g,'')||'room';
+    $('subtune').value=1;start('inspect');
+    const links=$('generated-links');links.replaceChildren();
+    for(const chip of ['8580','10582']){const a=document.createElement('a');a.href=base+chip+'.sid';a.download=name+'-'+chip+'.sid';a.textContent='Download '+chip+'.sid';links.append(a);}
+    links.hidden=false;
+    const harmony=result.harmony;
+    const chords=harmony?'\nTheme: '+harmony.phrases.map(phrase=>phrase.join(' - ')).join(' | ')+
+      (harmony.ending?'\nEnding: '+harmony.ending.join(' - '):''):'';
+    const style=result.style?'\nStyle: '+result.style.replaceAll('_',' '):'';
+    const version=Number.isInteger(result.composerVersion)?'\nComposer v'+result.composerVersion:'';
+    const recovery=result.compositionSource==='procedural-recovery'?'\nBackup arrangement used after model generation failed.':'';
+    $('compose-status').textContent='"'+result.title+'" is ready below. Press Play SID to audition it, or Export Full WAV.'+version+recovery+style+chords;
+    const direction=result.musicDirection;
+    if(direction){
+      const labels={style:'Main style',contrastStyle:'Contrast style',mood:'Mood',bpm:'Tempo (BPM)',phraseForm:'Phrase form',
+        bassStyle:'Bass rhythm',arpStyle:'Arpeggio',texture:'Texture',percussion:'Percussion',arrangementArc:'Development arc',notes:'Notes'};
+      $('direction-text').textContent=Object.entries(labels).filter(([field])=>direction[field]!==undefined)
+        .map(([field,label])=>label+' — '+String(direction[field]).replaceAll('_',' ')).join('\n');
+      $('generated-direction').hidden=false;
+    }
+  }catch(error){$('compose-status').textContent='Could not generate a SID: '+error.message;}
+  finally{generating=false;$('generate').disabled=false;}
+});
 const busy=on=>{$('render').disabled=on||!input;$('play').disabled=on||!input;$('cancel').disabled=!on;$('file').disabled=on;$('chip').disabled=on;};
-function stop(){worker?.terminate();worker=null;busy(false);}
+function stop(){worker?.terminate();worker=null;exporting=false;busy(false);}
 function clearOutput(){$('audio').pause();if(url)URL.revokeObjectURL(url);url=null;$('audio').removeAttribute('src');$('audio').hidden=true;$('player-title').hidden=true;$('download').hidden=true;}
 function stopLive(){liveGeneration++;live?.dispose();live=null;$('pause').disabled=$('stop').disabled=$('seek').disabled=true;$('seek').value=0;}
 function start(action,autoplay=false){
   stop();if(!input)return;busy(true);
-  const blob=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));worker=new Worker(blob);URL.revokeObjectURL(blob);
-  worker.onerror=event=>{$('status').textContent='Renderer error: '+event.message;stop();};
+  const metrics={seconds:Number($('seconds').value),sampleRate:Number($('rate').value),subtune:Number($('subtune').value)};
+  const started=performance.now(), model=$('chip').value;
+  exporting=action==='render';
+  if(exporting)workshopEvent('wav_started',{message:model,metrics});
+  const fail=message=>{if(exporting)workshopEvent('wav_failed',{message,metrics:{...metrics,elapsedMs:Math.round(performance.now()-started)}});
+    $('status').textContent=message;stop();};
+  const blob=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
+  try{worker=new Worker(blob);}catch(error){fail('Renderer error: '+error.message);return;}finally{URL.revokeObjectURL(blob);}
+  worker.onerror=event=>fail('Renderer error: '+event.message);
   worker.onmessage=event=>{
     const m=event.data;
-    if(m.error){$('status').textContent=m.error;stop();return;}
+    if(m.error){fail(m.error);return;}
     if(m.progress!==undefined){$('progress').value=m.progress;return;}
     if(m.info){const registers=!!m.info.kind;$('info').textContent=m.info.title+' / '+(registers?m.info.model+' register synthesis; no recorded audio':m.info.registerDriver?'Native 6502-driven 10582':m.info.extension?'10582 custom layer':'8580-compatible core')+(registers?'':' / '+m.info.songs+' subtune(s)');$('subtune').max=m.info.songs||1;$('subtune').disabled=registers;$('seconds').min=registers?'.05':'1';
       $('chip').value=registers?m.info.model:m.info.extension||m.info.registerDriver?'10582':'8580';
       if(Number.isFinite(m.info.seconds))$('seconds').value=Math.min(1200,m.info.seconds);stop();return;}
-    if(m.wav){clearOutput();url=URL.createObjectURL(new Blob([m.wav],{type:'audio/wav'}));$('audio').src=url;$('audio').hidden=false;$('player-title').hidden=false;$('download').href=url;$('download').download=name+'-'+m.report.model+'.wav';$('download').hidden=false;
+    if(m.wav){workshopEvent('wav_finished',{message:model,metrics:{...metrics,bytes:m.wav.byteLength,elapsedMs:Math.round(performance.now()-started)}});
+      clearOutput();url=URL.createObjectURL(new Blob([m.wav],{type:'audio/wav'}));$('audio').src=url;$('audio').hidden=false;$('player-title').hidden=false;$('download').href=url;$('download').download=name+'-'+m.report.model+'.wav';$('download').hidden=false;
       $('status').textContent='Full WAV ready. '+m.report.synthesis+'. Use the player below to play, pause or seek. No file was uploaded.';$('progress').value=1;stop();
       if(autoplay)$('audio').play().catch(()=>{$('status').textContent+=' Press Play to start playback.';});}
   };
-  const bytes=input.slice(0);worker.postMessage({action,bytes,seconds:Number($('seconds').value),sampleRate:Number($('rate').value),subtune:Number($('subtune').value),model:$('chip').value},[bytes]);
+  const bytes=input.slice(0);worker.postMessage({action,bytes,...metrics,model},[bytes]);
 }
 $('file').addEventListener('change',async()=>{const file=$('file').files[0];if(!file)return;
   if(file.size>(/\.(sidvoice|sidregs)$/i.test(file.name)?24:1)*1024*1024){$('status').textContent='SID files must be at most 1 MB; register scores at most 24 MB.';return;}
@@ -68,12 +171,12 @@ async function playSid({time=0,paused=false}={}){
   try{
     context=context||new AudioContext();context.resume();$('status').textContent='Starting live SID...';
     const player=await HolodekSidPlayer.open(input.slice(0),{context,source,seconds:Number($('seconds').value),subtune:Number($('subtune').value),loop:$('loop').checked,model:$('chip').value,time,
-      onError:error=>{$('status').textContent='SID playback error: '+error.message;}});
+      onError:error=>{workshopEvent('playback_failed',{message:error.message});$('status').textContent='SID playback error: '+error.message;}});
     if(generation!==liveGeneration){player.dispose();return;}
     live=player;$('seek').max=live.duration;$('pause').disabled=$('stop').disabled=$('seek').disabled=false;
     live.onended=()=>{$('status').textContent='SID ended.';stopLive();};
     if(!paused)await live.play();$('status').textContent=(paused?'SID paused':'Playing live SID')+' in '+$('chip').value+' mode. No WAV is being generated.';
-  }catch(error){if(generation===liveGeneration){$('status').textContent='SID playback error: '+error.message;stopLive();$('play').disabled=!input;}}
+  }catch(error){if(generation===liveGeneration){workshopEvent('playback_failed',{message:error.message});$('status').textContent='SID playback error: '+error.message;stopLive();$('play').disabled=!input;}}
   finally{if(generation===liveGeneration)$('play').disabled=!input;}
 }
 $('play').addEventListener('click',()=>playSid());
@@ -84,7 +187,7 @@ $('seek').addEventListener('change',async()=>{const player=live;if(!player)retur
 for(const id of ['seconds','subtune','loop'])$(id).addEventListener('change',stopLive);
 const fmt=seconds=>Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0');
 setInterval(()=>{if(live){$('seek').value=live.currentTime;$('live-time').textContent=fmt(live.currentTime)+' / '+fmt(live.duration);}},150);
-$('cancel').addEventListener('click',()=>{stop();$('status').textContent='Render stopped.';});
+$('cancel').addEventListener('click',()=>{if(exporting)workshopEvent('wav_cancelled');stop();$('status').textContent='Render stopped.';});
 window.addEventListener('pagehide',()=>{stopLive();stop();clearOutput();context?.close();});
 const archiveBase='/music-archive/';
 if(location.protocol!=='file:')fetch(archiveBase+'catalog.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(rows=>{

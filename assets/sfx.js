@@ -297,20 +297,69 @@
   const KEYED = { chant: 'amb_drone_A', drips: 'amb_drip_A', howls: 'amb_howl_A' };
   const pcOf = k => { const m = String(k || '').match(/^([A-G])([#b]?)/); return m ? (PC[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + 12) % 12 : null; };
   const wrap = n => { n = ((n % 12) + 12) % 12; return n > 5 ? n - 12 : n; }; // -6..+5 semitones from A
+  let cachedGrid;
+  let lastGridTime;
+  function scoreGrid(plan, duration) {
+    if (cachedGrid?.plan === plan && cachedGrid.duration === duration) return cachedGrid;
+    const { bars, tempo } = plan, units = bars * 16;
+    let ticks;
+    if (Array.isArray(tempo) && tempo[0]?.[0] === 0 && bars <= 4000) {
+      const grid = [];
+      let frame = 0;
+      for (const [i, entry] of tempo.entries()) {
+        if (!Array.isArray(entry)) break;
+        const [start, frames] = entry, end = tempo[i + 1]?.[0] ?? bars;
+        if (!Number.isInteger(start) || !Number.isInteger(end) || end <= start || end > bars ||
+            !Number.isInteger(frames) || frames < 60 || frames > 200) break;
+        for (let bar = start; bar < end; bar++) {
+          for (let beat = 0; beat < 16; beat++) grid.push(frame + Math.round(frames * beat / 16));
+          frame += frames;
+        }
+      }
+      if (grid.length === units) ticks = [...grid, frame];
+    }
+    const at = unit => ticks ? ticks[unit] / ticks[units] * duration : unit / units * duration;
+    const after = time => {
+      let lo = 0, hi = units;
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (at(mid) <= time + 1e-9) lo = mid + 1; else hi = mid;
+      }
+      return lo;
+    };
+    cachedGrid = { plan, duration, units, at, after };
+    return cachedGrid;
+  }
   function structuredSegments(plan, dur) {
     const themes = plan.themes, bars = plan.bars, out = [];
     const names = { room: 'Room theme', reflective: 'Reflection', danger: 'Danger', mortacia: 'Mortacia', return: 'Room theme returns' };
+    const episodes = { departure: 'Departure', development: 'Development', climax: 'Climax', release: 'Release' };
     if (!Number.isInteger(bars) || bars <= 0 || !Array.isArray(themes) || !themes.length) return [];
+    const grid = scoreGrid(plan, dur);
     let endBar = 0;
     for (const t of themes) {
       if (!t || !names[t.role] || !Number.isInteger(t.startBar) || !Number.isInteger(t.bars) || t.bars <= 0 ||
           t.startBar < endBar || t.startBar + t.bars > bars || pcOf(t.key) === null || !MODES[t.scale]) return [];
-      const tonal = { pc: pcOf(t.key), scale: t.scale };
-      const add = (start, end, role, name) => out.push({ start: start / bars * dur, end: end / bars * dur,
-        startBar: start, endBar: end, role, name, ...tonal });
+      const role = t.role === 'reflective' ? 'reflect' : t.role === 'return' ? 'room' : t.role;
+      const add = (start, end, role, name, tonal = t) => {
+        if (start < end) out.push({ start: grid.at(start * 16), end: grid.at(end * 16),
+          startBar: start, endBar: end, role, name, pc: pcOf(tonal.key), scale: tonal.scale });
+      };
       // The arranger's two-bar bridges prepare the incoming movement's tonic.
       if (t.startBar > endBar) add(endBar, t.startBar, 'transition', 'Transition');
-      add(t.startBar, t.startBar + t.bars, t.role === 'reflective' ? 'reflect' : t.role === 'return' ? 'room' : t.role, names[t.role]);
+      let cursor = t.startBar;
+      const end = t.startBar + t.bars;
+      for (const episode of t.episodes || []) {
+        const entry = episode.startBar - (episode.transitionBars || 0), stop = episode.startBar + episode.bars;
+        if (!episodes[episode.role] || !Number.isInteger(episode.startBar) || !Number.isInteger(episode.bars) ||
+            ![0, 2].includes(episode.transitionBars) || episode.bars <= 0 || entry < cursor ||
+            stop > end || pcOf(episode.key) === null || !MODES[episode.scale]) return [];
+        add(cursor, entry, role, names[t.role]);
+        add(entry, episode.startBar, 'transition', 'Transition', episode);
+        add(episode.startBar, stop, role, episodes[episode.role], episode);
+        cursor = stop;
+      }
+      add(cursor, end, role, t.episodes?.length && themes.length === 1 ? names.return : names[t.role]);
       endBar = t.startBar + t.bars;
     }
     return themes[0].startBar === 0 && endBar === bars ? out : [];
@@ -363,8 +412,8 @@
   }
 
   // --- ambience rhythm ---
-  // While the music plays (and the song JSON is known), ambience follows the song's grid. One bar = audio duration /
-  // plan.bars, in 16 sixteenths, synced to the music element's currentTime through a smoothed audio-clock offset.
+  // Ambience follows the score's sixteenth grid through tempo changes, synced to
+  // the player's currentTime through a smoothed audio-clock offset.
   // Events are scheduled 0.7 s ahead on the WebAudio clock:
   //   drips:    offbeat/syncopated sixteenth patterns per movement (dense in Danger, sparse in Reflection);
   //   howls:    on the downbeat of each phrase (8 bars, 4 in Danger);
@@ -417,19 +466,29 @@
     const audible = !settings.muted && Number(settings.music) > 0.02 && a && !a.muted; // muted/silent music -> ambience runs its own free rhythm
     const playing = audible && !a.paused && !a.seeking && segs.length && bars && !crossfading;
     const mode = playing ? 'grid' : 'free';
-    if (mode !== rhythmMode) { resetAutomation(now); rhythmMode = mode; schedTo = null; clkOff = null; }
+    if (mode !== rhythmMode) { resetAutomation(now); rhythmMode = mode; schedTo = null; clkOff = null; lastGridTime = undefined; }
     if (playing) {
-      const spb = dur / bars, step = spb / 16, tm = a.currentTime, off = now - tm, sig = (a.currentSrc || '') + '|' + dur;
+      const grid = scoreGrid(song.plan, dur), tm = a.currentTime, off = now - tm, sig = (a.currentSrc || '') + '|' + dur;
+      const wrapped = sig === gridSig && schedTo >= dur && lastGridTime >= dur - .7 && tm < .7;
+      if (wrapped) schedTo -= dur;
+      lastGridTime = tm;
       if (clkOff === null || Math.abs(off - clkOff) > 0.08) clkOff = off; else clkOff += (off - clkOff) * 0.2; // smoothed music->audio clock
       if (sig !== gridSig || schedTo === null || schedTo < tm - 0.15 || schedTo > tm + 1) { // new song, seek, rewind, FF
         if (schedTo !== null) resetAutomation(now);
         gridSig = sig; schedTo = tm;
       }
       const to = tm + 0.7;
-      const emit = (t0, t1, add) => { for (let n = Math.floor(t0 / step + 1e-6) + 1; n * step <= t1 + 1e-9; n++) {
-        const when = clkOff + n * step + add; if (when >= now - 0.01) gridEvents(n, when, segs, spb, k); } };
-      if (to > dur) { emit(schedTo, dur, 0); emit(-step, to - dur, dur); schedTo = to - dur; } // loop wrap
-      else { emit(schedTo, to, 0); schedTo = to; }
+      const emit = (t0, t1, add) => {
+        for (let n = grid.after(t0); n < grid.units && grid.at(n) <= t1 + 1e-9; n++) {
+          const when = clkOff + grid.at(n) + add, bar = Math.floor(n / 16) * 16;
+          if (when >= now - 0.01) gridEvents(n, when, segs, grid.at(bar + 16) - grid.at(bar), k);
+        }
+      };
+      if (to > dur) {
+        emit(schedTo, dur, 0);
+        emit(schedTo < dur ? -1 : schedTo - dur, to - dur, dur);
+      } else emit(schedTo, to, 0);
+      schedTo = to;
       return;
     }
     // free-running: organic gusts and random events (paused music or no song data)

@@ -1,0 +1,9 @@
+{
+  "ts": "2026-12-01T22:35:49.173Z",
+  "phase": "review_repair",
+  "request": "58652b33-eab0-4c04-b8f2-337d4deb830d",
+  "session": "c8addecf-4db8-4dc1-8491-b4874dbc330b",
+  "model": "gpt-6-luna",
+  "genre": "gothic-horror",
+  "indoor": true
+}

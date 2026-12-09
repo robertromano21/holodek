@@ -61,6 +61,45 @@ test('structured movements fill the whole loop and bridges prepare the incoming 
     { name: 'Room theme', start: 0 }, { name: 'Reflection', start: 50 }, { name: 'Room theme returns', start: 80 }]);
 });
 
+test('tempo cues move seeking, tonal boundaries and ambience events to the emitted PAL frames', () => {
+  const song = structuredSong();
+  song.plan.tempo = [[0,100],[8,80],[10,120],[14,100]];
+  const f = fixture(song);
+  f.audio.duration = 40.8;
+  assert.deepEqual(clone(f.run('keySegments(40.8)')).map(s=>Number(s.start.toFixed(2))),[0,16,19.2,28.8,32.8]);
+  assert.deepEqual(clone(f.run('movements(40.8)')).map(s=>Number(s.start.toFixed(2))),[0,19.2,32.8]);
+  f.audio.currentTime = 15.85;
+  f.context.ambLayers = [{ keyed:'note', tag:'drips' }];
+  f.run('rhythmTick()');
+  const downbeat = f.calls.events.find(event=>event[0]===8*16);
+  assert.ok(Math.abs(downbeat[1]-10.15)<1e-8);
+  assert.ok(Math.abs(downbeat[3]-1.6)<1e-8);
+  f.audio.currentTime = 40.5;
+  f.run('rhythmTick()');
+  f.audio.currentTime = 40.6;
+  f.context.ctx.currentTime += .1;
+  f.run('rhythmTick()');
+  assert.equal(f.calls.events.filter(event=>event[0]===0).length,1);
+});
+
+test('episode keys and entry points follow the same grid as the music', () => {
+  const song = structuredSong();
+  song.plan.themes[0].episodes = [
+    { role: 'departure', startBar: 2, bars: 2, transitionBars: 0, key: 'D', scale: 'dorian' },
+    { role: 'development', startBar: 6, bars: 2, transitionBars: 2, key: 'G', scale: 'minor' }
+  ];
+  const f = fixture(song);
+  assert.deepEqual(clone(f.run('movements(100)')).slice(0, 3), [
+    { name: 'Room theme', start: 0 }, { name: 'Departure', start: 10 }, { name: 'Development', start: 30 }
+  ]);
+  f.audio.currentTime = 19;
+  assert.equal(f.run('songKeyNow().pc'), 2);
+  f.audio.currentTime = 20;
+  assert.equal(f.run('songKeyNow().pc'), 7);
+  f.audio.currentTime = 35;
+  assert.equal(f.run('songKeyNow().pc'), 7);
+});
+
 test('actual arranger movement metadata supports every suite and its return', () => {
   const p = require('./fixtures/sid-leaving-threshold.json');
   for (const [suiteForm, roles] of Object.entries(Theory.planPromptSpec().suiteForms)) {

@@ -1,0 +1,10 @@
+{
+  "ts": "2026-12-01T22:37:26.983Z",
+  "phase": "review_ready",
+  "request": "f878216a-839e-4f3b-a7f3-53aabf2c2c13",
+  "session": "c8addecf-4db8-4dc1-8491-b4874dbc330b",
+  "model": "gpt-6-luna",
+  "indoor": false,
+  "critique": "The ruined temple reads clearly as the subject, but the biggest specific issue is the extreme scale/depth mismatch: the distant mountains are effectively invisible (3 pixels), while the temple fills much of the frame and is clipped at the top. The scene therefore reads as a temple against empty brown ground rather than an entrance in Tartarus’s vast, storm-swept wasteland. The intended correction is to make the distant landscape and dusty storm legible without changing the fixed composition; add only a small amount of foreground debris.",
+  "plan": {}
+}

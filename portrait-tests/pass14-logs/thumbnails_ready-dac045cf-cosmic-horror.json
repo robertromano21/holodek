@@ -1,0 +1,15 @@
+{
+  "ts": "2026-12-01T22:40:14.175Z",
+  "phase": "thumbnails_ready",
+  "request": "dac045cf-0260-40c1-a813-ee6550a89f76",
+  "session": "c8addecf-4db8-4dc1-8491-b4874dbc330b",
+  "model": "gpt-6-luna",
+  "genre": "cosmic-horror",
+  "indoor": true,
+  "studies": [
+    "interior_corner two_point/standing/h0.52 light glow | back_wall:arch:d24:s9:x0.52 side_walls:plain:d8:s7:x0.13 floor:flagstone:d28:s0.2:x0.5 ceiling:groin:d18:s5:x0.5 moulding:cornice:d13.2:s0.35:x0.5 stairs:straight:SUBJECT:d13.2:s5:x0.42 lake:pool:d13.2:s0.2:x0.65 ground_detail:cracks:d6:s0.1:n3:x0.23",
+    "crypt_vault one_point/standing/h0.55 light glow | back_wall:arch:d31:s8:x0.5 side_walls:plain:d9:s7:x0.86 ceiling:vault:d19:s5:x0.5 floor:flagstone:d32:s0.2:x0.5 stairs:straight:SUBJECT:d21.2:s6:x0.51 lake:pool:d21.2:s0.25:x0.42 ground_detail:worn_tiles:d7:s0.1:n2:x0.74",
+    "interior_high_angle three_point/raised/h0.61 light glow | back_wall:arch:d26:s8:x0.5 side_walls:plain:d8:s7:x0.14 ceiling:groin:d19:s5:x0.5 floor:flagstone:d30:s0.2:x0.5 stairs:straight:SUBJECT:d20:s6:x0.45 lake:pool:d21.2:s0.25:x0.65 ground_detail:cracks:d6:s0.1:n3:x0.24"
+  ],
+  "selected": 0
+}

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Room Portrait Workshop</title>
+  <style>
+    :root { color-scheme: dark; --paper:#211c25; --line:#594b58; --ink:#f7e9d6; --muted:#c2b1ba; --gold:#ecc17e; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; color:var(--ink); background:radial-gradient(ellipse at 9% 0%,#412a34 0,transparent 48%),#17141b; font:16px/1.5 system-ui,sans-serif; }
+    main { width:min(1160px,100%); margin:auto; padding:40px clamp(14px,4vw,48px) 45px; }
+    h1,h2,summary { font-family:Georgia,serif; font-weight:normal; line-height:1.15; }
+    h1 { font-size:clamp(2.15rem,5vw,4.2rem); margin:0 0 9px; }
+    h2 { margin:0; font-size:1.6rem; }
+    header p, .help { color:var(--muted); margin:6px 0; }
+    .workbench { display:grid; grid-template-columns:minmax(280px, .86fr) minmax(0,1.34fr); gap:18px; margin:25px 0 16px; align-items:start; }
+    .panel, details { background:var(--paper); border:1px solid var(--line); padding:clamp(13px,2vw,22px); }
+    .fields { display:grid; gap:12px; margin-top:14px; }
+    .room-builder { display:flex; flex-wrap:wrap; align-items:end; gap:8px; margin:14px 0 0; padding-bottom:14px; border-bottom:1px solid var(--line); }
+    .room-builder label { flex:1 1 135px; min-width:0; }
+    label { display:grid; gap:4px; color:var(--muted); }
+    [hidden] { display:none; }
+    input,select,textarea,button { font:inherit; color:var(--ink); background:#18151e; border:1px solid #756373; border-radius:3px; padding:8px 10px; min-width:0; }
+    :is(input,select,textarea,button,a,summary):focus-visible { outline:2px solid var(--gold); outline-offset:3px; }
+    textarea { width:100%; resize:vertical; }
+    #description { min-height:152px; }
+    .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; align-items:center; }
+    button { cursor:pointer; background:#322633; }
+    button:hover:not(:disabled) { border-color:var(--gold); }
+    button:disabled { opacity:.5; cursor:default; }
+    .primary { color:#241721; background:var(--gold); border-color:var(--gold); font-weight:650; }
+    .action-link { padding:8px 10px; border:1px solid var(--gold); border-radius:3px; text-decoration:none; }
+    .action-link:hover { background:#f4d19b; }
+    .bar { display:flex; gap:10px; justify-content:space-between; align-items:center; flex-wrap:wrap; }
+    .bar label { display:flex; align-items:center; gap:7px; }
+    .frame { margin-top:15px; background:#0f0d13; padding:4px; border:1px solid #8b6864; }
+    canvas { display:block; aspect-ratio:8/5; width:100%; height:auto; image-rendering:pixelated; }
+    #caption { margin:10px 0 0; color:var(--gold); }
+    #status { min-height:1.5em; margin:12px 0 0; }
+    #status[data-error] { color:#ffb7ad; }
+    details + details { margin-top:10px; }
+    summary { cursor:pointer; color:var(--gold); font-size:1.27rem; }
+    details textarea { margin-top:12px; min-height:240px; font:13px/1.55 Consolas,monospace; }
+    a { color:var(--gold); }
+    .help { font-size:.91rem; }
+    .studies { margin-bottom:16px; }
+    .study-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; margin-top:12px; }
+    .study { display:grid; gap:6px; text-align:left; }
+    .study canvas { border:1px solid var(--line); }
+    .study[aria-pressed="true"] { border-color:var(--gold); box-shadow:inset 0 0 0 1px var(--gold); }
+    @media (max-width:760px) { main { padding-top:22px; } .workbench { grid-template-columns:minmax(0,1fr); } }
+  </style>
+  <script>window.HolodekFlags = /* WORKSHOP_FLAGS */ { ART_CATALOG: true, ROOM_PIXEL: true, ROOM_ART_COMPOSITION: true };</script>
+  <script defer src="./assets/designCatalog.js"></script>
+  <script defer src="./assets/genreFixtures.js"></script>
+  <script defer src="./assets/genreFurnishings.js"></script>
+  <script defer src="./assets/architectureDesigns.js"></script>
+  <script defer src="./assets/urbanDesigns.js"></script>
+  <script defer src="./assets/genreExpansion.js"></script>
+  <script defer src="./assets/sceneryGrammar.browser.js"></script>
+  <script defer src="./assets/roomIllustration.js"></script>
+  <script defer src="./assets/roomArtPrompt.js"></script>
+  <script defer src="./assets/portraitRoomBrief.js"></script>
+  <script defer src="./assets/portraitDrawing.js"></script>
+  <script defer src="./assets/sceneAssembly.js"></script>
+  <script defer src="./assets/portraitScene.js"></script>
+  <script defer src="./assets/portrait-samples.js"></script>
+  <script defer src="./assets/retroGraphics.js"></script>
+  <script defer src="./assets/portrait-workshop.js"></script>
+</head>
+<body>
+<main>
+  <header><h1>Room Portrait Workshop</h1><p>Sketch, draw, and revise a room on a 320 × 200 pixel canvas.</p></header>
+  <div class="workbench">
+    <form id="room-form" class="panel">
+      <h2>Room brief</h2>
+      <div class="room-builder">
+        <label>Genre<select id="genre"><option value="">From description</option></select></label>
+        <button id="build-room" type="button">Build room</button>
+      </div>
+      <div class="fields">
+        <label>Sample brief<select id="sample"><option value="">Choose a sample</option></select></label>
+        <label>Room name<input id="room-name" maxlength="120"></label>
+        <label>Room description<textarea id="description" required minlength="20" maxlength="3500"></textarea></label>
+        <label>Environment<select id="environment"><option value="auto">From description</option><option value="indoor">Indoors</option><option value="outdoor">Outdoors</option></select></label>
+        <label id="model-field">Planning model<select id="model"><option value="gpt-6-luna">GPT-6 Luna</option></select></label>
+      </div>
+      <p class="help" id="model-status"></p>
+      <div class="actions">
+        <button id="generate" class="primary" type="button" disabled>Generate portrait</button>
+        <button id="sketch" type="button" disabled>Sketch thumbnails</button>
+        <a id="generator-link" class="primary action-link" href="http://127.0.0.1:3000/portrait-workshop.html" rel="noreferrer" hidden>Open portrait generator</a>
+        <button id="build-prompt" type="submit">Build prompt</button>
+        <button id="example" type="button">Load example</button>
+      </div>
+      <p id="status" role="status" aria-live="polite"></p>
+    </form>
+    <section class="panel" aria-labelledby="preview-heading">
+      <div class="bar"><h2 id="preview-heading">Preview</h2><label>Palette<select id="palette"><option value="modern">Modern</option><option value="retro">C64 Retro</option></select></label></div>
+      <div class="frame"><canvas id="preview" width="320" height="200" aria-label="Rendered room portrait"></canvas></div>
+      <p id="caption"></p>
+      <p id="critique" class="help" role="status" hidden></p>
+      <details id="assessment-panel" hidden>
+        <summary>Style review</summary>
+        <p id="assessment"></p>
+        <ul id="style-notes"></ul>
+      </details>
+      <div class="actions">
+        <button id="compare" type="button" hidden>Show first drawing</button>
+        <button id="review" type="button" hidden>Review drawing</button>
+      </div>
+      <div class="actions"><button id="download-png" type="button">Download PNG</button><button id="download-recipe" type="button">Download recipe</button></div>
+    </section>
+  </div>
+  <section class="panel studies" id="studies-panel" aria-labelledby="studies-heading" hidden>
+    <h2 id="studies-heading">Composition thumbnails</h2>
+    <p class="help" id="study-note"></p>
+    <div class="study-grid" id="studies"></div>
+    <div class="actions"><button id="draw" class="primary" type="button" disabled>Draw selected thumbnail</button></div>
+  </section>
+  <details id="prompt-panel">
+    <summary>Planning prompt</summary>
+    <textarea id="prompt" readonly aria-label="Planning prompt"></textarea>
+    <div class="actions"><button id="copy-prompt" type="button" disabled>Copy prompt</button></div>
+  </details>
+  <details id="recipe-panel">
+    <summary>Recipe editor</summary>
+    <textarea id="recipe" spellcheck="false" aria-label="Room recipe JSON"></textarea>
+    <div class="actions">
+      <button id="render-recipe" type="button">Render JSON</button>
+      <label>Open recipe file<input id="import-recipe" type="file" accept=".json,application/json"></label>
+    </div>
+  </details>
+</main>
+</body>
+</html>

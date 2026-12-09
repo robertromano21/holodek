@@ -1385,15 +1385,20 @@ window.addEventListener('DOMContentLoaded', async () => {
   await fetch('/report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pass:Object.values(checks).every(Boolean)&&!errors.length,checks,errors})});
 });
 </script></body></html>`;
-const artDependencies=['renderCharacterProcedural','puzzleModules','shrineIconography','pantheonCharacters','artCharacters','sculptureAnatomy','sculptureForms','frescoDesigns','frescoSerpents','frescoFigures','stoneCarvings','ancientScripts','mosaicDesigns','surfaceArt','roomIllustration','artViewerUi','roomArtUi','retroGraphics','consoleFontUi','renderSceneItems','worldInteractionUi'];
+const artDependencies=['renderCharacterProcedural','puzzleModules','shrineIconography','pantheonCharacters','artCharacters','sculptureAnatomy','sculptureForms','frescoDesigns','frescoSerpents','frescoFigures','stoneCarvings','ancientScripts','mosaicDesigns','surfaceArt','designCatalog','sceneryGrammar.browser','roomIllustration','artViewerUi','roomArtUi','retroGraphics','consoleFontUi','renderSceneItems','worldInteractionUi'];
+const framedVista = require('./fixtures/room-art.cjs').vista();
+framedVista.framing = { emphasis: 'landmark', distance: 'distant' };
+framedVista.composition = 'off_center_landmark';
+framedVista.layers[3].ink = { outline: '0,94 19,45 45,57 74,8 100,64 100,100 0,100', texture: 'hatch', direction: 'rising' };
 const artPage=String.raw`<!doctype html><html><head><meta charset="utf-8"><style>${css}</style>
+<script>window.HolodekFlags={ART_CATALOG:true,ROOM_PIXEL:true,ROOM_ART_COMPOSITION:true};</script>
 ${artDependencies.map(name=>'<script src="/assets/'+name+'.js"></script>').join('')}</head><body>
 <div id="phaser-popup" style="display:block"><div id="phaser-header">Game Console</div><div id="phaser-container"></div></div>
 <div id="game-log-popup" style="display:block"><div id="game-log-header">Game Log</div><div id="game-log-container"></div></div>
 <div id="chatlog" hidden></div><textarea id="draft">unfinished command</textarea>
 <script>
 window.addEventListener('DOMContentLoaded',async()=>{
-  const realFetch=window.fetch.bind(window),checks={},errors=[],calls=[],saved=[],plans=${JSON.stringify([require('./fixtures/room-art.cjs').temple(),require('./fixtures/room-art.cjs').spring(),require('./fixtures/room-art.cjs').alien(),require('./fixtures/room-art.cjs').vista()])};
+  const realFetch=window.fetch.bind(window),checks={},errors=[],calls=[],saved=[],plans=${JSON.stringify([require('./fixtures/room-art.cjs').temple(),require('./fixtures/room-art.cjs').spring(),require('./fixtures/room-art.cjs').alien(),framedVista])};
   window.addEventListener('error',e=>errors.push(e.message));
   const rooms=[{coordinates:'X: 0, Y: 0, Z: 0',name:'The Remembered Portico',description:'Fluted pillars frame a dark doorway and brightly painted masonry.'},
     {coordinates:'1,0,0',name:'The Spring of Unburied Green',description:'A clear spring breaks through grey ashes beneath the yellow sky.'},
@@ -1403,12 +1408,15 @@ window.addEventListener('DOMContentLoaded',async()=>{
   window.dungeonRunId='art-probe';
   window.updateChatLog=html=>{document.getElementById('chatlog').innerHTML+=html;syncGameLogTranscript();};
   window.syncGameLogTranscript=()=>{document.getElementById('game-log-container').innerHTML=document.getElementById('chatlog').innerHTML;};
-  let delay=false,release;
+  let delay=false,release,staleRaster;
   window.fetch=async(url,options)=>{
     if(url!=='/room-illustration')return realFetch(url,options);
     const body=JSON.parse(options.body);calls.push(body);const i=Number(body.geoKey.split(',')[0]);
     if(delay&&i===2)await new Promise(r=>{release=r;});
-    return new Response(JSON.stringify({...body,illustration:{version:1,source:String(i+1).repeat(64),plan:plans[i]}}));
+    const source=String(i+1).repeat(64);
+    if(i===3) staleRaster=document.querySelector('#game-log-container img').src;
+    const rasters=i===3?{version:1,source,modern:staleRaster,retro:staleRaster}:undefined;
+    return new Response(JSON.stringify({...body,illustration:{version:1,source,plan:plans[i],rasters}}));
   };
   const visit=i=>{const r=rooms[i],box=document.getElementById('phaser-container');box.innerHTML='<div id="room-art-slot">'+RoomArtUi.markup(r)+'</div>';
     RoomArtUi.visit({...r,onSave:record=>saved.push(record)});};
@@ -1435,6 +1443,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
     let popup=document.getElementById('art-viewer-popup');
     checks.consoleOpensViewer=popup.open&&popup.matches(':modal')&&popup.querySelector('img').src===image.src;
     let bounds=popup.getBoundingClientRect();checks.viewerFitsViewport=bounds.left>=0&&bounds.top>=0&&bounds.right<=innerWidth+1&&bounds.bottom<=innerHeight+1;
+    if(!checks.viewerFitsViewport) errors.push('Artwork bounds '+JSON.stringify(bounds)+' exceed '+innerWidth+'×'+innerHeight+'.');
     popup.querySelector('button').click();
     checks.closeRestoresFocus=!document.getElementById('art-viewer-popup')&&document.activeElement.classList.contains('room-art-open');
     document.querySelector('#game-log-container .room-art button').click();
@@ -1456,6 +1465,8 @@ window.addEventListener('DOMContentLoaded',async()=>{
     checks.draftUnchanged=document.getElementById('draft').value==='unfinished command';
     checks.rejectsRemoteAndScriptImages=ArtViewerUi.open({src:'https://example.com/art.png'})===false&&ArtViewerUi.open({src:'javascript:alert(1)'})===false;
     visit(3);await wait(()=>document.querySelector('#phaser-container img'));const original=document.querySelector('#phaser-container img').src,callCount=calls.length;
+    checks.inkContourSavedWithRoom=saved.at(-1)?.plan.layers.some(p=>p.ink?.direction==='rising');
+    checks.staleRasterRepainted=!!staleRaster&&original!==staleRaster;
     RetroGraphics.setMode('c64_glazed');const retro=document.querySelector('#phaser-container img').src;
     checks.retroPaintingIsSeparate=original!==retro&&Array.from(document.querySelectorAll('#game-log-container .room-art img')).at(-1)?.src===retro;
     const decoded=new Image();decoded.src=retro;await decoded.decode();const quant=document.createElement('canvas');quant.width=320;quant.height=200;quant.getContext('2d').drawImage(decoded,0,0);
@@ -1492,7 +1503,7 @@ for (const html of [page,journalPage,tacticalPage,modelPage,startupModelPage,fon
     }
     if (request.url==='/assets/children-of-the-grave-logo.png') { response.setHeader('Content-Type','image/png');response.end(fs.readFileSync(path.join(root,request.url.slice(1))));return; }
     if (['/assets/adventurers-map.svg', '/assets/adventurers-pack.svg','/assets/adventurers-journal.svg','/assets/adventurers-spellbook.svg'].includes(request.url)) { response.setHeader('Content-Type', 'image/svg+xml'); response.end(fs.readFileSync(path.join(root, request.url.slice(1)))); return; }
-    const name = /^\/assets\/(\w+)\.js$/.exec(request.url)?.[1];
+    const name = /^\/assets\/([\w.]+)\.js$/.exec(request.url)?.[1];
     if (!scripts.includes(name) && !artDependencies.includes(name) && !['partyRecovery','rendererWebGPU','objectDiscovery','adventureJournalUi','combatTacticalUi','partySpellbookUi','modelSelectUi'].includes(name)) { response.writeHead(404); response.end(); return; }
     response.setHeader('Content-Type', 'application/javascript'); response.end(fs.readFileSync(path.join(root, 'assets', name + '.js')));
   });

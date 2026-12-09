@@ -16,11 +16,16 @@
   const kinds = ['ridge', 'wall', 'pillar', 'arch', 'portico', 'stairs', 'door', 'building', 'bridge',
     'tree', 'roots', 'pool', 'river', 'crystal', 'stalactite', 'statue', 'grave', 'obelisk', 'brazier',
     'fresco', 'mosaic', 'rubble', 'grass', 'mist', 'sun', 'moon', 'cloud', 'mountain', 'dunes', 'tower', 'citadel', 'road', 'stars'];
+  const framedKinds = ['smoke', 'floor', 'channel', 'light_rays', 'window', 'table', 'ceiling'];
+  const contourKinds = new Set(['ridge', 'mountain', 'dunes', 'cliff', 'cloud', 'smoke', 'ceiling']);
+  const skylineKinds = new Set(['building', 'tower', 'citadel']);
+  const maxCustomInk = 6;
   const patterns = ['plain', 'stone', 'sand', 'tiles', 'cracked', 'ripples', 'stipple'];
-  // world1 ART_CATALOG: APPEND set pieces; existing kinds keep their exact painters. ROOM_PIXEL: crisp low-res dithered finish.
+  // Legacy catalog pictures keep their larger pixel blocks. Retro color mapping is separate.
   const catalogOn = !!Catalog && flag('ART_CATALOG'), pixelOn = !!Catalog && flag('ROOM_PIXEL');
-  const catalogKinds = catalogOn ? Catalog.ILLUSTRATION_KINDS.filter(k => !kinds.includes(k)) : [], allKinds = [...kinds, ...catalogKinds,
-    ...(Expansion && flag('ARCHITECTURE_EXPANSION') ? Object.keys(Expansion.SHAPES) : [])];
+  const rasterVersion = plan => plan?.framing ? 10 : 2;
+  const catalogKinds = catalogOn ? Catalog.ILLUSTRATION_KINDS.filter(k => !kinds.includes(k)) : [], allKinds = [...new Set([...kinds, ...framedKinds, ...catalogKinds,
+    ...(Expansion && flag('ARCHITECTURE_EXPANSION') ? Object.keys(Expansion.SHAPES) : [])])];
   const color = c => /^#[0-9a-f]{6}$/i.test(c) || Number.isInteger(c) && c >= 0 && c < palette.length;
   const materialNames = ['stone', 'masonry', 'cloth', 'metal', 'crystal', 'water', 'sky', 'sand', 'wood', 'foliage', 'earth'];
   const detailLevels = ['sparse', 'moderate', 'rich'];
@@ -30,6 +35,18 @@
   const stampTypes = ['crack', 'carving', 'tuft', 'silhouette', 'gravel', 'moss', 'ripples', 'tiles'];
   const variantNames = ['fluting', 'cracks', 'weathering', 'base', 'capital', 'ridges', 'snowcap', 'scree', 'pinnacle', 'jagged', 'stones', 'moss', 'erosion', 'dense', 'wisp'];
   const colorRoles = ['sky', 'ground', 'shadow', 'stone', 'accent', 'light'];
+  const framingEmphases = ['landmark', 'distributed', 'vista'];
+  const subjectDistances = ['near', 'middle', 'distant'];
+  const projections = ['one_point', 'two_point', 'three_point', 'isometric'];
+  const brushes = ['solid', 'cluster', 'hatch'];
+  const inkTextures = ['solid', 'stipple', 'hatch', 'crosshatch'];
+  const inkDirections = ['rising', 'falling', 'horizontal', 'vertical'];
+  const inkPoint = '(?:100|[1-9]?[0-9])';
+  const inkPair = `${inkPoint},${inkPoint}`;
+  const inkCoordinates = `${inkPair}(?: ${inkPair}){2,17}`;
+  const inkOutline = new RegExp(`^${inkCoordinates}$`);
+  const inkPlanPattern = `^(?:${inkTextures.join('|')})(?:-(?:${inkDirections.join('|')}))? ${inkCoordinates}$`;
+  const inkPlan = new RegExp(inkPlanPattern);
   const MATERIAL_PRESETS = {
     stone: { contrast: 1, lift: 0.02, tint: [2, 1, 0] }, masonry: { contrast: 1.08, lift: 0, tint: [4, 2, 0] },
     cloth: { contrast: 0.68, lift: 0.08, tint: [6, -2, 4] }, metal: { contrast: 1.48, lift: 0.04, tint: [-2, -2, 2] },
@@ -162,6 +179,15 @@
   }
   function optionalPlan(raw) {
     const extra = {};
+    if (raw.framing !== undefined) {
+      const { emphasis, distance } = raw.framing || {};
+      if (!framingEmphases.includes(emphasis) || !subjectDistances.includes(distance)) throw Error('Invalid room art framing.');
+      extra.framing = { emphasis, distance };
+    }
+    if (raw.projection !== undefined) {
+      if (!projections.includes(raw.projection)) throw Error('Invalid room art projection.');
+      extra.projection = raw.projection;
+    }
     if (raw.detailLevel !== undefined) {
       if (!detailLevels.includes(raw.detailLevel)) throw Error('Invalid detailLevel.');
       extra.detailLevel = raw.detailLevel;
@@ -195,8 +221,26 @@
     }
     return extra;
   }
-  function layerFields(p) {
+  function layerFields(p, framed) {
     const layer = Object.fromEntries(['kind', 'x', 'y', 'w', 'h', 'color', 'shade', 'detail', 'count', 'pattern'].map(k => [k, p[k]]));
+    if (p.ink !== undefined) {
+      let drawing = p.ink;
+      if (typeof drawing === 'string' && inkPlan.test(drawing)) {
+        const space = drawing.indexOf(' '), [texture, direction] = drawing.slice(0, space).split('-');
+        drawing = { outline: drawing.slice(space + 1), texture, direction };
+      }
+      const { outline, texture, direction } = drawing || {};
+      if (typeof outline !== 'string' || outline.length > 143 || !inkOutline.test(outline) ||
+          !inkTextures.includes(texture) || direction !== undefined && !inkDirections.includes(direction)) throw Error('Invalid room art ink outline or texture.');
+      const points = outline.split(' ').map(pair => pair.split(',').map(Number));
+      const area = points.reduce((sum, [x, y], i) => {
+        const [nextX, nextY] = points[(i + 1) % points.length];
+        return sum + x * nextY - nextX * y;
+      }, 0);
+      if (Math.abs(area) < 4) throw Error('Room art ink outline needs an enclosed shape.');
+      layer.ink = { outline, texture };
+      if (direction) layer.ink.direction = direction;
+    }
     if (p.material !== undefined && p.material !== 'none') {
       const spec = parseMaterialSpec(p.material);
       if (spec) layer.material = spec.name && !spec.ramp && !spec.steps ? spec.name : spec;
@@ -209,7 +253,11 @@
     }
     if (p.depth !== undefined) {
       if (!depthBands.includes(p.depth) && p.depth !== 'none') throw Error('Invalid component depth.');
-      if (p.depth === 'far' || p.depth === 'foreground') layer.depth = p.depth;
+      if (p.depth === 'far' || p.depth === 'foreground' || framed && p.depth === 'mid') layer.depth = p.depth;
+    }
+    if (p.brush !== undefined) {
+      if (!brushes.includes(p.brush)) throw Error('Invalid room art pencil brush.');
+      if (framed) layer.brush = p.brush;
     }
     if (p.steps !== undefined) {
       if (!Array.isArray(p.steps) || !p.steps.length || p.steps.length > 6 || p.steps.some(s => !rampSteps.includes(s))) throw Error('Invalid component ramp steps.');
@@ -260,40 +308,106 @@
     for (const c of colors) if (!color(raw[c])) throw Error(`Invalid ${c} color (expected #RRGGBB).`);
     if (raw.ground === raw.shadow || raw.stone === raw.shadow || raw.light === raw.shadow) throw Error('Room art needs distinct material, light and shadow colors.');
     if (!Array.isArray(raw.layers) || raw.layers.length < 6 || raw.layers.length > 36) throw Error('Room art needs 6..36 component layers.');
-    const layers = raw.layers.map((p, i) => {
+    let inkUsed = 0;
+    const unknown = [];
+    const layers = raw.layers.flatMap((p, i) => {
       if (!p || typeof p.kind !== 'string' || (!allKinds.includes(p.kind) && !Grammar.isKindName(p.kind)) || !integer(p.x, -80, 319) || !integer(p.y, -60, 199) ||
           !integer(p.w, 3, 400) || !integer(p.h, 3, 260) || p.x + p.w <= 0 || p.y + p.h <= 0 ||
           !color(p.color) || !color(p.shade) || !color(p.detail) ||
           !integer(p.count, 1, 10) || !patterns.includes(p.pattern)) throw Error(`Invalid room art component ${i}.`);
-      const layer = layerFields(p);
-      if (!allKinds.includes(p.kind) && !Grammar.isLibraryKind(p.kind) && !layer.parts && !layer.assembly)
-        throw Error(`Invalid room art component ${i}: unknown kind needs a drawing recipe.`);
-      return layer;
+      const layer = layerFields(p, !!raw.framing);
+      if (raw.framing) {
+        layer.kind = layer.kind === 'stair' ? 'stairs' : layer.kind === 'shaft_from_above' ? 'light_rays' : layer.kind;
+        const stock = allKinds.includes(layer.kind), named = stock || Grammar.isLibraryKind(layer.kind);
+        if (stock) { delete layer.parts; delete layer.assembly; }
+        const skyline = layer.depth === 'far' && skylineKinds.has(layer.kind) && ['hero', 'skyline'].includes(layer.role);
+        if (layer.ink) {
+          const box = layer.ink.outline.split(' ').length === 4 &&
+            ['0,0', '100,0', '100,100', '0,100'].every(point => layer.ink.outline.split(' ').includes(point));
+          if (!named || !box && (contourKinds.has(layer.kind) || skyline)) {
+            if (inkUsed < maxCustomInk) inkUsed++;
+            else if (!named && !layer.parts && !layer.assembly) return [];
+            else delete layer.ink;
+          } else delete layer.ink;
+        }
+      }
+      if (!allKinds.includes(layer.kind) && !Grammar.isLibraryKind(layer.kind) && !layer.parts && !layer.assembly && !(raw.framing && layer.ink)) {
+        unknown.push({ index: i, kind: layer.kind });
+        return [];
+      }
+      return [layer];
     });
+    if (unknown.length) {
+      const names = unknown.map(({ index, kind }) => `${index} "${kind}"`).join(', ');
+      throw Object.assign(Error(`Invalid room art component: unknown kind needs a drawing recipe (${names}).`),
+        { code: 'ROOM_ART_UNKNOWN_KIND', unknown });
+    }
     const picks = catalogOn ? Object.fromEntries([['palette', Object.keys(Catalog.PALETTES)], ['lighting', Catalog.LIGHTING], ['composition', Catalog.COMPOSITIONS], ['motif', Catalog.ORNAMENTS]]
       .map(([k, list]) => [k, Catalog.sanitizeChoice(raw[k], list)]).filter(([, v]) => v)) : {};
+    if (raw.framing && Catalog && !catalogOn) {
+      for (const [key, choices] of [['composition', Catalog.COMPOSITIONS], ['lighting', Catalog.LIGHTING]]) {
+        if (choices.includes(raw[key])) picks[key] = raw[key];
+      }
+    }
+    const options = optionalPlan(raw);
+    if (options.framing && (!options.projection || options.projection === 'one_point') &&
+        raw.view === 'interior' && ['symmetrical_nave', 'corridor_depth'].includes(picks.composition) &&
+        layers.filter(p => p.kind === 'pillar' && p.role === 'framing').length >= 4) options.layout = 'auto';
     return { view: raw.view, horizon: raw.horizon, vanishing: raw.vanishing,
-      ...Object.fromEntries(colors.map(k => [k, raw[k]])), groundPattern: raw.groundPattern, layers, ...picks, ...optionalPlan(raw) };
+      ...Object.fromEntries(colors.map(k => [k, raw[k]])), groundPattern: raw.groundPattern, layers, ...picks, ...options };
   }
   function hash(s) { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
   function paint(ctx, raw, seed = 1) {
     const plan = Grammar.applyLayout(validate(raw));
+    const enclosed = plan.framing && ['interior', 'cavern'].includes(plan.view);
+    const projection = plan.projection || 'one_point';
+    const cornerView = projection === 'two_point' || projection === 'three_point';
+    const iso = projection === 'isometric';
+    const projectedGround = plan.framing && (plan.groundPattern === 'tiles' || enclosed && ['stone', 'cracked'].includes(plan.groundPattern));
+    const sunLayer = plan.layers.find(q => q.kind === 'sun' || q.kind === 'moon');
+    const framedLight = plan.framing ? roomLight(plan, sunLayer) : null;
+    const [leftVP, rightVP] = [[plan.vanishing - 470, plan.horizon], [plan.vanishing + 470, plan.horizon]];
+    const backEdge = enclosed ? Math.round(plan.horizon + (height - plan.horizon) * .28) : plan.horizon;
+    const wallDepth = (backEdge - plan.horizon) / Math.max(1, height - 12 - plan.horizon);
+    const farWall = {
+      x: Math.round(plan.vanishing * (1 - wallDepth)),
+      y: Math.round(plan.horizon * (1 - wallDepth)),
+      w: Math.round(width * wallDepth),
+    };
+    farWall.h = backEdge - farWall.y;
+    const point = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+    const intersect = (a, b, c, d) => {
+      const [ux, uy] = [b[0] - a[0], b[1] - a[1]], [vx, vy] = [d[0] - c[0], d[1] - c[1]];
+      const det = ux * vy - uy * vx;
+      return Math.abs(det) < .001 ? null : point(a, b, ((c[0] - a[0]) * vy - (c[1] - a[1]) * vx) / det);
+    };
+    const facePoint = (q, u, v) => point(point(q[0], q[1], u), point(q[3], q[2], u), v);
+    const subface = (q, l, t, r, b) => [facePoint(q, l, t), facePoint(q, r, t), facePoint(q, r, b), facePoint(q, l, b)];
     let state = hash(seed);
+    let activeInk;
+    const crests = new Int16Array(width).fill(-1);
     const random = () => { state ^= state << 13; state ^= state >>> 17; state ^= state << 5; return (state >>> 0) / 4294967296; };
     const rect = (x, y, w, h, c) => {
       const l = Math.max(0, Math.round(x)), t = Math.max(0, Math.round(y));
       const r = Math.min(width, Math.round(x + w)), b = Math.min(height, Math.round(y + h));
-      if (r > l && b > t) { ctx.fillStyle = typeof c === 'number' ? palette[c] : c; ctx.fillRect(l, t, r - l, b - t); }
+      if (r <= l || b <= t) return;
+      ctx.fillStyle = typeof c === 'number' ? palette[c] : c;
+      ctx.fillRect(l, t, r - l, b - t);
     };
-    const line = (x0, y0, x1, y1, c) => {
+    const line = (x0, y0, x1, y1, c, pressure = 0) => {
       x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1);
       const dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1, dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+      const length = Math.max(1, dx, -dy), horizontal = dx >= -dy, phase = (x0 * .41 + y0 * .53) % 7;
       let err = dx + dy;
-      for (;;) { rect(x0, y0, 1, 1, c); if (x0 === x1 && y0 === y1) break;
+      for (let step = 0;; step++) {
+        const weight = pressure ? 1 + Math.floor(pressure * (.33 + .60 * Math.sin(Math.PI * step / length) + .19 * Math.sin(step * .31 + phase))) : 1;
+        const inset = Math.floor((weight - 1) / 2);
+        rect(x0 - (horizontal ? 0 : inset), y0 - (horizontal ? inset : 0), horizontal ? 1 : weight, horizontal ? weight : 1, c);
+        if (x0 === x1 && y0 === y1) break;
         const e = err * 2; if (e >= dy) { err += dy; x0 += sx; } if (e <= dx) { err += dx; y0 += sy; }
       }
     };
-    const poly = (points, c, outline) => {
+    const poly = (points, c, outline, texture, ink = activeInk) => {
       const lo = Math.max(0, Math.floor(Math.min(...points.map(p => p[1]))));
       const hi = Math.min(height - 1, Math.ceil(Math.max(...points.map(p => p[1]))));
       for (let y = lo; y <= hi; y++) {
@@ -302,9 +416,23 @@
           if ((a[1] <= y && b[1] > y) || (b[1] <= y && a[1] > y)) crossings.push(a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1]));
         }
         crossings.sort((a, b) => a - b);
-        for (let j = 0; j + 1 < crossings.length; j += 2) rect(Math.ceil(crossings[j]), y, Math.floor(crossings[j + 1]) - Math.ceil(crossings[j]) + 1, 1, c);
+        for (let j = 0; j + 1 < crossings.length; j += 2) {
+          const left = Math.ceil(crossings[j]), right = Math.floor(crossings[j + 1]);
+          if (!texture) rect(left, y, right - left + 1, 1, c);
+          else for (let x = Math.max(0, left); x <= Math.min(width - 1, right); x++) rect(x, y, 1, 1, texture(x, y, left, right));
+        }
       }
-      if (outline !== undefined) for (let j = 0; j < points.length; j++) line(...points[j], ...points[(j + 1) % points.length], outline);
+      if (outline !== undefined) {
+        let stroke = ink?.fade ? mix(outline, c, ink.fade) : outline;
+        // Near forms take a near-black contour. Distant edges stay thinner and lighter so depth still reads.
+        if (plan.framing) stroke = mix('#000000', stroke, ink && ink.pressure > .4 ? Math.min(.22, .08 + ink.fade) : .72);
+        for (let j = 0; j < points.length; j++) {
+          const from = points[j], to = points[(j + 1) % points.length];
+          const shaded = ink && ((from[0] + to[0]) / 2 - ink.centerX) * ink.side > 0;
+          const underside = ink && (from[1] + to[1]) / 2 >= ink.centerY && Math.abs(to[0] - from[0]) >= Math.abs(to[1] - from[1]);
+          line(...from, ...to, stroke, ink ? ink.pressure * (.23 + (shaded ? .57 : 0) + (underside ? .29 : 0)) : 0);
+        }
+      }
     };
     const ellipse = (x, y, w, h, c) => {
       for (let yy = Math.max(0, Math.round(y)); yy < Math.min(height, y + h); yy++) {
@@ -316,6 +444,35 @@
       a = typeof a === 'number' ? palette[a] : a; b = typeof b === 'number' ? palette[b] : b;
       return '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('');
     };
+    function inkFor(p, lightX = plan.vanishing) {
+      const base = Math.max(0, Math.min(1, (p.y + p.h - plan.horizon) / (height - plan.horizon)));
+      const size = Math.min(1, p.w / 29, p.h / 36);
+      const centerX = p.x + p.w / 2, centerY = p.y + p.h / 2;
+      const distance = p.depth || (p.role === 'skyline' || base < .14 ? 'far' : base > .71 ? 'foreground' : 'mid');
+      const brush = p.brush || (distance === 'far' ? 'solid' : 'cluster');
+      if (distance === 'far') return { centerX, centerY, side: 1, pressure: 0, fade: .50, brush, pixel: 1 };
+      const foreground = distance === 'foreground';
+      const pressure = size * (foreground ? 1.28 + 2.50 * base : .66 + .92 * base);
+      return { centerX, centerY, side: centerX >= lightX ? 1 : -1, pressure, fade: foreground ? .035 : .20, brush,
+        pixel: foreground ? 3 : 2 };
+    }
+    function pencilGrain(x, y, pixel) {
+      return (BAYER4[Math.floor(y / pixel) & 3][Math.floor(x / pixel) & 3] + .5) / 16 - .5;
+    }
+    function planeMarks(face, pigment, shade, light, brush, spacing, phase) {
+      if (brush === 'solid') return;
+      const rise = Math.max(1, Math.abs(face[2][1] - face[1][1])), step = (rise > 80 ? 2 : 1) / rise;
+      for (let row = 0; row < spacing; row++) for (let col = 0; col < spacing; col++) {
+        const mark = hash(`${seed}:${phase}:${row}:${col}`) >>> 0;
+        if (mark % 7 > 2 || (row + col) % 6 === 0) continue;
+        const u = (col + .15 + (mark % 13) / 42) / spacing, v = (row + .19 + (mark % 17) / 29) / spacing;
+        const end = Math.min(.97, u + (.25 + (mark % 23) / 43) / spacing);
+        const tone = mark % 5 ? mix(pigment, shade, .43) : mix(pigment, light, .33);
+        line(...facePoint(face, u, v), ...facePoint(face, end, v), tone);
+        if (brush === 'hatch' || mark % 6 === 0)
+          line(...facePoint(face, u, Math.min(.98, v + step)), ...facePoint(face, end - (end - u) * .28, Math.min(.98, v + step)), tone);
+      }
+    }
     function texture(x, y, w, h, pattern, c, d) {
       if (pattern === 'plain') return;
       if (pattern === 'stone' || pattern === 'tiles') {
@@ -326,6 +483,22 @@
             const xx = x + col * bw + (row % 2 ? bw / 2 : 0);
             if (xx < x + w) line(xx, y + (row - 1) * bh, xx, y + row * bh, c);
           }
+        }
+      } else if (plan.framing) {
+        if (activeInk?.brush === 'solid') return;
+        const far = activeInk?.pressure === 0 && activeInk.fade > .40;
+        const rate = far ? 98 : 48, maxWidth = far ? 4 : 9;
+        for (let i = 0, n = Math.min(250, w * h / rate); i < n; i++) {
+          const xx = x + random() * Math.max(0, w - maxWidth), yy = y + random() * h;
+          const length = Math.min(w, 2 + random() * (pattern === 'ripples' ? maxWidth * 1.7 : maxWidth));
+          const color = i % 4 ? c : d;
+          if (activeInk?.brush === 'hatch' && pattern !== 'ripples') {
+            if (yy + length * .55 < y + h) line(xx, yy, xx + length, yy + length * .55, color, activeInk.pressure * .32);
+          } else {
+            rect(xx, yy, length, 1, color);
+            if (!far && pattern !== 'ripples' && i % 3 === 0) rect(xx + length * .29, yy + 1, length * .56, 1, color);
+          }
+          if (pattern === 'cracked' && i % 5 === 0) line(xx, yy, xx + length * .45, yy + 3, color);
         }
       } else for (let i = 0, n = Math.min(1500, w * h / (pattern === 'stipple' ? 8 : 22)); i < n; i++) {
         const xx = x + random() * w, yy = y + random() * h;
@@ -369,6 +542,132 @@
       }
       rect(x - 1, y + h - 4, w + 2, 4, s); line(x - 1, y + h - 4, x + w, y + h - 4, d);
     }
+    function perspectiveTiles(backEdge = plan.horizon + 2) {
+      const worn = plan.groundPattern === 'cracked' || plan.layers.some(p => p.kind === 'rubble' || p.kind === 'wall' && p.pattern === 'cracked');
+      const project = (edge, y) => plan.vanishing + (edge - plan.vanishing) * (y - plan.horizon) / (height - plan.horizon);
+      let back = backEdge;
+      for (let step = Math.max(3, (back - plan.horizon) * .30); back < height; step = Math.min(step * 1.42, 45)) {
+        const front = Math.min(height, back + step);
+        for (let edge = -320; edge < 640; edge += 40) {
+          const a = project(edge, back), b = project(edge + 40, back), c = project(edge + 40, front), d = project(edge, front);
+          if (Math.max(b, c) < 0 || Math.min(a, d) >= width) continue;
+          const variation = random();
+          const across = Math.max(0, 1 - Math.abs((c + d) / 2 - plan.vanishing) / 125);
+          const hot = plan.lighting === 'backlit_silhouette' || plan.lighting === 'storm_flash';
+          const light = hot ? variation * (.23 + across * .48)
+            : (plan.groundPattern === 'tiles' ? 1 : across * .77 + .23) * variation * .19;
+          const pigment = variation < .18 ? mix(plan.ground, plan.shadow, .33) : mix(plan.ground, plan.light, light);
+          const depth = front > plan.horizon + (height - plan.horizon) * .66 ? 'foreground' : step > 6 ? 'mid' : 'far';
+          const ink = inkFor({ x: a, y: back, w: c - d, h: step * 2, depth });
+          poly([[a, back], [b, back], [c, front], [d, front]], pigment, mix(plan.shadow, pigment, depth === 'far' ? .64 : .32), litFloor(pigment), ink);
+          if (step >= 8) line(a + 2, back + 1, b - 1, back + 1, mix(pigment, plan.light, .24));
+          if (worn && variation > .62 && step > 8) {
+            const x = (a + b) * .5, y = (back + front) * .5;
+            line(x, back, x + 2, y, plan.shadow, ink.pressure * .72);
+            line(x + 2, y, (c + d) * .5 - 1, front, plan.shadow, ink.pressure * .47);
+          }
+        }
+        back = front;
+      }
+    }
+    function architectureFloor(backEdge) {
+      const origin = [plan.vanishing, height + 55];
+      const marks = Array.from({ length: 13 }, (_, i) => 1 - 1 / (1 + i * .24));
+      const vertices = marks.map(u => marks.map(v =>
+        intersect(leftVP, point(origin, rightVP, v), rightVP, point(origin, leftVP, u))));
+      for (let i = 11; i >= 0; i--) for (let j = 11; j >= 0; j--) {
+        const cell = [vertices[i][j], vertices[i + 1][j], vertices[i + 1][j + 1], vertices[i][j + 1]];
+        if (cell.some(p => !p || p[1] < backEdge)) continue;
+        const variation = random();
+        const pigment = variation > .68 ? mix(plan.ground, plan.light, .12) : mix(plan.ground, plan.stone, variation * .34);
+        poly(cell, pigment, mix(pigment, plan.shadow, .48), litFloor(pigment));
+      }
+    }
+    function litFloor(pigment) {
+      const beam = framedLight?.beam, pool = framedLight?.pool;
+      if (!beam && !pool) return;
+      const rim = mix(pigment, plan.light, .20), center = mix(pigment, plan.light, .40);
+      if (pool) return (x, y) => {
+        const distance = ((x - pool.x) / pool.radius) ** 2 + ((y - pool.y) / (pool.radius * .48)) ** 2;
+        return distance < .31 ? center : distance < .89 ? rim : pigment;
+      };
+      return (x, y) => {
+        if (y < beam.y) return pigment;
+        const down = (y - beam.y) / Math.max(22, height - beam.y);
+        const edge = Math.abs(x - beam.x - beam.drift * down * 100) / (beam.spread + down * 27);
+        return edge < .72 ? center : edge < 1 ? rim : pigment;
+      };
+    }
+    function isometricRoom() {
+      const center = plan.vanishing * .2 + width * .4, near = 193, span = 252, side = span / 2;
+      const front = [center, near], left = [center - side, near - side / 2], right = [center + side, near - side / 2];
+      const back = [center, near - side], deck = [back, right, front, left];
+      if (enclosed) {
+        const rise = ([x, y]) => [x, y - 48];
+        poly([rise(left), rise(back), back, left], mix(plan.stone, plan.light, .11), plan.shadow);
+        poly([rise(back), rise(right), right, back], mix(plan.stone, plan.shadow, .49), plan.shadow);
+      }
+      poly([left, front, [front[0], front[1] + 6], [left[0], left[1] + 6]], plan.stone, plan.shadow);
+      poly([front, right, [right[0], right[1] + 6], [front[0], front[1] + 6]], plan.shadow);
+      poly(deck, plan.ground, plan.shadow, litFloor(plan.ground));
+      if (projectedGround) for (let i = 1; i < 9; i++) {
+        line(...facePoint(deck, i / 9, 0), ...facePoint(deck, i / 9, 1), mix(plan.ground, plan.shadow, .62));
+        line(...facePoint(deck, 0, i / 9), ...facePoint(deck, 1, i / 9), mix(plan.ground, plan.shadow, .62));
+      }
+    }
+    function roomEnvelope(foot) {
+      const cx = plan.vanishing, { x, y, w } = farWall;
+      const leftLit = framedLight.x <= cx;
+      let leftWall, rightWall;
+      const ceiling = mix(plan.stone, plan.shadow, .72);
+      rect(0, 0, width, foot, ceiling);
+      const wallLayer = plan.layers.find(p => p.kind === 'wall' && p.role === 'backdrop' && p.w > width * .78);
+      const stone = wallLayer?.color || plan.stone;
+      const lightWall = mix(stone, plan.light, .19), darkWall = mix(stone, plan.shadow, .54);
+      if (cornerView) {
+        const corner = [cx, foot], cap = [cx, Math.max(10, y - 24)];
+        const toX = (p, vp, x) => point(p, vp, (x - p[0]) / (vp[0] - p[0]));
+        leftWall = [toX(cap, rightVP, 0), cap, corner, toX(corner, rightVP, 0)];
+        rightWall = [toX(cap, leftVP, width), cap, corner, toX(corner, leftVP, width)];
+      } else {
+        leftWall = [[0, 0], [x, y], [x, foot], [0, height - 12]];
+        rightWall = [[width, 0], [x + w, y], [x + w, foot], [width, height - 12]];
+        poly([[x, y], [x + w, y], [x + w, foot], [x, foot]], mix(stone, plan.shadow, .29), plan.shadow);
+      }
+      poly(leftWall, leftLit ? lightWall : darkWall, plan.shadow);
+      poly(rightWall, leftLit ? darkWall : lightWall, plan.shadow);
+      for (const wall of [leftWall, rightWall]) {
+        const pigment = wall === leftWall && leftLit || wall === rightWall && !leftLit ? lightWall : darkWall;
+        poly(subface(wall, 0, .84, 1, .96), mix(pigment, plan.shadow, .44), undefined);
+        line(...facePoint(wall, 0, .84), ...facePoint(wall, 1, .84), mix(pigment, plan.light, .25));
+        line(...facePoint(wall, 0, .29), ...facePoint(wall, 1, .29), mix(pigment, plan.shadow, .41));
+        line(...facePoint(wall, 0, .55), ...facePoint(wall, 1, .55), mix(pigment, plan.shadow, .32));
+        planeMarks(wall, pigment, plan.shadow, plan.light, wallLayer?.brush === 'solid' ? 'cluster' : 'hatch', 11, wall[0][0]);
+      }
+    }
+    function naturalGround() {
+      const span = height - plan.horizon, phase = (hash(seed + ':ground') % 31) * .16;
+      const haze = mix(plan.sky, plan.ground, .49);
+      const base = mix(plan.ground, plan.shadow, .42);
+      const heights = Array.from({ length: width }, (_, x) => plan.horizon + Math.round(3 * Math.sin(x * .022 + phase) + 2 * Math.sin(x * .063 - phase)));
+      for (let x = 0; x < width; x++) {
+        const first = heights[x];
+        rect(x, first, 1, height - first, base);
+        rect(x, first, 1, span * .74 + 6 * Math.sin(x * .037), plan.ground);
+        rect(x, first, 1, span * .23 + 3 * Math.sin(x * .053 + phase), mix(haze, plan.ground, .51));
+        rect(x, first, 1, span * .075, haze);
+      }
+      if (plan.groundPattern === 'plain') return;
+      for (let i = 0; i < 132; i++) {
+        const x = Math.floor(random() * width), t = random() ** .62, y = plan.horizon + 7 + t * (span - 7);
+        if (y < heights[x] + 3) continue;
+        const w = 1 + t * (3 + random() * 10), h = t > .67 ? 2 : 1;
+        const middle = y > plan.horizon + span * .73 ? base : plan.ground;
+        const pigment = mix(middle, i % 4 ? plan.shadow : plan.light, .11 + t * .26);
+        rect(x, y, w, h, pigment);
+        if (h > 1) rect(x + w * .24, y - 1, w * .46, 1, pigment);
+      }
+    }
     ctx.imageSmoothingEnabled = false;
     if ((plan.dither && plan.dither.targets || []).includes('sky')) {
       const skySpec = plan.materials && plan.materials.sky, skyAccent = (plan.accents || []).find(a => a.usage === 'sky');
@@ -379,14 +678,32 @@
         const t = BAYER4[y & 3][x & 3];
         rect(x, y, 1, 1, cols[bits === 2 ? (t >> 2) : (t >= 8 ? 1 : 0)]);
       }
+    } else if (plan.framing && plan.view !== 'interior' && plan.view !== 'cavern') {
+      const openSky = plan.view === 'courtyard' && plan.lighting === 'backlit_silhouette' ? mix(plan.sky, plan.light, .82) : plan.sky;
+      for (let y = 0; y < height; y++) {
+        const heightFraction = Math.min(1, Math.floor(y * 10 / plan.horizon) / 10);
+        const pigment = heightFraction < .48 ? mix(openSky, plan.shadow, .26 * (1 - heightFraction / .48))
+          : mix(openSky, plan.light, (heightFraction - .48) * .48);
+        rect(0, y, width, 1, pigment);
+      }
     } else rect(0, 0, width, height, plan.sky);
-    rect(0, plan.horizon, width, height - plan.horizon, plan.ground);
-    if (plan.groundPattern !== 'tiles') texture(0, plan.horizon, width, height - plan.horizon, plan.groundPattern, plan.shadow, plan.stone);
-    if (plan.groundPattern === 'tiles') {
+    if (plan.framing && iso) isometricRoom();
+    else if (plan.framing && plan.view === 'landscape' && !projectedGround) naturalGround();
+    else {
+      rect(0, backEdge, width, height - backEdge, plan.ground);
+      if (framedLight?.beam || framedLight?.pool)
+        poly([[0, backEdge], [width, backEdge], [width, height], [0, height]], plan.ground, undefined, litFloor(plan.ground));
+      if (projectedGround) {
+        if (cornerView) architectureFloor(backEdge);
+        else perspectiveTiles(backEdge + 2);
+      } else if (plan.groundPattern !== 'tiles') texture(0, backEdge, width, height - backEdge, plan.groundPattern, plan.shadow, plan.stone);
+    }
+    if (plan.framing && plan.view === 'interior' && !iso) roomEnvelope(backEdge);
+    if (!plan.framing && plan.groundPattern === 'tiles') {
       for (let x = -320; x <= 640; x += 40) line(plan.vanishing, plan.horizon, x, 199, plan.shadow);
       for (let y = plan.horizon + 3, step = 3; y < 200; step *= 1.45, y += step) line(0, y, 319, y, plan.shadow);
     }
-    if (plan.view === 'interior') {
+    if (!plan.framing && plan.view === 'interior') {
       poly([[0, 0], [320, 0], [260, plan.horizon], [60, plan.horizon]], plan.stone);
       poly([[0, 0], [60, plan.horizon], [0, 170]], plan.shadow);
       poly([[320, 0], [260, plan.horizon], [320, 170]], plan.shadow);
@@ -481,13 +798,36 @@
       const hit = (plan.accents || []).find(a => accentKind(a.usage, p.kind));
       if (hit) d = punchHex(typeof hit.color === 'number' ? palette[hit.color] : hit.color, 1.4, 1.18);
       const depth = p.depth || 'mid';
-      if (depth === 'far') {
+      const backlit = plan.lighting === 'backlit_silhouette' || plan.lighting === 'storm_flash';
+      if (plan.framing && depth === 'far' && !['sun', 'moon', 'stars', 'smoke'].includes(p.kind)) {
+        const landscape = plan.view === 'landscape' || plan.view === 'courtyard';
+        const haze = landscape ? mix(plan.sky, plan.light, .15) : mix(plan.stone, plan.sky, .26);
+        let amount = landscape ? .38 : .24;
+        if (p.kind === 'cloud') amount *= p.y + p.h < plan.horizon * .55 ? .26 : .54;
+        if (p.role === 'hero') amount *= .68;
+        c = mix(c, haze, amount);
+        s = mix(s, haze, amount * 1.17);
+        d = mix(d, haze, amount * .93);
+      } else if (depth === 'far') {
         const haze = plan.sky;
         c = mixHex(c, haze, .12); s = mixHex(s, haze, .08); d = mixHex(d, plan.light, .06);
       } else if (depth === 'foreground') {
         d = punchHex(d, 1.06, 1.06); s = lumaOf(s) > 40 ? mixHex(s, '#000000', .1) : s;
+        if (plan.framing) {
+          c = punchHex(c, 1.18, 1);
+          s = mix(s, plan.shadow, lumaOf(c) - lumaOf(s) < 23 ? .68 : .34);
+          d = mix(d, plan.light, backlit ? .52 : lumaOf(d) - lumaOf(c) < 22 ? .36 : .18);
+        }
+      } else if (plan.framing && backlit && p.role !== 'sky') {
+        s = mix(s, plan.shadow, .33);
+        d = mix(d, plan.light, .26);
       }
-      if (['dunes', 'road', 'sandstorm'].includes(p.kind) || raw === 'sand') {
+      if (plan.framing && backlit && p.kind === 'cloud') {
+        c = mix(c, plan.accent, .41);
+        s = mix(s, plan.shadow, .52);
+        d = mix(d, plan.light, .68);
+      }
+      if (!plan.framing && (['dunes', 'road', 'sandstorm'].includes(p.kind) || raw === 'sand')) {
         c = lockHue(c, p.color); s = lockHue(s, p.shade); d = lockHue(d, p.detail);
       }
       return { c, s, d, ramp };
@@ -538,6 +878,7 @@
       }
     };
     function applyDetails(band) {
+      activeInk = undefined;
       if (!plan.detailLevel && !plan.details && !plan.layers.some(p => p.variant)) return;
       snapshot = ctx.getImageData ? ctx.getImageData(0, 0, width, height) : null;
       const density = plan.detailLevel ? ({ sparse: .4, moderate: .75, rich: 1 }[plan.detailLevel]) : 1;
@@ -550,11 +891,12 @@
         for (const item of list.slice(0, n)) drawStamp(item.type, item.x, item.y, plan.stone, plan.shadow, (item.w || 8) >= 12 || item.variant === 'large');
       }
       for (const p of plan.layers) {
-        if (!inBand(p.depth)) continue;
+        if (!inBand(p.depth) || plan.framing && p.ink) continue;
         const auto = [];
         if (plan.detailLevel) {
-          if (['wall', 'pillar', 'portico', 'tower', 'citadel', 'building', 'arch'].includes(p.kind) && plan.detailLevel === 'rich') auto.push('cracks');
-          if ((p.kind === 'mountain' || p.kind === 'ridge') && plan.detailLevel !== 'sparse') auto.push('ridges');
+          if (['wall', 'pillar', 'portico', 'tower', 'citadel', 'building', 'arch'].includes(p.kind) && plan.detailLevel === 'rich' &&
+              (!plan.framing || p.pattern === 'cracked' && p.kind !== 'wall')) auto.push('cracks');
+          if (!plan.framing && (p.kind === 'mountain' || p.kind === 'ridge') && plan.detailLevel !== 'sparse') auto.push('ridges');
         }
         const used = [...new Set([].concat(p.variant || [], auto))];
         if (!used.length) continue;
@@ -610,22 +952,202 @@
         for (let i = 0; i < 2; i++) drawStamp('gravel', 8 + Math.floor(r() * 40) + i * 250, plan.horizon + 16 + Math.floor(r() * 20), plan.shadow, plan.stone, false);
       }
     }
-    const richerDraw = !!(plan.detailLevel || plan.materials || plan.accents || plan.details || plan.dither
+    const richerDraw = !!(plan.framing || plan.detailLevel || plan.materials || plan.accents || plan.details || plan.dither
       || plan.layout || plan.layers.some(q => q.material || q.variant || q.depth || q.steps || q.parts || q.role || q.assembly || Grammar.isLibraryKind(q.kind)));
-    const sunLayer = plan.layers.find(q => q.kind === 'sun' || q.kind === 'moon');
     const lightAt = sunLayer
       ? { x: sunLayer.x + sunLayer.w / 2, y: sunLayer.y + sunLayer.h / 2 }
       : ({ golden_hour: [300, plan.horizon], moonlit: [60, 20], shaft_from_above: [160, 8], chandelier_glow: [160, 24],
           candle_pools: [80, 150], twin_braziers: [60, 140], torch_flicker: [50, 100], lamp_reading: [120, 110],
           crystal_glow: [160, 140], backlit_silhouette: [160, plan.horizon] }[plan.lighting] || [90, 28]);
     if (Array.isArray(lightAt)) { lightAt.x = lightAt[0]; lightAt.y = lightAt[1]; }
-    const litLeft = cx => lightAt.x <= cx;
+    const litLeft = cx => (framedLight || lightAt).x <= cx;
+    function drawInkShape(p, c, s, d) {
+      const points = p.ink.outline.split(' ').map(pair => {
+        const [x, y] = pair.split(',').map(Number);
+        return [p.x + p.w * x / 100, p.y + p.h * y / 100];
+      });
+      if (p.depth === 'far' && ['mountain', 'ridge', 'dunes'].includes(p.kind)) {
+        for (let x = Math.max(0, p.x); x < Math.min(width, p.x + p.w); x++) {
+          let top = Infinity;
+          for (let i = 0; i < points.length; i++) {
+            const a = points[i], b = points[(i + 1) % points.length];
+            if ((a[0] <= x) === (b[0] <= x)) continue;
+            top = Math.min(top, a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]));
+          }
+          if (Number.isFinite(top) && top >= 0 && top < height) crests[x] = Math.round(top);
+        }
+      }
+      if (p.ink.texture === 'solid') { poly(points, c, s); return; }
+      const isSky = p.role === 'sky', fromBelow = isSky && plan.lighting === 'backlit_silhouette';
+      const fromLeft = litLeft(p.x + p.w / 2), mid = mix(c, s, .48), rim = mix(c, d, .68);
+      const strokePigment = mix(s, c, activeInk.fade);
+      const directions = { rising: [1, 1], falling: [1, -1], horizontal: [0, 1], vertical: [1, 0] };
+      const [dx, dy] = directions[p.ink.direction || (fromLeft ? 'rising' : 'falling')];
+      poly(points, c, s, (x, y, left, right) => {
+        const across = (fromLeft ? x - left : right - x) / Math.max(1, right - left);
+        const down = (y - p.y) / p.h;
+        const tone = isSky ? (fromBelow ? 1 - down : down) * .95 + across * .16
+          : across * .67 + down * .37;
+        const bayer = .5 + pencilGrain(x, y, activeInk.pixel);
+        if (tone < .24) return tone < .07 + bayer * .17 ? d : rim;
+        if (p.ink.texture === 'stipple') return tone > .54 + bayer * .26 ? s : tone > .31 + bayer * .23 ? mid : c;
+        const along = dy * x - dx * y;
+        const acrossStroke = dx * x + dy * y + Math.round(Math.sin(along * .09) * 1.35);
+        const weight = activeInk.pressure > 1.85 && tone > .54 && Math.sin(along * .13 + acrossStroke) > -.28 ? 2 : 1;
+        const hatch = Math.abs(acrossStroke) % (p.depth === 'far' ? 6 : 5) < weight;
+        const cross = p.ink.texture === 'crosshatch' && tone > .56 && Math.abs(along) % 7 === 0;
+        const stroke = (hatch || cross) && tone > .30 + bayer * .12 + Math.max(0, Math.sin(along * .3 + acrossStroke * .13)) * .17;
+        return stroke ? strokePigment : tone > .65 + bayer * .12 ? mid : c;
+      });
+    }
+    function billows(p, c, s, d) {
+      const { x, y, w, h, kind, count } = p;
+      const smoke = kind === 'smoke', backlit = plan.lighting === 'backlit_silhouette';
+      const n = smoke ? Math.min(9, Math.max(6, count + 1)) : Math.min(10, Math.max(3, Math.ceil(count * .65 + w / h * .38)));
+      const phase = random() * Math.PI * 2, drift = Math.cos(phase) > 0 ? 1 : -1;
+      const mid = mix(s, c, .52), rim = mix(c, d, .52);
+      const lightX = litLeft(x + w / 2) ? -.48 : .48, lightY = backlit ? .86 : -.86;
+      const outline = p.ink?.outline.split(' ').map(pair => pair.split(',').map(value => Number(value) / 100));
+      const profile = (position, axis) => {
+        if (!outline) return null;
+        const edges = [];
+        for (const [i, a] of outline.entries()) {
+          const b = outline[(i + 1) % outline.length];
+          if ((a[axis] <= position) === (b[axis] <= position)) continue;
+          const t = (position - a[axis]) / (b[axis] - a[axis]);
+          edges.push(a[1 - axis] + (b[1 - axis] - a[1 - axis]) * t);
+        }
+        return edges.length ? [Math.min(...edges), Math.max(...edges)] : null;
+      };
+      const lobes = [];
+      for (let i = 0; i < n; i++) {
+        const t = (i + .5 + (random() - .5) * .40) / n;
+        const authored = smoke ? profile(1 - t, 1) : profile(t, 0);
+        let cx, cy, rx, ry;
+        if (smoke) {
+          const center = authored ? (authored[0] + authored[1]) / 2 : .49;
+          const bend = drift * t * t * .24 + Math.sin(t * 10 + phase) * t * .14;
+          cx = x + w * (center + bend);
+          cy = y + h * (1 - t);
+          rx = w * (.055 + (t ** 1.35) * (.23 + random() * .16));
+          ry = h / n * (.85 + t * .6 + random() * .25);
+        } else {
+          const swell = Math.sin(t * Math.PI) * .12;
+          const dome = swell + .13 + random() * .16;
+          cx = x + w * t;
+          ry = h * (authored ? (authored[1] - authored[0]) * .50 : dome);
+          cy = y + h * (authored ? (authored[0] + authored[1]) * .5 : .78 - dome * .81);
+          rx = w / n * (.68 + random() * .37);
+        }
+        lobes.push({ cx, cy, rx: Math.max(1.5, rx), ry: Math.max(2, ry), density: smoke ? 1 - t * .23 : 1 });
+        if (smoke && t < .24) continue;
+        const roll = smoke ? Math.PI * (i % 2) + (random() - .5) * 1.45 : (backlit ? .3 : -.89) + random() * .9;
+        for (let k = 0; k < 3; k++) {
+          const angle = roll + k * 1.12, size = .26 + random() * .37;
+          lobes.push({ cx: cx + Math.cos(angle) * rx * (.64 + k * .13), cy: cy + Math.sin(angle) * ry * (.67 + k * .09),
+            rx: Math.max(1.5, rx * size), ry: Math.max(1.5, ry * (size + .07)), density: smoke ? .54 + random() * .30 : .87 });
+        }
+      }
+      // Join the puffs before lighting so adjoining folds share volume instead of tracing each ellipse.
+      const mass = new Float32Array(width * height), strongest = new Float32Array(mass.length), facing = new Float32Array(mass.length);
+      let left = width, top = height, right = -1, bottom = -1;
+      for (const [i, { cx, cy, rx, ry, density }] of lobes.entries()) {
+        const l = Math.max(0, Math.floor(cx - rx * 1.08)), r = Math.min(width - 1, Math.ceil(cx + rx * 1.08));
+        const t = Math.max(0, Math.floor(cy - ry * 1.08)), b = Math.min(height - 1, Math.ceil(cy + ry * 1.08));
+        left = Math.min(left, l); right = Math.max(right, r); top = Math.min(top, t); bottom = Math.max(bottom, b);
+        for (let yy = t; yy <= b; yy++) {
+          const v = (yy - cy) / ry, roughness = Math.sin(yy * .29 + phase + i) * .055;
+          for (let xx = l; xx <= r; xx++) {
+            const u = (xx - cx) / rx;
+            const volume = (1 - u * u - v * v + roughness + Math.sin(xx * .24 + i) * .045) * density;
+            if (volume <= 0) continue;
+            const at = yy * width + xx;
+            mass[at] = Math.max(mass[at], volume) + Math.min(mass[at], volume) * .18;
+            if (volume > strongest[at]) { strongest[at] = volume; facing[at] = u * lightX + v * lightY; }
+          }
+        }
+      }
+      for (let yy = top; yy <= bottom; yy++) for (let xx = left; xx <= right; xx++) {
+        const at = yy * width + xx, density = mass[at];
+        const activeBrush = activeInk?.brush || 'cluster';
+        const pencilSize = Math.max(2, activeInk?.pixel || 2);
+        const grain = activeBrush === 'solid' ? .5
+          : .5 + Math.sin(xx * .26 + yy * .19 + phase) * .15 + Math.sin(xx * .16 - yy * .43) * .09
+            + pencilGrain(xx, yy, pencilSize) * .76;
+        const thinning = smoke ? Math.max(0, Math.min(1, 1 - (yy - y) / h)) : 0;
+        if (density < (smoke ? .065 + grain * (.09 + thinning * .22) : .09)) continue;
+        const nx = (mass[at - (xx > 0 ? 1 : 0)] || 0) - (mass[at + (xx < width - 1 ? 1 : 0)] || 0);
+        const ny = (mass[at - width] || 0) - (mass[at + width] || 0);
+        const litEdge = Math.max(0, (nx * lightX + ny * lightY) / Math.max(.18, Math.hypot(nx, ny)));
+        const edge = Math.max(0, 1 - density / .8);
+        const lit = .36 + facing[at] * .49 + litEdge * (.22 + edge * .42) - Math.min(1, density) * .17;
+        const pigment = lit > .84 + grain * .10 ? d : lit > .60 + grain * .12 ? rim
+          : lit > .30 + grain * .20 ? c : lit > .18 + grain * .19 ? mid : s;
+        rect(xx, yy, 1, 1, pigment);
+      }
+    }
+    function ruinedWall(x, y, w, h, c, s, d) {
+      const brickW = Math.max(5, Math.min(18, Math.round(w / 6))), brickH = Math.max(4, Math.round(brickW * .56));
+      const top = Array.from({ length: w }, (_, xx) => y + (hash(`${seed}:${x}:${y}:${Math.floor(xx / 4)}`) % 7) * Math.min(3, Math.floor(h / 9)));
+      const litL = litLeft(x + w / 2), shade = mix(c, s, .52), ink = mix(s, c, activeInk.fade);
+      for (let row = 0; row * brickH < h; row++) {
+        for (let start = row % 2 ? -Math.ceil(brickW / 2) : 0; start < w; start += brickW) {
+          const face = mix(c, s, random() * .48);
+          const joint = activeInk.pressure > 2 && (row + start) % 3 === 0 ? 2 : 1;
+          for (let xx = Math.max(start, 0); xx < Math.min(start + brickW, w); xx++) {
+            const mortar = xx - start < joint || xx === w - 1, chip = xx === start + joint && row % 3 === 2;
+            const yy = Math.max(top[xx], y + row * brickH), bottom = Math.min(y + h, y + (row + 1) * brickH);
+            if (yy >= bottom) continue;
+            rect(x + xx, yy, 1, bottom - yy, mortar ? ink : chip ? shade : face);
+            if (!mortar) rect(x + xx, yy, 1, 1, yy === top[xx] || (litL ? xx - start < 5 : start + brickW - xx < 5) ? d : shade);
+            if (!mortar && bottom - yy > 4 && random() < .4) rect(x + xx, bottom - 2 - (xx % 2), 1, 1, shade);
+            const jointY = Math.max(yy, bottom - joint);
+            rect(x + xx, jointY, 1, bottom - jointY, ink);
+          }
+        }
+      }
+    }
+    function terrainFramed(p, c, s, d) {
+      const { x, y, w, h, count } = p;
+      const mountain = p.kind === 'mountain', nodes = Math.max(5, Math.min(20, count * 3));
+      const phase = random() * Math.PI * 2, relief = mountain ? .52 : .31;
+      const profile = Array.from({ length: nodes + 1 }, (_, i) => {
+        const t = i / nodes, ridge = Math.sin(t * Math.PI * (mountain ? 2.7 : 1.9) + phase);
+        return y + h * (.31 + ridge * relief * .42 + (random() - .5) * relief);
+      });
+      const shade = mix(s, c, .39), light = mix(c, d, .55), haze = mix(c, plan.sky, .32);
+      const tones = [s, shade, c, light, d];
+      const direction = litLeft(x + w / 2) ? -1 : 1;
+      for (let xx = 0; xx < w; xx++) {
+        const position = xx * nodes / w, i = Math.floor(position), offset = position - i;
+        const slope = profile[i + 1] - profile[i];
+        const top = Math.round(profile[i] + slope * offset + Math.sin(xx * .7 + phase));
+        if (p.depth === 'far' && x + xx >= 0 && x + xx < width && top >= 0 && top < height) crests[x + xx] = top;
+        const sunlit = Math.max(-1.05, Math.min(1.05, slope * direction * nodes / w));
+        for (let yy = top; yy < y + h; yy++) {
+          const fromRim = yy - top, along = xx + direction * fromRim * .57;
+          const folds = Math.sin(along * .12 + phase) * .69 + Math.sin(along * .38 + yy * .11) * .28;
+          const strata = Math.sin((yy + xx * .17) * .28 + phase) * .30;
+          const value = 2 + sunlit + folds + strata + (fromRim < 2 && sunlit > 0 ? .64 : 0) - fromRim / h * .40;
+          const shadeBreak = value + .38 - Math.round(value + .38);
+          const cluster = Math.abs(shadeBreak) < .24 && Math.sin(along * .17 + phase) > -.53;
+          const threshold = .38 + (activeInk.brush !== 'solid' && cluster ? pencilGrain(x + xx, yy, activeInk.pixel) * .98 : 0);
+          if (activeInk.brush === 'hatch' && value < 2.2 && (xx + direction * yy + Math.round(folds * 3)) % 7 === 0) {
+            rect(x + xx, yy, 1, 1, shade);
+            continue;
+          }
+          const tone = tones[Math.max(0, Math.min(4, Math.floor(value + threshold)))];
+          rect(x + xx, yy, 1, 1, p.depth === 'far' && yy > y + h * (.91 + Math.sin(xx * .08) * .08) ? haze : tone);
+        }
+      }
+    }
     function columnRich(x, y, w, h, c, s, d) {
       const litL = litLeft(x + w / 2);
+      const ink = activeInk?.fade ? mix(0, c, activeInk.fade) : 0;
       const capH = Math.max(3, Math.round(Math.min(8, h * .08 + w * .25)));
       const baseH = Math.max(3, Math.round(Math.min(8, h * .07 + w * .22)));
       const shaftY = y + capH, shaftH = Math.max(4, h - capH - baseH);
-      rect(x - 3, y, w + 6, capH, 0);
+      rect(x - 3, y, w + 6, capH, ink);
       rect(x - 2, y + 1, w + 4, capH - 2, c);
       rect(litL ? x - 2 : x + w, y + 1, Math.max(2, Math.round(w * .28)), capH - 2, d);
       rect(litL ? x + w - 1 : x - 2, y + 1, Math.max(2, Math.round(w * .2)), capH - 2, s);
@@ -635,14 +1157,21 @@
         const t = i / Math.max(1, shaftH - 1), mid = .62;
         const wf = t < mid ? .86 + .14 * (t / mid) : 1 - .08 * ((t - mid) / (1 - mid));
         const ww = Math.max(3, Math.round(w * wf)), xx = Math.round(x + (w - ww) / 2), yy = shaftY + i;
-        rect(xx, yy, 1, 1, 0); rect(xx + ww - 1, yy, 1, 1, 0);
-        rect(xx + 1, yy, ww - 2, 1, c);
-        const edge = Math.max(1, Math.round(ww * .22));
-        if (litL) { rect(xx + 1, yy, edge, 1, d); rect(xx + ww - 1 - edge, yy, edge, 1, s); }
-        else { rect(xx + ww - 1 - edge, yy, edge, 1, d); rect(xx + 1, yy, edge, 1, s); }
+        const press = activeInk ? activeInk.pressure * (.55 + .22 * Math.sin(t * 9) + .19 * Math.sin(t * 29 + x)) : 0;
+        const dark = Math.min(ww - 2, 1 + Math.floor(press)), left = litL ? 1 : dark, right = litL ? dark : 1;
+        rect(xx, yy, left, 1, ink); rect(xx + ww - right, yy, right, 1, ink);
+        rect(xx + left, yy, ww - left - right, 1, c);
+        const edge = Math.min(ww - left - right, Math.max(1, Math.round(ww * .28)));
+        if (litL) { rect(xx + left, yy, edge, 1, d); rect(xx + ww - right - edge, yy, edge, 1, s); }
+        else { rect(xx + ww - right - edge, yy, edge, 1, d); rect(xx + left, yy, edge, 1, s); }
+        if (activeInk?.brush !== 'solid' && ww > 9 && i % 6 < 3) {
+          const border = litL ? xx + left + edge : xx + ww - right - edge - 1;
+          if (pencilGrain(border, yy, activeInk?.pixel || 1) > -.07) rect(border, yy, 1, 1, mix(c, d, .48));
+        }
       }
-      if (w > 7) for (let f = x + 4; f < x + w - 3; f += 4) line(f, shaftY + 2, f, shaftY + shaftH - 2, s);
-      rect(x - 3, y + h - baseH, w + 6, baseH, 0);
+      if (w > 7) for (let f = x + 4; f < x + w - 3; f += 4)
+        line(f, shaftY + 2, f, shaftY + shaftH - 2, activeInk ? mix(s, c, activeInk.fade) : s, activeInk ? activeInk.pressure * .36 : 0);
+      rect(x - 3, y + h - baseH, w + 6, baseH, ink);
       rect(x - 2, y + h - baseH + 1, w + 4, baseH - 2, c);
       rect(litL ? x - 2 : x + w, y + h - baseH + 1, Math.max(2, Math.round(w * .28)), baseH - 2, d);
       line(x - 3, y + h - 1, x + w + 2, y + h - 1, s);
@@ -712,12 +1241,123 @@
       }
       line(x, y + h - 1, x + w, y + h - 1, 0);
     }
+    function projectedVolume(p) {
+      const { x, y, w, h } = p;
+      const center = x + w * (iso ? .5 : .44 + (hash(seed + ':' + x) % 17) / 100);
+      const bottom = [center, y + h - 1], top = [center, y];
+      const leftSpan = center - x, rightSpan = x + w - center;
+      let lt, lb, rt, rb, back;
+      if (iso) {
+        lt = [x, y - leftSpan / 2]; lb = [x, bottom[1] - leftSpan / 2];
+        rt = [x + w, y - rightSpan / 2]; rb = [x + w, bottom[1] - rightSpan / 2];
+        back = [lt[0] + rt[0] - top[0], lt[1] + rt[1] - top[1]];
+      } else if (cornerView) {
+        const fl = Math.min(.78, leftSpan / (center - leftVP[0])), fr = Math.min(.78, rightSpan / (rightVP[0] - center));
+        lb = point(bottom, leftVP, fl); rb = point(bottom, rightVP, fr);
+        lt = point(top, leftVP, fl); rt = point(top, rightVP, fr);
+        if (projection === 'three_point') {
+          const vertical = [plan.vanishing, plan.composition === 'high_vista' ? 490 : -290];
+          top[0] = center + (vertical[0] - center) * (top[1] - bottom[1]) / (vertical[1] - bottom[1]);
+          lt = intersect(top, leftVP, lb, vertical) || lt;
+          rt = intersect(top, rightVP, rb, vertical) || rt;
+        }
+        if (top[1] > plan.horizon + 1) back = intersect(lt, rightVP, rt, leftVP);
+      } else {
+        const vp = [plan.vanishing, plan.horizon], rightSide = center < vp[0];
+        const dx = Math.max(4, Math.abs(vp[0] - center));
+        const scale = Math.min(.34, (rightSide ? rightSpan : leftSpan) / dx);
+        lt = rightSide ? [x, y] : point(top, vp, scale);
+        lb = rightSide ? [x, bottom[1]] : point(bottom, vp, scale);
+        rt = rightSide ? point(top, vp, scale) : [x + w, y];
+        rb = rightSide ? point(bottom, vp, scale) : [x + w, bottom[1]];
+        if (y > plan.horizon) back = point(rightSide ? lt : rt, vp, scale);
+      }
+      return { left: [lt, top, bottom, lb], right: [top, rt, rb, bottom], roof: back && [lt, back, rt, top], foot: bottom };
+    }
+    function paintProjectedProp(p, c, s, d) {
+      const table = ['table', 'banquet_table', 'workbench'].includes(p.kind), shelf = p.kind === 'bookshelf';
+      const { left, right, roof, foot } = projectedVolume(p);
+      const lit = litLeft(foot[0]), litFace = lit ? left : right;
+      const roofTone = mix(c, d, .62), edgeInk = mix(s, plan.shadow, .54);
+      if (p.depth !== 'far' && (table || shelf)) {
+        const cast = lit ? 1 : -1;
+        const shadowPoint = ([x, y]) => [x + cast * Math.max(3, p.h * .22), y + Math.max(2, p.w * .075)];
+        poly([left[3], foot, right[2], shadowPoint(right[2]), shadowPoint(foot), shadowPoint(left[3])],
+          mix(plan.ground, s, .65));
+      }
+      const faces = [left, right];
+      for (const face of faces) {
+        const bright = face === litFace;
+        const pigment = bright ? mix(c, d, .23) : mix(c, s, .71);
+        if (table) {
+          const rail = subface(face, 0, 0, 1, .20);
+          for (const t of [.06, .90]) {
+            const leg = subface(face, t, .17, t + .065, .98);
+            poly(leg, pigment, edgeInk);
+          }
+          poly(rail, pigment, edgeInk);
+          line(...rail[0], ...rail[1], roofTone);
+          continue;
+        }
+        poly(face, pigment, edgeInk);
+        planeMarks(face, pigment, s, d, activeInk.brush, p.depth === 'foreground' ? 9 : 5, Math.round(face[0][0]));
+        const widthAtFoot = Math.abs(face[2][0] - face[3][0]);
+        const rows = Math.max(1, Math.min(p.count + 1, Math.floor(p.h / (p.depth === 'far' ? 12 : 8)), 8));
+        const cols = Math.max(1, Math.min(6, Math.floor(widthAtFoot / (shelf ? 5 : 10))));
+        const sill = mix(pigment, d, bright ? .52 : .25), recess = mix(pigment, s, .74);
+        if (widthAtFoot >= 5 && p.h >= 9) for (let i = 0; i < rows; i++) {
+          const top = .12 + .79 * i / rows, lower = top + .57 / rows;
+          if (shelf) {
+            poly(subface(face, .08, top, .92, lower), recess);
+            for (let k = 0; k < cols; k++) {
+              const start = .11 + .76 * k / cols;
+              poly(subface(face, start, top + (lower - top) * (.1 + random() * .45), start + .55 / cols, lower), k % 3 ? sill : plan.accent);
+            }
+          } else for (let k = 0; k < cols; k++) {
+            const start = (k + .23) / cols, end = (k + .70) / cols;
+            const inset = subface(face, start, top, end, lower);
+            poly(inset, i % 3 !== 1 && k % 3 === 1 ? mix(sill, d, .46) : recess);
+            if (p.depth !== 'far') line(...inset[3], ...inset[2], sill);
+          }
+          if (shelf || !i || i === rows - 1) line(...facePoint(face, 0, lower), ...facePoint(face, 1, lower), sill);
+        }
+        if (bright) line(...face[0], ...face[1], sill);
+      }
+      if (roof) poly(roof, roofTone, edgeInk);
+      const near = left[1];
+      line(...near, ...foot, mix(c, d, table ? .27 : .49), activeInk.pressure * .28);
+    }
+    function paintWindow(p, c, s, d) {
+      const { x, y, w, h } = p, bevel = Math.max(1, Math.round(w * .09));
+      rect(x, y, w, h, s);
+      rect(x + bevel, y + bevel, w - bevel * 2, h - bevel * 2, mix(c, d, .63));
+      line(x + w / 2, y + bevel, x + w / 2, y + h - bevel, s);
+      line(x + bevel, y + h * .47, x + w - bevel, y + h * .47, s);
+      line(x - 2, y + h, x + w + 1, y + h, d);
+    }
     function roadRich(x, y, w, h, c, s, d) {
       const farL = x + w * .46, farR = x + w * .54;
       poly([[farL, y], [farR, y], [x + w, y + h], [x, y + h]], c, s);
       for (let i = 0; i < 3; i++) {
         const f = .78 + i * .06;
         rect(x + w / 2 + (i % 2 ? 1 : -1) * w * .16 * f, y + f * h, 2 + f * 2, 1, s);
+      }
+    }
+    function ribbonFramed(x, y, w, h, c, s, d, water) {
+      const far = Math.max(x + 2, Math.min(x + w - 2, plan.vanishing)), near = x + w / 2;
+      const edgeTone = mix(c, s, .64), grit = mix(c, d, .5), bend = (random() - .5) * w * (water ? .64 : .38);
+      for (let yy = 0; yy < h; yy++) {
+        const t = yy / Math.max(1, h - 1);
+        const center = far + (near - far) * t + Math.sin(t * Math.PI * 1.5) * bend * (1 - t);
+        const half = 1 + t ** (water ? 1.48 : 1.82) * w * .49;
+        const left = Math.max(x, Math.round(center - half)), right = Math.min(x + w - 1, Math.round(center + half));
+        rect(left, y + yy, right - left + 1, 1, c);
+        rect(left, y + yy, 1, 1, edgeTone); rect(right, y + yy, 1, 1, edgeTone);
+        const space = right - left - 2;
+        if (activeInk?.brush !== 'solid' && space > 2 && yy % (water ? 3 : 5) === 0) {
+          const length = Math.min(space, 2 + t * (water ? 17 : 8));
+          rect(left + 1 + random() * (space - length), y + yy, length, 1, water && random() > .68 ? d : grit);
+        }
       }
     }
     function ridgeRich(x, y, w, h, c, s, d, count, hang) {
@@ -755,11 +1395,41 @@
       for (let i = 0; i < n; i++) columnRich(x + i * (w - cw) / (n - 1), y + top + 5, cw, h - top - 9, c, s, d);
       rect(x - 3, y + h - 4, w + 6, 4, s); rect(x - 3, y + h - 4, w + 6, 1, d);
     }
-    function paintLayer(p) {
-      const { x, y, w, h, count, pattern } = p;
+    function paintLayer(layer) {
+      const broadBackWall = plan.framing && plan.view === 'interior' && layer.kind === 'wall' && layer.role === 'backdrop' &&
+        layer.w >= width * .78 && layer.y < plan.horizon;
+      if (broadBackWall && (cornerView || iso)) return;
+      let p = broadBackWall ? { ...layer, ...farWall } : layer;
+      if (plan.framing?.distance === 'distant' && (plan.layout === 'auto' || plan.layout?.mode === 'auto') &&
+          p.depth === 'far' && p.role === 'hero' && skylineKinds.has(p.kind)) {
+        const center = Math.max(0, Math.min(width - 1, Math.round(p.x + p.w / 2)));
+        const crest = crests[center], foot = p.y + p.h;
+        if (crest >= 0 && Math.abs(crest - foot) <= 26) p = { ...p, y: crest - p.h + 4 };
+      }
+      const { x, y, w, count, pattern } = p;
+      const { h } = p;
+      activeInk = plan.framing ? inkFor(p, framedLight.x) : undefined;
       const { c, s, d } = layerColors(p);
+      if (plan.framing && (p.kind === 'floor' || p.kind === 'light_rays')) return;
+      if (plan.framing && (p.kind === 'cloud' || p.kind === 'smoke')) { billows(p, c, s, d); return; }
+      if (plan.framing && p.ink) { drawInkShape(p, c, s, d); return; }
+      if (plan.framing && p.kind === 'window') { paintWindow(p, c, s, d); return; }
+      if (plan.framing && (['table', 'workbench', 'banquet_table', 'bookshelf'].includes(p.kind) ||
+          (cornerView || iso || plan.projection && (p.role === 'skyline' || plan.composition === 'corridor_depth')) &&
+          ['building', 'tower', 'arcology_block', 'shopfront', 'keep_tower', 'rust_tower', 'clock_tower'].includes(p.kind))) {
+        paintProjectedProp(p, c, s, d);
+        return;
+      }
       if (richerDraw && Grammar.shouldPaint(p, richerDraw, allKinds)) {
         Grammar.paintScenery(p, { c, s, d, accent: plan.accent, light: plan.light, foliage: ((plan.accents || []).find(a => a.usage === 'vegetation') || {}).color || mixHex(plan.accent || d, '#3a7a38', .45), lighting: plan.lighting }, { rect, line, poly, ellipse, mixHex, lumaOf, hash, litLeft, ctx, width, height });
+        return;
+      }
+      if (plan.framing && (p.kind === 'mountain' || p.kind === 'ridge')) {
+        terrainFramed(p, c, s, d);
+        return;
+      }
+      if (plan.framing && (p.kind === 'road' || p.kind === 'river' && !ditherTargetsOn.includes('water'))) {
+        ribbonFramed(x, y, w, h, c, s, d, p.kind === 'river');
         return;
       }
       if (richerDraw) {
@@ -786,6 +1456,18 @@
         return;
       }
       switch (p.kind) {
+        case 'ceiling': {
+          const center = Math.min(x + w * .78, Math.max(x + w * .22, plan.vanishing));
+          const vault = [[x, y], [x+w, y], [x+w, y+h],
+            [x+w*.84, y+h*.82], [center, y+h*.53], [x+w*.16, y+h*.82], [x, y+h]];
+          poly(vault, s, plan.shadow);
+          const inset = vault.slice(2).map(([xx, yy]) => [xx, yy - h * .17]);
+          const face = [[x, y], [x+w, y], ...inset];
+          poly(face, c);
+          for (let i = 1; i < inset.length; i++) line(...inset[i-1], ...inset[i], mix(c, d, .25));
+          break;
+        }
+        case 'smoke': billows(p, c, s, d); break;
         case 'cloud': {
           const lobes = [];
           for (let i = 0; i < count + 3; i++) lobes.push({ x: x + i * w / (count + 3) - w / (count + 3),
@@ -841,6 +1523,7 @@
         case 'stars':
           for (let i = 0; i < count * 8; i++) { const xx = x + random() * w, yy = y + random() * h; rect(xx, yy, 1, 1, i % 3 ? c : d); if (i % 17 === 0) { line(xx - 2, yy, xx + 2, yy, d); line(xx, yy - 2, xx, yy + 2, d); } } break;
         case 'wall':
+          if (plan.framing && pattern === 'cracked') { ruinedWall(x, y, w, h, c, s, d); break; }
           rect(x, y, w, h, 0); rect(x + 1, y + 1, w - 2, h - 2, c);
           texture(x + 2, y + 2, w - 4, h - 4, pattern, s, d);
           line(x, y, x + w - 1, y, d); line(x, y + h - 1, x + w - 1, y + h - 1, s); break;
@@ -923,9 +1606,26 @@
           rect(x + w * .4, y + h * .25, w * .2, h * .2, d); break;
         case 'fresco':
         case 'mosaic':
+          if (plan.framing && p.kind === 'mosaic' && p.role === 'ground') {
+            const scale = Math.max(.16, Math.min(1, (y - plan.horizon + 2) / Math.max(1, y + h - plan.horizon)));
+            const project = edge => plan.vanishing + (edge - plan.vanishing) * scale;
+            const points = [[project(x), y], [project(x + w), y], [x + w, y + h], [x, y + h]];
+            const tessera = mix(c, d, .38);
+            poly(points, c, s, (xx, yy, left, right) => {
+              const edge = Math.min(xx - left, right - xx, yy - y, y + h - yy);
+              return edge < 2 ? d : ((xx + yy * 2) % 7 < 3 && (yy - y) % 4 < 2 ? tessera : c);
+            });
+            break;
+          }
           rect(x, y, w, h, s); rect(x + 2, y + 2, w - 4, h - 4, c);
           for (let i = 1; i <= count; i++) { const xx = x + i * w / (count + 1); ellipse(xx - 2, y + h * .22, 4, 4, d); poly([[xx - 2, y + h * .4], [xx + 2, y + h * .4], [xx + 5, y + h * .8], [xx - 5, y + h * .8]], d, s); }
           if (p.kind === 'mosaic') for (let xx = x + 2; xx < x + w - 2; xx += 3) for (let yy = y + 2; yy < y + h - 2; yy += 3) rect(xx, yy, 1, 1, s); break;
+        case 'channel': {
+          const near = x + w * .5, far = plan.vanishing + (near - plan.vanishing) * .24;
+          poly([[far - w * .1, y], [far + w * .1, y], [x + w, y + h], [x, y + h]], s);
+          line(far + w * .1, y, x + w, y + h, d, activeInk?.pressure * .25);
+          break;
+        }
         case 'sun': case 'moon': ellipse(x, y, w, h, c); if (p.kind === 'moon') ellipse(x + w * .3, y - 1, w, h, s); break;
         case 'mist':
           for (let i = 0; i < count + 3; i++) rect(x + random() * w * .25, y + random() * h, w * (.5 + random() * .5), 1, i % 2 ? c : d); break;
@@ -937,13 +1637,16 @@
       }
       if (ditherTargetsOn.includes('water') && (p.kind === 'pool' || p.kind === 'river')) ditherWaterLayer(p, c, s, d);
     }
+    const skyPriority = p => p.depth === 'far' && (p.role === 'sky' || ['sun', 'moon', 'stars', 'cloud'].includes(p.kind));
     const ordered = orderLayers(plan.layers);
+    if (plan.framing) ordered.sort((a, b) => Number(skyPriority(b)) - Number(skyPriority(a)));
     const banded = ordered.some(p => p.depth) || (plan.details || []).some(d => d.depth);
     if (!banded) { for (const p of ordered) paintLayer(p); applyDetails(null); }
     else for (const band of depthBands) {
       for (const p of ordered) if ((p.depth || 'mid') === band) paintLayer(p);
       applyDetails(band);
     }
+    if (plan.framing) return ctx.canvas;
     const richer = !!(plan.detailLevel || plan.materials || plan.accents || plan.details || plan.dither
       || plan.layers.some(p => p.material || p.variant || p.depth || p.steps));
     const preLight = richer && ctx.getImageData ? ctx.getImageData(0, 0, width, height) : null;
@@ -1010,52 +1713,33 @@
     }
     if (pixelOn && plan.palette && ctx.getImageData) {
       const img = ctx.getImageData(0, 0, width, height);
-      const base = Catalog.PALETTES[plan.palette] || [plan.sky, plan.ground, plan.stone, plan.shadow, plan.light, plan.accent];
-      if (richer) {
-        const extra = [];
-        for (const a of plan.accents || []) if (a && a.color) extra.push(punchHex(typeof a.color === 'number' ? palette[a.color] : a.color, 1.45, 1.22));
-        for (const c of [plan.accent, plan.light]) if (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)) extra.push(punchHex(c, 1.2, 1.12));
-        for (const p of plan.layers) if (['dunes', 'road', 'sandstorm'].includes(p.kind) && typeof p.color === 'string') extra.push(p.color, p.shade, p.detail);
-        pixelateRich(img.data, width, height, extra.concat(base), 2);
-      } else {
-        Catalog.pixelate(img.data, width, height, base, 2);
+      const pixels = new Uint32Array(img.data.buffer, img.data.byteOffset, width * height);
+      for (let y = 0; y < height; y += 2) for (let x = 0; x < width; x += 2) {
+        const i = y * width + x;
+        pixels[i + 1] = pixels[i + width] = pixels[i + width + 1] = pixels[i];
       }
       ctx.putImageData(img, 0, 0);
     }
     return ctx.canvas;
   }
-  const BAYER16 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-  function rampPaletteRich(colors) {
-    const out = [[0, 0, 0]], seen = new Set(['0,0,0']);
-    const push = rgb => {
-      const row = rgb.map(v => Math.max(0, Math.min(255, Math.round(v)))), key = row.join(',');
-      if (!seen.has(key)) { seen.add(key); out.push(row); }
-    };
-    const tones = (hex, ks) => {
-      const rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-      for (const k of ks) push(rgb.map(v => k > 1 ? v + (255 - v) * (k - 1) : v * k));
-    };
-    const list = colors.filter(Boolean).map(c => typeof c === 'number' ? palette[c] : c);
-    // Accents first so their hues and bright highlights are never sliced off.
-    for (const hex of list.slice(0, 4)) tones(hex, [0.7, 1, 1.28, 1.5]);
-    for (const hex of list.slice(4, 12)) tones(hex, [0.5, 1, 1.28]);
-    return out.slice(0, 28);
-  }
-  function pixelateRich(data, w, h, colors, factor = 2) {
-    const pal = rampPaletteRich(colors), lw = Math.floor(w / factor), lh = Math.floor(h / factor), low = new Uint8ClampedArray(lw * lh * 3);
-    for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) {
-      let r = 0, g = 0, b = 0, n = 0;
-      for (let j = 0; j < factor; j++) for (let i = 0; i < factor; i++) { const k = ((y * factor + j) * w + x * factor + i) * 4; r += data[k]; g += data[k + 1]; b += data[k + 2]; n++; }
-      const t = (BAYER16[(y % 4) * 4 + x % 4] / 16 - .5) * 22;
-      const want = [r / n + t, g / n + t, b / n + t];
-      let best = pal[0], bd = Infinity;
-      for (const p of pal) { const d = (p[0] - want[0]) ** 2 * .3 + (p[1] - want[1]) ** 2 * .59 + (p[2] - want[2]) ** 2 * .11; if (d < bd) { bd = d; best = p; } }
-      low.set(best, (y * lw + x) * 3);
+  function roomLight(plan, skyLight) {
+    const window = ['interior', 'cavern'].includes(plan.view) && plan.layers.find(p => ['window', 'tracery_window', 'light_rays'].includes(p.kind));
+    if (window) {
+      const x = window.x + window.w / 2;
+      return { x, beam: { x, y: Math.min(172, Math.max(plan.horizon + 15, window.y + window.h + 8)),
+        spread: Math.max(7, Math.min(34, window.w * .46)), drift: x <= plan.vanishing ? 1 : -1 } };
     }
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const s = (Math.min(lh - 1, Math.floor(y / factor)) * lw + Math.min(lw - 1, Math.floor(x / factor))) * 3, k = (y * w + x) * 4;
-      data[k] = low[s]; data[k + 1] = low[s + 1]; data[k + 2] = low[s + 2]; data[k + 3] = 255;
+    if (skyLight) return { x: skyLight.x + skyLight.w / 2 };
+    if (['candle_pools', 'torch_flicker', 'lamp_reading', 'crystal_glow', 'lava_underglow', 'twin_braziers', 'chandelier_glow'].includes(plan.lighting)) {
+      const source = plan.layers.find(p => ['brazier', 'lantern', 'campfire', 'crystal', 'lava', 'chandelier'].includes(p.kind));
+      if (source) {
+        const x = source.x + source.w / 2;
+        return { x, pool: { x, y: Math.max(plan.horizon + 18, Math.min(183, source.y + source.h + 7)),
+          radius: Math.max(34, Math.min(72, source.w + 27)) } };
+      }
     }
+    if (plan.lighting === 'golden_hour' || plan.lighting === 'moonlit') return { x: plan.lighting === 'golden_hour' ? 295 : 60 };
+    return { x: plan.vanishing };
   }
   function lightingPass(ctx, plan) {
     const img = ctx.getImageData(0, 0, width, height), d = img.data, L = plan.lighting;
@@ -1073,5 +1757,6 @@
     }
     ctx.putImageData(img, 0, 0);
   }
-  return { width, height, palette, kinds, catalogKinds, allKinds, patterns, materialNames, detailLevels, rampSteps, accentUsages, depthBands, stampTypes, variantNames, shadeRamp, validate, hash, paint, description, grammar: Grammar };
+  return { width, height, palette, kinds, framedKinds, catalogKinds, allKinds, patterns, materialNames, detailLevels, rampSteps, accentUsages, depthBands, rasterVersion,
+    framingEmphases, subjectDistances, projections, brushes, inkPlanPattern, stampTypes, variantNames, shadeRamp, validate, hash, paint, description, grammar: Grammar };
 });

@@ -6,6 +6,7 @@
 const fs = require('fs');
 const { spawnSync } = require('child_process');
 const path = require('path');
+const Timing = require('../retort/sidMusicTiming');
 
 if (process.argv.length < 4) {
   console.error('Usage: node renderSid_poke.js <input.json> <output.asm>');
@@ -47,6 +48,8 @@ function sr(s,r){ return ((s & 0xF) << 4) | (r & 0xF); }
 // tempo → frames-per-beat at 50Hz
 const bpm = song.bpm;
 assert(ALLOWED.BPM.includes(bpm), 'bpm missing/invalid');
+const expressive = song.plan?.tempo !== undefined;
+const tempo = expressive ? Timing.timeline(song.plan.tempo, song.plan.bars) : null;
 const ticksPerBeat = Math.max(1, Math.round((50*60)/bpm));
 // durations: 4=quarter, 8=eighth, 16=sixteenth
 function ticksFor(d){
@@ -69,7 +72,7 @@ assert(roles.has('LEAD') && roles.has('BASS') && roles.has('ARP_OR_DRUMS'), 'mus
 // ---------- voice data: tracker-style PATTERNS + ORDER lists ----------
 // New format (preferred): voice.patterns = [[{note,octave,duration,chord?,wave?}...], ...] and voice.order = [patternIndex,...]
 // Old format still accepted: voice.pattern (flat) or voice.patternSections; it is chunked into patterns.
-// There is no song-length cap any more: an order list can hold up to 254 entries and patterns are reused.
+// Order lists reuse patterns and reserve room for a full long-form score.
 function validateEvent(ev, vi, i){
   if (ev && ev.cmd) { // zero-time command steps: instrument change or filter setting
     assert(ev.cmd==='inst' || ev.cmd==='filter', `voice ${vi} step ${i} unknown cmd ${ev.cmd}`);
@@ -83,6 +86,8 @@ function validateEvent(ev, vi, i){
   const oct = Number(ev.octave);
   assert(isRest ? true : ALLOWED.OCT.includes(oct), `voice ${vi} step ${i} octave invalid`);
   assert(ALLOWED.DUR.includes(Number(ev.duration)), `voice ${vi} step ${i} duration invalid`);
+  if (ev.ring !== undefined) assert(expressive && vi === 2 && ev.ring === true && !isRest && !ev.wave, 'Ring modulation requires a pitched third-voice event.');
+  if (ev.staccato !== undefined) assert(expressive && ev.staccato === true && !isRest && Number(ev.duration) !== 16, 'Staccato requires a pitched event longer than a sixteenth.');
 }
 function collectPatternsStrict(v, vi){
   if (Array.isArray(v.patterns) && Array.isArray(v.order) && v.patterns.length && v.order.length){
@@ -114,6 +119,7 @@ function voiceTablesStrict(v, vi){
   assert(Number.isInteger(v.filter.cutoff) && v.filter.cutoff>=0 && v.filter.cutoff<=2047, `voice ${vi} filter.cutoff invalid`);
   assert(Number.isInteger(v.filter.resonance) && v.filter.resonance>=0 && v.filter.resonance<=15, `voice ${vi} filter.resonance invalid`);
   const { patterns, order } = collectPatternsStrict(v, vi);
+  assert(v.cents === undefined || expressive && Number.isInteger(v.cents) && Math.abs(v.cents) <= 12, 'Invalid oscillator tuning in cents.');
   return {
     patterns, order,
     AD: ad((v.adsr.attack|0), (v.adsr.decay|0)),
@@ -121,7 +127,8 @@ function voiceTablesStrict(v, vi){
     CTRL_BASE: ctrlBase(v.waveform),
     // PW is initialised for every voice so a later instrument change to PULSE is audible
     PW: isPulse ? (v.pulseWidth|0) : 2048,
-    PWM: isPulse ? Math.max(0, Math.min(255, Number(v.pwmSpeed)|0)) : 0,   // optional pulse-width sweep
+    PWM: isPulse || expressive ? Math.max(0, Math.min(255, Number(v.pwmSpeed)|0)) : 0,
+    cents: v.cents ?? 0,
     VIB: !!v.vibrato,                                                        // optional delayed vibrato (lead)
     _filter: { type: v.filter.type, cutoff: v.filter.cutoff|0, resonance: v.filter.resonance|0 }
   };
@@ -132,6 +139,15 @@ const freqWords=[]; for(let o=2;o<=6;o++){ for(let i=0;i<12;i++){ freqWords.push
 const freqLo=freqWords.map(w=>w&0xFF), freqHi=freqWords.map(w=>w>>8);
 
 const vT = song.voices.map(voiceTablesStrict);
+const frequencyTable = (voice, byte) => 'freq_' + byte + (vT[voice].cents ? '_v' + voice : '');
+const tunedTables = vT.map(({cents}, voice) => {
+  if (!cents) return null;
+  const words = [];
+  for (let octave=2;octave<=6;octave++) for (const pitch of NOTE) {
+    words.push(sidWord(hz(pitch,octave)*Math.pow(2,cents/1200)));
+  }
+  return { voice, words };
+});
 
 // chord-shape table for per-frame arpeggios (voice 3). Shape 0 = none; shape k lives at offset k*3.
 const arpShapes = [[0,0,0]]; const shapeKey = new Map();
@@ -145,8 +161,9 @@ function shapeOffset(chord){
 // Identical patterns (across all voices) are stored once.
 const PAT_BYTES = []; const patKey = new Map(); const VOICE_PATS = [];
 const ORDERS = vT.map((t, vi) => {
-  const localToGlobal = t.patterns.map(p => {
+  function encode(p, startUnit) {
     const bytesArr = [];
+    let unit = startUnit;
     for (const ev of p) {
       if (ev.cmd === 'inst') { const q = ev.adsr; bytesArr.push(0xFD, ad(q.attack,q.decay), sr(q.sustain,q.release), ctrlBase(ev.waveform)); continue; }
       if (ev.cmd === 'filter') {
@@ -156,21 +173,33 @@ const ORDERS = vT.map((t, vi) => {
       }
       const rest = String(ev.note).toUpperCase()==='REST';
       const fidx = rest ? 0xFF : (Math.max(2,Math.min(5,ev.octave|0))-2)*12 + nIdx(ev.note);
-      bytesArr.push(fidx, ticksFor(ev.duration|0), (vi===2 && !rest) ? shapeOffset(ev.chord) : 0,
-                    (vi===2 && !rest && String(ev.wave||'').toUpperCase()==='NOISE') ? 0x80 : 0);
+      const end = unit + 16 / ev.duration;
+      assert(!tempo || end <= song.plan.bars * 16, 'Voice exceeds the tempo map.');
+      const ticks = tempo ? Timing.atUnit(tempo,end)-Timing.atUnit(tempo,unit) : ticksFor(ev.duration|0);
+      const wave = vi===2 && !rest && String(ev.wave||'').toUpperCase()==='NOISE' ? 0x80 : ev.ring ? 0x14 : 0;
+      bytesArr.push(fidx, ticks, (vi===2 && !rest) ? shapeOffset(ev.chord) : 0, wave | (ev.staccato ? 2 : 0));
+      unit = end;
     }
     bytesArr.push(0xFE);
     const k = bytesArr.join(',');
     if (!patKey.has(k)) { patKey.set(k, PAT_BYTES.length); PAT_BYTES.push(bytesArr); }
-    return patKey.get(k);
+    return { global: patKey.get(k), endUnit: unit };
+  }
+  let position = 0;
+  const legacy = tempo ? null : t.patterns.map(pattern => encode(pattern,0).global);
+  const globals = legacy ? t.order.map(i => legacy[i]) : t.order.map(i => {
+    const encoded = encode(t.patterns[i],position);
+    position = encoded.endUnit;
+    return encoded.global;
   });
-  // per-voice pattern table (order entries index it; up to 255 patterns per voice, storage shared across voices)
+  assert(!tempo || position === song.plan.bars*16, 'Voice does not fill the tempo map.');
+  // Store identical pattern bodies once, including across voices.
   const used = []; const usedIdx = new Map();
-  const order = t.order.map(i => { const g = localToGlobal[i]; if (!usedIdx.has(g)) { usedIdx.set(g, used.length); used.push(g); } return usedIdx.get(g); });
-  assert(used.length <= 255, `voice ${vi} has too many unique patterns (${used.length}, max 255)`);
+  const order = globals.map(g => { if (!usedIdx.has(g)) { usedIdx.set(g, used.length); used.push(g); } return usedIdx.get(g); });
   VOICE_PATS[vi] = used;
   return order;
 });
+const WIDE_ORDER = VOICE_PATS.some(patterns=>patterns.length>255);
 const HAS_ARP = arpShapes.length > 1;
 // subtune start points: order positions where every voice begins a command-only pattern (a movement start)
 const isCmdOnly = (vi, pos) => { const pat = vT[vi].patterns[vT[vi].order[pos]]; return Array.isArray(pat) && pat.length && pat.every(ev => ev && ev.cmd); };
@@ -179,6 +208,17 @@ for (let pos = 1; pos < vT[0].order.length && SUBTUNE_STARTS.length < 32; pos++)
   if ([0,1,2].every(vi => pos < vT[vi].order.length && isCmdOnly(vi, pos))) SUBTUNE_STARTS.push(pos);
 }
 const HAS_VIB = vT[0].VIB;
+const START_OFFSETS = SUBTUNE_STARTS.map(position=>position*(WIDE_ORDER?2:1));
+
+function wideOrder(i) {
+  const refs=ORDERS[i].flatMap(index=>{
+    const label='pat'+VOICE_PATS[i][index];
+    return ['<'+label,'>'+label];
+  }).concat(['$00','$00']);
+  const lines=[];
+  for(let offset=0;offset<refs.length;offset+=24)lines.push('.byte '+refs.slice(offset,offset+24).join(','));
+  return `v${i}_order: ${lines.join('\n')}`;
+}
 // ---------- derive global filter from per-voice wishes ----------
 function deriveFilterGlobal(vtab) {
   // $D418 bits 4..6: LP/BP/HP, low nibble: volume
@@ -290,9 +330,9 @@ v${i}_pwset:
   BEQ v${i}_trig
   ; hard-restart style gap - release gate one frame before the next note
   LDA v${i}_ticks
-  CMP #$01
+  CMP ${expressive ? `v${i}_gateoff` : '#$01'}
   BNE v${i}_skip
-  LDA v${i}_ctrl_base
+  LDA v${i}_ctrl_${expressive ? 'note' : 'base'}
   AND #$FE
   STA V${i}_CTRL
 v${i}_skip:
@@ -303,8 +343,27 @@ v${i}_read:
   LDA (${ZP}),Y
   CMP #$FE
   BNE v${i}_chk
-  ; end of pattern - advance the 16-bit order pointer, FF loops to the start
-  INC ZO${i}
+  ; end of pattern - advance the 16-bit order pointer
+  ${WIDE_ORDER ? `CLC
+  LDA ZO${i}
+  ADC #$02
+  STA ZO${i}
+  BCC v${i}_ordok
+  INC ZO${i}+1
+v${i}_ordok:
+  LDY #$01
+  LDA (ZO${i}),Y
+  BNE v${i}_setpat
+  LDA #<v${i}_order
+  STA ZO${i}
+  LDA #>v${i}_order
+  STA ZO${i}+1
+  LDA (ZO${i}),Y
+v${i}_setpat:
+  STA ${ZP}+1
+  DEY
+  LDA (ZO${i}),Y
+  STA ${ZP}` : `INC ZO${i}
   BNE v${i}_ordok
   INC ZO${i}+1
 v${i}_ordok:
@@ -322,7 +381,7 @@ v${i}_setpat:
   LDA v${i}_pat_lo,x
   STA ${ZP}
   LDA v${i}_pat_hi,x
-  STA ${ZP}+1
+  STA ${ZP}+1`}
   LDY #$00
   JMP v${i}_read
 v${i}_chk:
@@ -371,20 +430,20 @@ v${i}_have:
   BEQ v${i}_rest
   TAX
   STX v${i}_base
-  LDA freq_lo,x
+  LDA ${frequencyTable(i,'lo')},x
   STA V${i}_FLO
-  LDA freq_hi,x
+  LDA ${frequencyTable(i,'hi')},x
   STA V${i}_FHI
   LDA v${i}_ctrl_base
   ORA #$01
-  STA V${i}_CTRL
+  STA ${expressive ? `v${i}_ctrl_note` : `V${i}_CTRL`}
 ${i===0 ? `  LDA #$00
   STA v0_vibt
 ` : ''}  JMP v${i}_dur
 v${i}_rest:
   LDA v${i}_ctrl_base
   AND #$FE
-  STA V${i}_CTRL
+  STA ${expressive ? `v${i}_ctrl_note` : `V${i}_CTRL`}
 v${i}_dur:
   INY
   LDA (${ZP}),Y
@@ -395,7 +454,24 @@ ${i===2 ? `  LDA (${ZP}),Y
   LDA #$00
   STA v2_arppos
 ` : ''}  INY
-${i===2 ? `  LDA (${ZP}),Y
+${expressive ? `  LDA #$01
+  STA v${i}_gateoff
+  LDA (${ZP}),Y
+  AND #$02
+  BEQ v${i}_fullgate
+  LDA v${i}_ticks
+  LSR
+  STA v${i}_gateoff
+v${i}_fullgate:
+  LDA (${ZP}),Y
+  AND #$FC
+  BEQ v${i}_plain
+  ORA #$01
+  STA v${i}_ctrl_note
+v${i}_plain:
+  LDA v${i}_ctrl_note
+  STA V${i}_CTRL
+` : i===2 ? `  LDA (${ZP}),Y
   BEQ v2_nowave
   ORA #$01
   STA V2_CTRL
@@ -441,9 +517,9 @@ fs_done:
   CLC
   ADC v2_base
   TAY
-  LDA freq_lo,y
+  LDA ${frequencyTable(2,'lo')},y
   STA V2_FLO
-  LDA freq_hi,y
+  LDA ${frequencyTable(2,'hi')},y
   STA V2_FHI
   LDX v2_arppos
   INX
@@ -463,33 +539,33 @@ arp_done:
   AND #$07
   TAX
   LDY v0_base
-  LDA freq_hi,y
+  LDA ${frequencyTable(0,'hi')},y
   STA v0_vdelta
   LDA vib_dir,x
   BEQ vib_base
   CMP #$01
   BNE vib_minus
   CLC
-  LDA freq_lo,y
+  LDA ${frequencyTable(0,'lo')},y
   ADC v0_vdelta
   STA V0_FLO
-  LDA freq_hi,y
+  LDA ${frequencyTable(0,'hi')},y
   ADC #$00
   STA V0_FHI
   JMP vib_done
 vib_minus:
   SEC
-  LDA freq_lo,y
+  LDA ${frequencyTable(0,'lo')},y
   SBC v0_vdelta
   STA V0_FLO
-  LDA freq_hi,y
+  LDA ${frequencyTable(0,'hi')},y
   SBC #$00
   STA V0_FHI
   JMP vib_done
 vib_base:
-  LDA freq_lo,y
+  LDA ${frequencyTable(0,'lo')},y
   STA V0_FLO
-  LDA freq_hi,y
+  LDA ${frequencyTable(0,'hi')},y
   STA V0_FHI
 vib_done:
 `;
@@ -499,14 +575,16 @@ vib_done:
 ; freq tables (octaves 2..6)
 freq_lo: .byte ${bytes(freqLo)}
 freq_hi: .byte ${bytes(freqHi)}
-arp_offs: .byte ${bytes(arpShapes.flat())}
+${expressive ? tunedTables.filter(Boolean).map(({voice,words}) =>
+  `${frequencyTable(voice,'lo')}: .byte ${bytes(words)}
+${frequencyTable(voice,'hi')}: .byte ${bytes(words.map(w=>w>>8))}`).join('\n')+'\n' : ''}arp_offs: .byte ${bytes(arpShapes.flat())}
 vib_dir:  .byte 0,1,1,0,0,2,2,0
 
-; order lists - pattern numbers - FF loops
-${[0,1,2].map(i=>`v${i}_order: .byte ${bytes(ORDERS[i].concat([0xFF]))}`).join('\n')}
+; order lists
+${[0,1,2].map(i=>WIDE_ORDER?wideOrder(i):`v${i}_order: .byte ${bytes(ORDERS[i].concat([0xFF]))}`).join('\n')}
 
 ; pattern pointer table
-${[0,1,2].map(i=>`v${i}_pat_lo: .byte ${byteList(VOICE_PATS[i].map(k=>'<pat'+k))}\nv${i}_pat_hi: .byte ${byteList(VOICE_PATS[i].map(k=>'>pat'+k))}`).join('\n')}
+${WIDE_ORDER?'':[0,1,2].map(i=>`v${i}_pat_lo: .byte ${byteList(VOICE_PATS[i].map(k=>'<pat'+k))}\nv${i}_pat_hi: .byte ${byteList(VOICE_PATS[i].map(k=>'>pat'+k))}`).join('\n')}
 
 ; patterns - 4 bytes per step - freq index or FF rest - ticks - arp shape - wave override - FE ends
 ${PAT_BYTES.map((b,k)=>`pat${k}: .byte ${bytes(b)}`).join('\n')}
@@ -515,8 +593,8 @@ ${PAT_BYTES.map((b,k)=>`pat${k}: .byte ${bytes(b)}`).join('\n')}
 filt_cut     .byte ${LIT(FCFG.cutHi)}
 filt_sweep   .byte 0
 song_no      .byte 0
-start_lo     .byte ${bytes(SUBTUNE_STARTS.map(x=>x&0xFF))}
-start_hi     .byte ${bytes(SUBTUNE_STARTS.map(x=>(x>>8)&0xFF))}
+start_lo     .byte ${bytes(START_OFFSETS.map(x=>x&0xFF))}
+start_hi     .byte ${bytes(START_OFFSETS.map(x=>(x>>8)&0xFF))}
 v0_pos       .byte 0
 v1_pos       .byte 0
 v2_pos       .byte 0
@@ -535,7 +613,7 @@ vol_base     .byte ${LIT(FCFG.volBase)}
 v0_ctrl_base .byte ${LIT(vT[0].CTRL_BASE)}
 v1_ctrl_base .byte ${LIT(vT[1].CTRL_BASE)}
 v2_ctrl_base .byte ${LIT(vT[2].CTRL_BASE)}
-${[0,1,2].map(i=>{ const pw=(vT[i].PW||0); return `v${i}_pwlo .byte ${LIT(pw&0xFF)}\nv${i}_pwhi .byte ${LIT(Math.max(2,Math.min(13,(pw>>8)&0x0F)))}\nv${i}_pwdir .byte 0`; }).join('\n')}
+${expressive ? vT.map((t,i)=>`v${i}_ctrl_note .byte ${LIT(t.CTRL_BASE)}\nv${i}_gateoff .byte 1`).join('\n')+'\n' : ''}${[0,1,2].map(i=>{ const pw=(vT[i].PW||0); return `v${i}_pwlo .byte ${LIT(pw&0xFF)}\nv${i}_pwhi .byte ${LIT(expressive ? (pw>>8)&0x0F : Math.max(2,Math.min(13,(pw>>8)&0x0F)))}\nv${i}_pwdir .byte 0`; }).join('\n')}
 `;
   return a;
 }
@@ -654,6 +732,12 @@ function emitInitBody({ includeIrq }) {
   LDA ${IMM(pwhi)}
   STA V${i}_PWHI
 `;
+      if (expressive && t.PWM) a += `  STA v${i}_pwhi
+  LDA ${IMM(pwlo)}
+  STA v${i}_pwlo
+  LDA #$00
+  STA v${i}_pwdir
+`;
     }
   }
 
@@ -670,12 +754,16 @@ function emitInitBody({ includeIrq }) {
   STA ZO${i}+1
   LDY #$00
   STY v${i}_pos
+  ${WIDE_ORDER ? `LDA (ZO${i}),Y
+  STA ZP${i}
+  INY
   LDA (ZO${i}),Y
+  STA ZP${i}+1` : `LDA (ZO${i}),Y
   TAX
   LDA v${i}_pat_lo,x
   STA ZP${i}
   LDA v${i}_pat_hi,x
-  STA ZP${i}+1
+  STA ZP${i}+1`}
   LDA #$01
   STA v${i}_ticks
 `;
@@ -810,6 +898,7 @@ let core = prg;
 if (!(core[0] === 0x00 && core[1] === 0x10)) {
   core = Buffer.concat([Buffer.from([0x00, 0x10]), core]);
 }
+if (WIDE_ORDER) assert(0x1000 + core.length - 2 <= 0xa000, 'SID score exceeds safe payload RAM.');
 
 // --- PSID v2 header (0x76 bytes), big-endian ---
 function writeAsciiPad(buf, off, len, s){

@@ -34,7 +34,7 @@ async function main() {
         Art.paint(ctx, record.plan, record.source);
         const modern = canvas.toDataURL('image/png'), pixels = ctx.getImageData(0, 0, Art.width, Art.height);
         pixels.data.set(require('../assets/retroGraphics').palettePixels(pixels.data, Art.width, Art.height)); ctx.putImageData(pixels, 0, 0);
-        record.rasters = { version: 1, source: record.source, modern, retro: canvas.toDataURL('image/png') };
+        record.rasters = { version: Art.rasterVersion(record.plan), source: record.source, modern, retro: canvas.toDataURL('image/png') };
       }
       let archive;
       if (job.stage === 'music' && artifact.music?.archive?.id) {

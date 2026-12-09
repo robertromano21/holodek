@@ -9,7 +9,8 @@ const Flags = require('./worldFlags');
 const DeathStory = require('./deathStory');
 const authoringScope = new (require('node:async_hooks').AsyncLocalStorage)();
 let active = null;
-const GENRES = ['fantasy', 'dark-fantasy', 'sci-fi', 'cyberpunk', 'post-apocalyptic', 'steampunk', 'western', 'modern', 'cosmic-horror', 'nautical', 'mythic', 'noir'];
+const BASE_GENRES = Object.freeze(['fantasy', 'dark-fantasy', 'sci-fi', 'cyberpunk', 'post-apocalyptic', 'steampunk', 'western', 'modern', 'cosmic-horror', 'nautical', 'mythic', 'noir']);
+const GENRES = [...BASE_GENRES];
 const ExpandedWorlds = require('./expandedWorlds');
 if (Flags.on('GENRE_EXPANSION')) GENRES.push(...Object.keys(ExpandedWorlds.rows));
 // Descriptive aliases -> canonical genre (seeds and bibles may use any of these words).
@@ -51,6 +52,14 @@ function setActive(bible) { active = bible && bible.kind === 'homebrew' ? bible 
 function attach(sharedState) { try { setActive(JSON.parse(sharedState.getRoomNameDatabase() || '{}')['0,0,0']?.setting || null); } catch { setActive(null); } return active; }
 // An explicit null scope isolates a fresh world from the running game's lore.
 const current = () => Flags.on('HOMEBREW') ? (authoringScope.getStore() ? authoringScope.getStore().bible : active) : null;
+function roomMusicSetting(room, world) {
+  const Kits = require('../assets/genreKits');
+  const homebrew = world?.kind === 'homebrew';
+  return {
+    campaign: homebrew ? 'homebrew' : 'cotg',
+    genre: Kits.genreOf(room.planarRealm?.genre) || (homebrew ? Kits.resolve(room, world).genre : 'dark-fantasy')
+  };
+}
 function startRoomProfile(b = current()) {
   if (!b) return null;
   const genre = module.exports.genreOf(b.genres?.[0]);
@@ -434,6 +443,8 @@ module.exports = { withDraft, validateRoster, localRoster, generateRoster, recen
 module.exports.isCotGPlay = () => !current() && !authoringScope.getStore() && !testMode;
 module.exports.visualDirection = visualDirection;
 Object.assign(module.exports,{startRoomProfile,applyStartRoom,campaignPlan,campaignCommunity});
+module.exports.roomMusicSetting = roomMusicSetting;
+module.exports.BASE_GENRES = BASE_GENRES;
 module.exports.validGmName=validGmName;
 
 // Legacy saves author their explanation once, before gameplay can spend a life.

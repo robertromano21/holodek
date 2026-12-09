@@ -12,7 +12,7 @@ function compactLogMessage(message, verbose = false) {
   return clean.slice(0, MAX_MESSAGE_LENGTH - 2048 - note.length) + note + clean.slice(-2048);
 }
 
-function installServerLogger(directory = path.join(__dirname, 'logs')) {
+function installServerLogger(directory = path.join(__dirname, 'logs'), { component } = {}) {
   const logPath = path.join(directory, 'server.log');
   const methods = ['log', 'info', 'warn', 'error', 'debug'];
   const originals = Object.fromEntries(methods.map(method => [method, console[method]]));
@@ -27,9 +27,10 @@ function installServerLogger(directory = path.join(__dirname, 'logs')) {
   }
 
   let enabled = true;
+  const source = component ? ` [${component} pid=${process.pid}]` : '';
   const write = (level, message) => {
     if (!enabled) return;
-    stream.write(`[${new Date().toISOString()}] [${level}] ${message}\n`);
+    stream.write(`[${new Date().toISOString()}] [${level}]${source} ${message}\n`);
   };
   stream.on('error', error => {
     enabled = false;

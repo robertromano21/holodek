@@ -6,8 +6,10 @@
   display: block; width: 100%; height: auto; max-width: 100%; margin: 0; image-rendering: pixelated;
 }
 #art-viewer-popup {
+  --art-viewer-width: calc(94vw / var(--game-ui-scale, 1));
+  --art-viewer-height: calc(94vh / var(--game-ui-scale, 1));
   position: fixed; inset: 0; margin: auto; transform: none; box-sizing: border-box;
-  width: min(900px, 92vw); height: fit-content; max-height: 92vh; overflow: auto;
+  width: min(900px, var(--art-viewer-width)); height: fit-content; max-height: var(--art-viewer-height); overflow: auto;
   padding: 12px; background: #080808; color: #eee; z-index: 20000;
   border: 6px solid #aaa; border-image: url('/assets/ui-pixel-frame.svg') 6 / 6px / 0 stretch;
   border-radius: 0; font: 10px/1.85 var(--game-ui-font, monospace); white-space: normal;
@@ -19,7 +21,7 @@
 #art-viewer-popup > img { display: block; max-width: 100%; width: 100%; height: auto; max-height: 65vh; object-fit: contain; image-rendering: pixelated; filter: none; }
 #art-viewer-popup p { margin: 12px 0 0; font-size: 9px; line-height: 1.9; }
 @media (max-width: 600px) {
-  #art-viewer-popup { width: 94vw; padding: 8px; }
+  #art-viewer-popup { padding: 8px; }
   #art-viewer-popup header strong { font-size: 9px; }
 }
 
@@ -28,11 +30,12 @@
 /* world1 fix (bug 5): the whole lightbox (art + description) fits the viewport. Flex column; the art scales to the
    space left (aspect kept, pixelated), the description scrolls, the header/close button stays visible. */
 dialog#art-viewer-popup.popup-container, #art-viewer-popup {
-  display: none; width: min(900px, 94vw) !important; max-width: 94vw !important; height: fit-content !important; max-height: 94vh !important;
+  display: none; width: min(900px, var(--art-viewer-width)) !important; max-width: var(--art-viewer-width) !important;
+  height: fit-content !important; max-height: var(--art-viewer-height) !important;
   overflow: hidden !important; top: 0 !important; left: 0 !important; transform: none !important;
 }
 dialog#art-viewer-popup[open] { display: flex !important; flex-direction: column; }
 #art-viewer-popup header { flex: none; position: sticky; top: 0; z-index: 3; background: #080808; }
-#art-viewer-popup > img { flex: 0 1 auto; min-height: 0; width: 100% !important; max-width: 100% !important; max-height: 58vh !important; height: auto; margin: 0 auto; object-fit: contain; image-rendering: pixelated; }
-#art-viewer-popup p { flex: 1 1 auto; min-height: 3em; max-height: 26vh; overflow-y: auto; font-size: 9px !important; }
-@media (max-height: 640px) { #art-viewer-popup > img { max-height: 48vh !important; } #art-viewer-popup p { max-height: 22vh; } }
+#art-viewer-popup > img { flex: 0 1 auto; min-height: 0; width: 100% !important; max-width: 100% !important; max-height: calc(58vh / var(--game-ui-scale, 1)) !important; height: auto; margin: 0 auto; object-fit: contain; image-rendering: pixelated; }
+#art-viewer-popup p { flex: 1 1 auto; min-height: 3em; max-height: calc(26vh / var(--game-ui-scale, 1)); overflow-y: auto; font-size: 9px !important; }
+@media (max-height: 640px) { #art-viewer-popup > img { max-height: calc(48vh / var(--game-ui-scale, 1)) !important; } #art-viewer-popup p { max-height: calc(22vh / var(--game-ui-scale, 1)); } }

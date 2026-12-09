@@ -9,6 +9,7 @@ const DEFAULTS = {
   ARCH_THEMES:true, ROOM_PIXEL:true, ART_CATALOG:true, LIBRARY_BOOKS:true, CAMPAIGN_BUILDER:true,
   HOMEBREW:true, GENRE_KITS:true, GENRE_LIGHTS:true, RANGED_COMBAT:true, GENRE_ARCH:true,
   CITY_SITES:false, GENRE_EXPANSION:false, ARCHITECTURE_EXPANSION:false, CITY_COMPLETE:false, TRADE_ROUTES:false,
+  ROOM_ART_COMPOSITION:true,
   // Living region (retort/livingRegion.js): on by default; disable with HOLODEK_LIVING_REGION=0.
   LIVING_REGION:true
 };

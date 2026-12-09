@@ -30,9 +30,45 @@ function inferRole(p, plan, heroKind) {
   return 'prop';
 }
 
+function frameScene(plan, layout) {
+  const layers = plan.layers.map(layer => ({ ...layer }));
+  if (plan.framing.emphasis === 'landmark' && plan.framing.distance === 'distant') {
+    const landmark = layers.find(p => p.role === 'hero' || p.kind === layout.hero);
+    if (landmark) {
+      const scale = Math.min(1, 44 / landmark.h, 104 / landmark.w);
+      const center = landmark.x + landmark.w / 2;
+      const base = Math.min(landmark.y + landmark.h, plan.horizon + 12);
+      landmark.h = Math.max(3, Math.round(landmark.h * scale));
+      landmark.w = Math.max(3, Math.round(landmark.w * scale));
+      landmark.x = Math.round(center - landmark.w / 2);
+      landmark.y = base - landmark.h;
+      landmark.depth = 'far';
+    }
+  }
+  if ((!plan.projection || plan.projection === 'one_point') && ['symmetrical_nave', 'corridor_depth'].includes(plan.composition)) {
+    const pillars = layers.filter(p => p.kind === 'pillar' && p.role === 'framing');
+    for (const side of [-1, 1]) {
+      const offset = p => p.x + p.w / 2 - plan.vanishing;
+      const row = pillars.filter(p => side * offset(p) > 0).sort((a, b) => Math.abs(offset(b)) - Math.abs(offset(a)));
+      if (row.length < 2) continue;
+      const front = row[0], frontOffset = offset(front);
+      const frontBase = Math.max(plan.horizon + 16, Math.min(200, front.y + front.h));
+      row.slice(1).forEach((pillar, index) => {
+        const scale = .66 ** (index + 1);
+        pillar.w = Math.max(3, Math.round(front.w * scale));
+        pillar.h = Math.max(3, Math.round(front.h * scale));
+        pillar.x = Math.round(plan.vanishing + frontOffset * scale - pillar.w / 2);
+        pillar.y = Math.round(plan.horizon + (frontBase - plan.horizon) * scale) - pillar.h;
+      });
+    }
+  }
+  return { ...plan, layers };
+}
+
 function applyLayout(plan) {
   const layout = normalize(plan && plan.layout);
   if (!layout) return plan;
+  if (plan.framing) return frameScene(plan, layout);
   const layers = plan.layers.map(p => Object.assign({}, p));
   const H = 200, W = 320;
   const horizon = plan.horizon || 110;

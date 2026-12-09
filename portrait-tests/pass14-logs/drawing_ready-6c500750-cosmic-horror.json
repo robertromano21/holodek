@@ -1,0 +1,10 @@
+{
+  "ts": "2026-12-01T22:40:21.404Z",
+  "phase": "drawing_ready",
+  "request": "6c500750-2e0e-45de-b37b-c2b8e8c605af",
+  "session": "c8addecf-4db8-4dc1-8491-b4874dbc330b",
+  "model": "gpt-6-luna",
+  "genre": "cosmic-horror",
+  "indoor": true,
+  "plan": {}
+}

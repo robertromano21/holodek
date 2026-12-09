@@ -20,7 +20,7 @@ const SCALES = Object.keys(MODES);
 
 // Progressions as scale-degree roots (0 = i). 'V' = major dominant (harmonic-minor colour).
 // Each has a 4-bar A progression and a 4-bar B (contrast) progression ending on a dominant/turnaround.
-const PROGRESSIONS = {
+const LEGACY_PROGRESSIONS = {
   epic_aeolian:   { modes:['minor','dorian'],      A:[0,5,2,6],  B:[5,6,3,'V'], label:'i-VI-III-VII (Aeolian epic)' },
   andalusian:     { modes:['minor','phrygian'],    A:[0,6,5,'V'],B:[3,0,5,'V'], label:'i-VII-VI-V Andalusian' },
   dark_cadence:   { modes:['minor','phrygian'],    A:[0,3,0,'V'],B:[5,3,1,'V'], label:'i-iv-i-V (harmonic minor)' },
@@ -36,6 +36,24 @@ const PROGRESSIONS = {
   dorian_rise:    { modes:['dorian'],              A:[0,1,3,0],  B:[2,3,6,4],   label:'i-ii-IV-i Dorian rise' },
   phrygian_march: { modes:['phrygian'],            A:[0,1,6,0],  B:[5,6,1,'V'], label:'i-bII-bVII-i Phrygian march' },
   plagal_hymn:    { modes:['major','mixolydian','lydian'], A:[0,3,0,4], B:[5,3,0,4], label:'I-IV-I-V hymn' },
+};
+const PROGRESSIONS = {
+  ...LEGACY_PROGRESSIONS,
+  major_turnaround: { modes:['major'], A:[0,5,3,4], B:[3,1,4,0], label:'I-vi-IV-V turnaround' },
+  major_fifths: { modes:['major'], A:[0,1,4,0], B:[5,1,4,0], label:'ii-V-I circle-of-fifths cadence' },
+  major_deceptive: { modes:['major'], A:[0,3,4,5], B:[5,3,4,5], label:'I-IV-V-vi deceptive answer' },
+  major_plagal: { modes:['major','mixolydian'], A:[0,5,3,0], B:[3,4,3,0], label:'IV-I plagal resolution' },
+  minor_fifths: { modes:['minor'], A:[0,1,'V',0], B:[5,3,'V',0], label:'i-ii(dim)-V-i minor cadence' },
+  western_horizon: { genre:'western', modes:['mixolydian'], A:[0,6,3,0], B:['Isus2',6,3,0], label:'I-bVII-IV-I open vista; suspended answer' },
+  western_mediant: { genre:'western', modes:['major','mixolydian'], A:[0,'bIII',3,0], B:[0,'bIII','Isus4',0], label:'I-bIII-IV-I chromatic lift; sus4 resolves to I' },
+  western_badlands: { genre:'western', modes:['minor'], A:[0,5,6,0], B:[0,6,5,0], label:'i-bVI-bVII-i badlands' },
+  western_border: { genre:'western', modes:['minor','phrygian'], A:[0,'bII',0,'bII'], B:[0,'I+','bII',0], label:'i-bII question; major-tonic flash and half-step close' },
+  scifi_orbit: { genre:'sci-fi', modes:['lydian'], A:[0,1,'Isus2',1], B:['Iquartal',1,'I7sharp11','Iquartal'], label:'Lydian I-II, quartal harmony and Lydian-dominant colour' },
+  scifi_whole_tone: { genre:'sci-fi', modes:['major','lydian'], A:['Iaug','IIaug','Iaug','IIaug'], B:['Iaug','bVIaug','IIaug','Iaug'], label:'whole-tone augmented triads without a dominant cadence' },
+  scifi_chromatic: { genre:'sci-fi', modes:['minor'], A:[0,'iiiRemote',0,'bviRemote'], B:['iMaj7','bviRemote',0,'iiiRemote'], label:'minor chromatic mediants and minor-major seventh' },
+  scifi_octatonic: { genre:'sci-fi', modes:['minor'], A:[0,'bIIdim','bVdim','I7'], B:['bVdim',0,'bIIdim','bVdim'], label:'octatonic diminished cells and suspended tension' },
+  cyberpunk_noir: { genre:'cyberpunk', modes:['minor'], A:['iAdd9','bVImaj7','iv7','V7sus4'], B:['iAdd9','iim7b5','V7sus4','iAdd9'], label:'minor add9, major/minor sevenths, half-diminished and suspended dominant' },
+  cyberpunk_chase: { genre:'cyberpunk', modes:['minor','phrygian'], A:[0,'bII',0,'bvii'], B:[0,'bII','bvii',0], label:'i-bII-i-bvii, dark industrial ostinato' },
 };
 
 // SID patches (renderer-legal values). pwmSpeed is an optional extra the renderers now honour.
@@ -68,7 +86,9 @@ const PATCHES = {
     soft_saw: {waveform:'SAW',pulseWidth:0,adsr:{attack:2,decay:7,sustain:3,release:4},filter:{type:'LP',cutoff:704,resonance:2},pwmSpeed:0},
   },
 };
-const BASS_STYLES = ['octave_pump','root_fifth','gallop','walking','pedal','lament','ostinato_fourth','syncopated','march','broken_tenths','sustained','tresillo','answering'];
+const BASS_STYLES = ['octave_pump','root_fifth','gallop','walking','pedal','lament','ostinato_fourth','syncopated','march','broken_tenths','sustained','tresillo','answering','oom_pah','driven_sixteenths'];
+const Expression = require('./sidMusicExpression');
+const Timing = require('./sidMusicTiming');
 // Mortacia / Sepulchra leitmotif (story theme): tonic, rising 5th, minor-6th sigh, falling back — film-score style
 // bold interval + lament. Rhythm: long-short-short, then a held resolution.
 const LEITMOTIF = { rhythm:[4,8,8,8,8,4], contour:[0,4,5,4,2,1] };
@@ -114,15 +134,40 @@ function detectMood(text) {
 
 // ---------- pitch helpers ----------
 function scalePcs(key, scale) { const t = NOTES.indexOf(key); return MODES[scale].map(d => (t+d)%12); }
+function melodyPcs(p) {
+  const tonic=NOTES.indexOf(p.key);
+  if(p.style==='western_campfire')return (MODES[p.scale][2]===4?[0,2,4,7,9]:[0,3,5,7,10]).map(d=>(tonic+d)%12);
+  if(Grammar.SCIFI_STYLES.includes(p.style)){
+    const collections={scifi_whole_tone:[0,2,4,6,8,10],scifi_octatonic:[0,1,3,4,6,7,9,10]};
+    if(collections[p.progression])return collections[p.progression].map(d=>(tonic+d)%12);
+  }
+  return scalePcs(p.key,p.scale);
+}
+const BORROWED = {
+  bII:[1,[0,4,7],''],bIII:[3,[0,4,7],''],Isus2:[0,[0,2,7],'sus2'],Isus4:[0,[0,5,7],'sus4'],
+  Iquartal:[0,[0,5,10],' quartal'],I7sharp11:[0,[0,4,6,10],'7(#11)'],Iaug:[0,[0,4,8],'aug'],IIaug:[2,[0,4,8],'aug'],
+  bVIaug:[8,[0,4,8],'aug'],iiiRemote:[4,[0,3,7],'m'],bviRemote:[8,[0,3,7],'m'],iMaj7:[0,[0,3,7,11],'m(maj7)'],
+  bIIdim:[1,[0,3,6],'dim'],bVdim:[6,[0,3,6],'dim'],I7:[0,[0,4,7,10],'7'],
+  iAdd9:[0,[0,3,7,14],'m(add9)'],bVImaj7:[8,[0,4,7,11],'maj7'],iv7:[5,[0,3,7,10],'m7'],
+  V7sus4:[7,[0,5,7,10],'7sus4'],iim7b5:[2,[0,3,6,10],'m7b5'],bvii:[10,[0,3,7],'m'],
+};
 // chord for a progression degree: triad stacked in thirds from the mode; 'V' = major dominant.
-function chordFor(deg, key, scale) {
+function chordFor(deg, key, scale, preserveDiminished = false) {
   const t = NOTES.indexOf(key), m = MODES[scale];
   if (deg === 'I+') { return { root:t, pcs:[t,(t+4)%12,(t+7)%12], degLabel:'I+' }; } // Picardy third
   if (deg === 'V') { const r = (t+7)%12; return { root:r, pcs:[r,(r+4)%12,(r+7)%12], degLabel:'V' }; }
+  if (Object.hasOwn(BORROWED,deg)) {
+    const [offset,intervals,suffix]=BORROWED[deg],root=(t+offset)%12;
+    return {root,pcs:intervals.map(d=>(root+d)%12),degLabel:deg,intervals,suffix};
+  }
   const pcs = [0,2,4].map(k => (t + m[(deg+k)%7] + (deg+k>=7?12:0))%12);
-  // keep fifth perfect when the mode yields a diminished one (more SID-idiomatic power chords)
-  if ((pcs[2]-pcs[0]+12)%12 === 6) pcs[2] = (pcs[0]+7)%12;
+  if (!preserveDiminished && (pcs[2]-pcs[0]+12)%12 === 6) pcs[2] = (pcs[0]+7)%12;
   return { root:pcs[0], pcs, degLabel:String(deg) };
+}
+const arrangedChord = (degree,key,scale) => chordFor(degree,key,scale,true);
+function chordSymbol({root,pcs,suffix}) {
+  const third=(pcs[1]-root+12)%12,fifth=(pcs[2]-root+12)%12;
+  return NOTES[root]+(suffix??(fifth===6?'dim':fifth===8?'aug':third===3?'m':''));
 }
 function midiToStep(midi, duration) { midi = Math.max(36, Math.min(83, midi)); return { note: NOTES[midi%12], octave: Math.floor(midi/12)-1, duration }; }
 const REST = d => ({ note:'REST', octave:0, duration:d });
@@ -197,8 +242,9 @@ function buildLead(ctx) {
   }
   function renderBar(barIdx, rhythm, contour, anchor, opts={}) {
     const ch = barsChords[barIdx];
-    const chordPcs = ch.pcs;
-    const allowed = Array.from(new Set(sc.concat(chordPcs)));
+    const matching=ctx.melodyPcs&&ch.pcs.filter(pc=>ctx.melodyPcs.includes(pc));
+    const chordPcs=matching?.length?matching:ctx.melodyPcs||ch.pcs;
+    const allowed = ctx.melodyPcs||Array.from(new Set(sc.concat(chordPcs)));
     let pos = 0; const out = [];
     rhythm.forEach((d, i) => {
       let m = degMidi(anchor, contour[i % contour.length] + (opts.shift||0));
@@ -219,7 +265,7 @@ function buildLead(ctx) {
       // next chord/scale tone in the intended direction
       if (out.length && m === out[out.length-1].midi && i > 0 && contour[i % contour.length] !== contour[(i-1) % contour.length]) {
         const dir = contour[i % contour.length] > contour[(i-1) % contour.length] ? 1 : -1;
-        const pool = strong ? chordPcs : sc;
+        const pool = strong ? chordPcs : ctx.melodyPcs||sc;
         let k = m + dir; while (!pool.includes(((k%12)+12)%12)) k += dir;
         m = inRange(k, LO, HI);
       }
@@ -228,14 +274,35 @@ function buildLead(ctx) {
     });
     // breathing: optional rest replaces a weak short note
     if (opts.breath && out.length > 4) { const k = out.length - 2; if (out[k].d !== 4) out[k].rest = true; }
-    // cadence: last note -> target pitch class, lengthened
+    if (opts.startPc != null) {
+      const start=out.find((note,i)=>!note.rest&&!opts.rests?.[i]);
+      if(start)start.midi=inRange(nearestPc(opts.startNear??start.midi,[opts.startPc]),LO-1,HI+1);
+    }
+    if (opts.approachPc != null) {
+      const last=out.findLast((note,i)=>!note.rest&&!opts.rests?.[i]);
+      if(last)last.midi=inRange(nearestPc(last.midi,[opts.approachPc]),LO,HI);
+    }
     if (opts.endPc != null) {
       const last = out[out.length-1]; last.midi = inRange(nearestPc(last.midi, [opts.endPc]), LO, HI);
     }
     // smooth leaps > 7 semitones by octave folding toward previous
     for (let i=1;i<out.length;i++){ const a=out[i-1].midi; let b=out[i].midi; while (b-a>7 && b-12>=LO) b-=12; while (a-b>7 && b+12<=HI) b+=12; out[i].midi=b; }
+    if (ctx.phraseCells && opts.endPc != null) {
+      let remaining = 8;
+      for (let i=0;i<out.length && remaining;i++) {
+        let take = Math.min(U[out[i].d],remaining);
+        for (const d of [2,4,8,16]) while (take >= U[d]) {
+          steps.push(out[i].rest || opts.rests?.[i] ? REST(d) : midiToStep(out[i].midi,d));
+          take -= U[d];
+        }
+        remaining -= Math.min(U[out[i].d],remaining);
+      }
+      steps.push(midiToStep(out[out.length-1].midi,opts.breathe?4:2));
+      if(opts.breathe)steps.push(REST(4));
+      return out[out.length-1].midi;
+    }
     out.forEach((n,i) => steps.push(n.rest || opts.rests?.[i] ? REST(n.d) : midiToStep(n.midi, n.d)));
-    return out[out.length-1].midi;
+    return out.findLast((note,i)=>!note.rest&&!opts.rests?.[i])?.midi;
   }
   const tonicPc = NOTES.indexOf(key), fifthPc = (tonicPc+7)%12;
   if (ctx.compositionVersion === 3) {
@@ -249,17 +316,18 @@ function buildLead(ctx) {
       ostinato: [statement,statement,statement,answer,statement,statement,contrast,answer,contrast,contrast,statement,answer]
     }[ctx.phraseForm];
     const anchor = tonicMidi + (ctx.startHigh ? 4 : 0);
+    let previous;
     phrases.forEach((phrase,i) => {
-      if (!phrase) { steps.push(REST(1)); return; }
+      if (!phrase) { steps.push(REST(1)); previous=undefined; return; }
       if (i===(ctx.quoteIndex??8) && ctx.leitmotif==='quote') {
         renderBar(i,LEITMOTIF.rhythm,LEITMOTIF.contour,anchor); return;
       }
       if (i===(ctx.quoteIndex??8) && ctx.leitmotif==='vary') {
         renderBar(i,LEITMOTIF.rhythm,motifC,anchor); return;
       }
-      renderBar(i,phrase.rhythm,phrase.contour,anchor+(phrase===contrast?5:0),{
+      previous=renderBar(i,phrase.rhythm,phrase.contour,anchor+(phrase===contrast?5:0),{
         shift: i===1||i===5?ctx.seqStep:0, breath:i===6, rests:phrase.rests,
-        ...(ctx.phraseCells ? ctx.cadences[i] || {} : i===3?{endPc:fifthPc}:i===7?{endPc:tonicPc}:i===11?{endPc:barsChords[11].pcs[1]}:{})
+        ...(ctx.phraseCells ? {startNear:previous,...ctx.cadences[i]} : i===3?{endPc:fifthPc}:i===7?{endPc:tonicPc}:i===11?{endPc:barsChords[11].pcs[1]}:{})
       });
     });
     return steps;
@@ -305,13 +373,17 @@ function ensureMinSteps(steps, min = 0) { // pattern/order player has no 64-step
   return steps;
 }
 
-function buildBass(barsChords, style, r, sc) {
+function buildBass(barsChords, style, r, sc, followingChord) {
   const steps = [];
   barsChords.forEach((ch, i) => {
-    const next = barsChords[(i+1)%barsChords.length];
-    const R = inRange(36 + ch.root, 36, 47), F = R + 7, O = R + 12, T = nearestPc(R+3, ch.pcs);
+    const next = barsChords[i+1] || followingChord || barsChords[0];
+    const R = inRange(36 + ch.root, 36, 47), O = R + 12;
+    const F = followingChord ? R+(ch.pcs[2]-ch.root+12)%12 : R+7;
+    const T = followingChord ? R+(ch.pcs[1]-ch.root+12)%12 : nearestPc(R+3, ch.pcs);
     const nextR = inRange(36 + next.root, 36, 47);
-    const approach = nextR + (nextR > R ? -1 : 1) * (Math.abs(nextR-R) > 2 ? 2 : 1);
+    const approach = followingChord
+      ? next.root===ch.root ? R : nearestPc(nextR,ch.pcs)
+      : nextR + (nextR > R ? -1 : 1) * (Math.abs(nextR-R) > 2 ? 2 : 1);
     let bar;
     switch (style) {
       case 'octave_pump': bar = [R,O,R,O,R,O,R,O].map(m=>[m,8]); break;
@@ -400,8 +472,9 @@ function normalizePlan(plan, description, seedStr) {
   p.key = (NOTES.includes(String(p.key).toUpperCase()) && (p.compositionVersion===3 || r() < 0.33)) ? String(p.key).toUpperCase() : seededKey;
   // v2 uses mood bands; v3 already validates the full supported tempo set.
   p.bpm = (p.compositionVersion===3?BPM_ALLOWED.includes(Number(p.bpm)):M.bpm.includes(Number(p.bpm)) && r() < 0.6) ? Number(p.bpm) : pick(r, M.bpm);
-  const progOk = PROGRESSIONS[p.progression] && PROGRESSIONS[p.progression].modes.includes(p.scale) && (p.compositionVersion===3 || r() < 0.6);
-  if (!progOk) { const cands = Object.keys(PROGRESSIONS).filter(k => PROGRESSIONS[k].modes.includes(p.scale)); const pref = M.prog.filter(k=>cands.includes(k)); p.progression = pick(r, pref.length?pref:cands); }
+  const progressions = p.compositionVersion===3 ? PROGRESSIONS : LEGACY_PROGRESSIONS;
+  const progOk = progressions[p.progression]?.modes.includes(p.scale) && (p.compositionVersion===3 || r() < 0.6);
+  if (!progOk) { const cands = Object.keys(progressions).filter(k => progressions[k].modes.includes(p.scale)); const pref = M.prog.filter(k=>cands.includes(k)); p.progression = pick(r, pref.length?pref:cands); }
   p.leadPatch = PATCHES.LEAD[p.leadPatch] ? p.leadPatch : pick(r, M.lead);
   p.bassPatch = PATCHES.BASS[p.bassPatch] ? p.bassPatch : pick(r, M.bass);
   p.arpPatch  = PATCHES.ARP[p.arpPatch]   ? p.arpPatch  : pick(r, M.arp);
@@ -418,7 +491,8 @@ function normalizePlan(plan, description, seedStr) {
   const shaped = c.length >= 3 && (new Set(c).size >= 3 || c.some(x=>Math.abs(x)>=3));
   const base = p.leitmotif === 'main' && p.compositionVersion!==3 ? LEITMOTIF.contour : (shaped ? c : seededContour(r, n));
   p.motifContour = Array.from({length:n}, (_,i) => i < base.length ? base[i] : base[i % base.length] + (i >= base.length ? 1 : 0));
-  p.title = String(p.title || 'Room Theme').slice(0, 31);
+  p.title = String(p.title || 'Room Theme');
+  if(p.compositionVersion!==3)p.title=p.title.slice(0,31);
   return { p, r };
 }
 
@@ -446,18 +520,34 @@ function chantBar(ch, idx) { // martial modal chant: four quarter notes on chord
 // Build one 12-bar cycle (A, A', B) with the room's material; opts vary it for development.
 function buildCycle(p, r, prog, opts = {}) {
   if(p.performance){
-    const groups=Grammar.layout(p),cells=groups.flatMap(g=>g.cells),chords=[],cadences={};
+    const groups=opts.groups??Grammar.layout(p),cells=groups.flatMap(g=>g.cells),chords=[],cadences={};
     const source={S:{rhythm:p.motifRhythm,contour:p.motifContour,rests:p.motifRests},
       A:{rhythm:p.answerRhythm,contour:p.answerContour},C:{rhythm:p.contrastRhythm,contour:p.contrastContour}};
-    for(const group of groups){
-      const path=group.part==='B'?prog.B:prog.A;
-      group.cells.forEach((_,i)=>chords.push(chordFor(path[(p.performance.harmonicRhythm==='two_bars'?Math.floor(i/2):i)%path.length],p.key,p.scale)));
-      const end=chords.length-1,last=end===cells.length-1;
-      chords[end]=chordFor(last||group.part==='B'?0:['major','lydian','mixolydian'].includes(p.scale)?4:'V',p.key,p.scale);
-      if(last&&p.picardy)chords[end]=chordFor('I+',p.key,p.scale);
-      cadences[end]={endPc:chords[end].root};
+    const early=Grammar.EARLY_STYLES.includes(p.style),western=Grammar.WESTERN_STYLES.includes(p.style);
+    const floating=Grammar.SCIFI_STYLES.includes(p.style)||p.style==='cyberpunk_noir';
+    const collection=melodyPcs(p),restricted=collection.length!==7?collection:null;
+    for(const [index,group] of groups.entries()){
+      const final=group.start+group.cells.length===cells.length;
+      const closes=!opts.groups&&!floating&&(final||(early||western)&&index===1&&group.part==='B');
+      const degrees=group.degrees??Grammar.phraseHarmony(group.part==='B'?prog.B:prog.A,group.cells.length,p.scale,p.performance.harmonicRhythm,closes);
+      if(early&&closes&&p.scale==='phrygian')degrees[degrees.length-2]=1;
+      if(final&&!opts.groups&&p.picardy&&!floating)degrees[degrees.length-1]='I+';
+      const phrase=degrees.map(degree=>arrangedChord(degree,p.key,p.scale));
+      chords.push(...phrase);
+      const end=chords.length-1,close=chords[end],before=chords[end-1];
+      const tonic=NOTES.indexOf(p.key),leading=(tonic+11)%12;
+      const destination=floating?close.pcs[1]:close.root;
+      const endPc=(!restricted||restricted.includes(destination))?destination:close.pcs.find(pc=>restricted.includes(pc))??tonic;
+      cadences[end]={endPc,breathe:floating||(early||western)&&close.root===tonic};
+      const phrygian=(early&&p.scale==='phrygian'||p.style==='western_duel')&&close.root===tonic&&before.root===(tonic+1)%12;
+      const dominant=!restricted&&!floating&&before.root===(tonic+7)%12&&before.pcs[1]===leading&&before.root!==close.root&&close.pcs.includes(tonic);
+      if(cells[end-1]!=='-'&&cells[end]!=='-'&&(phrygian||dominant)){
+        cadences[end-1]={approachPc:phrygian?before.root:leading};
+        cadences[end].startPc=tonic;
+      }
     }
-    const lead=buildLead({compositionVersion:3,phraseCells:cells.map(c=>source[c]||null),cadences,quoteIndex:-1,
+    const phraseCells=groups.flatMap(group=>group.cells.map(c=>c==='V'?group.variant:source[c]||null));
+    const lead=buildLead({compositionVersion:3,phraseCells,cadences,quoteIndex:-1,melodyPcs:restricted,
       leitmotif:p.leitmotif,preserveContourExtrema:p.preserveContourExtrema,r,key:p.key,scale:p.scale,barsChords:chords,motifR:p.motifRhythm,motifC:p.motifContour,
       answerR:p.answerRhythm,answerC:p.answerContour,bR:p.contrastRhythm,bC:p.contrastContour,
       seqStep:opts.seqStep??p.sequenceStep,startHigh:!!opts.startHigh});
@@ -485,9 +575,10 @@ function arrangeFromPlan(plan, description = '', seedStr = '') {
 // One theme rendered as a full section list (used alone for single-theme songs, or as a movement of a suite).
 // opts: targetBars, intro (bool), coda (bool), maxDev, feel ('half'|'normal'|'driving'), counter (bool), raw (bool)
 function themeBody(p, r, opts = {}) {
-  if(p.performance)return Grammar.themeBody(p,r,opts,{buildCycle,buildBass,toBars,scalePcs,stepMidi,midiToStep,nearestPc,inRange,
-    REST,chordFor,octaveUp,sparseLead,developContour,arcs:ARRANGEMENT_ARCS,
-    loreQuote:()=>{const ch=chordFor(0,p.key,p.scale),rhythm=LEITMOTIF.rhythm,contour=p.leitmotif==='quote'?LEITMOTIF.contour:p.motifContour;
+  if(p.performance)return Grammar.themeBody(p,r,opts,{buildCycle,buildBass,toBars,scalePcs,melodyPcs,stepMidi,midiToStep,nearestPc,inRange,
+    keys:NOTES,progressions:PROGRESSIONS,arrangedChord,chordSymbol,
+    REST,octaveUp,ornament,sparseLead,developContour,arcs:ARRANGEMENT_ARCS,
+    loreQuote:()=>{const ch=arrangedChord(0,p.key,p.scale),rhythm=LEITMOTIF.rhythm,contour=p.leitmotif==='quote'?LEITMOTIF.contour:p.motifContour;
       return{chords:[ch],lead:toBars(buildLead({compositionVersion:3,phraseCells:[{rhythm,contour}],cadences:{},quoteIndex:-1,
         key:p.key,scale:p.scale,barsChords:[ch],motifR:rhythm,motifC:contour,seqStep:0,leitmotif:'none'}))};}});
   const authored = p.compositionVersion === 3;
@@ -500,7 +591,7 @@ function themeBody(p, r, opts = {}) {
 
   // --- material ---
   const main = buildCycle(p, r, prog, { startHigh, seqStep });                       // the loved 12-bar A A' B
-  const altProgs = Object.keys(PROGRESSIONS).filter(k => k !== p.progression && PROGRESSIONS[k].modes.includes(p.scale));
+  const altProgs = Object.keys(authored?PROGRESSIONS:LEGACY_PROGRESSIONS).filter(k => k !== p.progression && PROGRESSIONS[k].modes.includes(p.scale));
   const makeDev = (k) => {
     let developed=p;
     if(authored){
@@ -657,12 +748,12 @@ function arrangeSuite(plan, description = '', seedStr = '', lengthScale = 1) {
     const { p, r } = normalizePlan(tp, description, seedStr + '|' + role);
     p.key = NOTES[(homePc + shift + 12) % 12]; p.bpm = bpm;
     // keep themes harmonically distinct
-    if (usedProgs.has(p.progression)) { const c = Object.keys(PROGRESSIONS).filter(k => PROGRESSIONS[k].modes.includes(p.scale) && !usedProgs.has(k)); if (c.length) p.progression = pick(r, c); }
+    if (usedProgs.has(p.progression)) { const c = Object.keys(LEGACY_PROGRESSIONS).filter(k => PROGRESSIONS[k].modes.includes(p.scale) && !usedProgs.has(k)); if (c.length) p.progression = pick(r, c); }
     usedProgs.add(p.progression);
     if (role === 'mortacia' && ['major','lydian','mixolydian'].includes(p.scale)) {   // the fallen goddess's theme stays in a minor mode
       p.scale = pick(r, ['minor','dorian']);
-      const c = Object.keys(PROGRESSIONS).filter(k => PROGRESSIONS[k].modes.includes(p.scale) && !usedProgs.has(k));
-      p.progression = pick(r, c.length ? c : Object.keys(PROGRESSIONS).filter(k => PROGRESSIONS[k].modes.includes(p.scale)));
+      const c = Object.keys(LEGACY_PROGRESSIONS).filter(k => PROGRESSIONS[k].modes.includes(p.scale) && !usedProgs.has(k));
+      p.progression = pick(r, c.length ? c : Object.keys(LEGACY_PROGRESSIONS).filter(k => PROGRESSIONS[k].modes.includes(p.scale)));
       usedProgs.add(p.progression);
     }
     if (role === 'mortacia') { p.leitmotif = 'main'; p.motifRhythm = LEITMOTIF.rhythm.slice(); p.motifContour = LEITMOTIF.contour.slice(); p.picardy = true; }
@@ -741,56 +832,104 @@ function arrangeAuthoredSuite(plan,description,seedStr,lengthScale){
   const movements=[{role:'room',p:home},...roles.map(role=>{
     const raw=plan.themes.find(t=>t.role===role);
     if(!raw)throw Error('Missing authored '+role+' movement.');
-    const p=normalizePlan({...home,...raw,key:NOTES[(NOTES.indexOf(home.key)+raw.keyShift+12)%12],bpm:home.bpm},description,seedStr+'|'+role).p;
+    const style=role!=='danger'?home.style:Grammar.WESTERN_STYLES.includes(home.style)?'western_duel':
+      Grammar.CYBERPUNK_STYLES.includes(home.style)?'cyberpunk_chase':
+      Grammar.EARLY_STYLES.includes(home.style)?'driving_ostinato':home.style;
+    const p=normalizePlan({...home,contrastStyle:undefined,style,...raw,key:NOTES[(NOTES.indexOf(home.key)+raw.keyShift+12)%12],bpm:home.bpm},description,seedStr+'|'+role).p;
     return{role,p};
   })];
   if(roles.length)movements.push({role:'return',p:home});
   const V=[[],[],[]],forms=[],bar=()=>V[0].reduce((n,b)=>n+b.filter(s=>!s.cmd).reduce((u,s)=>u+U[s.duration],0)/16,0);
+  const tempo=[];
+  const setTempo=(start,frames)=>{
+    if(tempo.at(-1)?.[1]!==frames)tempo.push([start,frames]);
+  };
   const totalBars=Math.round(home.bpm*10*lengthScale/16)*4;
+  const episodic=home.arrangementRevision>=Grammar.VERSION&&home.episodes;
+  const returnBars=episodic&&roles.length?Grammar.layout(home).reduce((n,g)=>n+g.cells.length,4):0;
   for(const [i,m]of movements.entries()){
     const p=m.p,patches=[PATCHES.LEAD[p.leadPatch],PATCHES.BASS[p.bassPatch],PATCHES.ARP[p.arpPatch]];
     if(i){
+      if(home.expression)setTempo(bar(),Expression.frames(p,'bridge'));
+      const bridgeStart=V[0].length;
       // Prepare the incoming tonic with two shared-grid bars; no free-text modulation.
       const sc=scalePcs(p.key,p.scale),major=['major','mixolydian','lydian'].includes(p.scale);
-      const ch=[chordFor(3,p.key,p.scale),chordFor(major?4:'V',p.key,p.scale)],run=[];
+      let ch=[chordFor(3,p.key,p.scale),chordFor(major?4:'V',p.key,p.scale)];
+      if(p.performance){
+        const path=Grammar.progressionDegrees(p.harmonyA);
+        const prep=Grammar.phraseHarmony(path,4,p.scale,'bar',true)[2];
+        ch=[arrangedChord(prep===3?1:3,p.key,p.scale),arrangedChord(prep,p.key,p.scale)];
+      }
+      const run=[];
       let pitch=inRange(60+NOTES.indexOf(p.key),64,75);
-      for(let k=0;k<8;k++){pitch--;while(!sc.includes(((pitch%12)+12)%12))pitch--;run.unshift(pitch);}
-      V[0].push([REST(1)],run.map(n=>midiToStep(n,8)));
-      V[1].push(...toBars(buildBass(ch,'pedal',rng(hash32(seedStr+'|transition|'+i)),sc)));
-      V[2].push(...toBars(buildArp(ch,'updown',null,[],false,false)));
+      const collection=melodyPcs(p);
+      const allowed=collection.length!==7?collection:p.performance?[...new Set([...sc,...ch[1].pcs])]:sc;
+      for(let k=0;k<8;k++){pitch--;while(!allowed.includes(((pitch%12)+12)%12))pitch--;run.unshift(pitch);}
+      if(Grammar.PROFILE_STYLES.includes(p.style)&&p.style!=='dark_metal'){
+        V[0].push([REST(1)],[midiToStep(run.at(-1),2),REST(2)]);
+        V[1].push(...ch.map(c=>[midiToStep(36+c.root,1)]));
+        V[2].push(...ch.map(c=>[midiToStep(48+c.pcs[['medieval_organum','western_vista'].includes(p.style)?2:1],1)]));
+      }else{
+        V[0].push([REST(1)],run.map(n=>midiToStep(n,8)));
+        V[1].push(...toBars(buildBass(ch,'pedal',rng(hash32(seedStr+'|transition|'+i)),sc,p.performance?arrangedChord(0,p.key,p.scale):undefined)));
+        V[2].push(...toBars(buildArp(ch,'updown',null,[],false,false)));
+      }
+      if(home.expression)V.forEach((voice,j)=>voice[bridgeStart].unshift(instCmd(patches[j])));
     }
     V.forEach((v,j)=>v.push(j===0?[instCmd(patches[j]),initFilterCmd(patches,true)]:[instCmd(patches[j])]));
     const start=bar(),remaining=movements.length-i;
     // Rebalance remaining movements after phrase rounding. Eight bars selects
     // the nearest 16-bar development boundary rather than always rounding down.
     const budget=Math.max(32,Math.round((totalBars-start-(remaining-1)*2)/remaining/4)*4);
+    const repriseOnly=Boolean(returnBars&&m.role==='return');
+    const episodeBudget=returnBars&&!repriseOnly?Math.round((totalBars-start-(remaining-1)*2-returnBars)/(remaining-1)):totalBars;
     const raw=themeBody(p,rng(hash32(seedStr+'|'+m.role)),{
-      raw:true,intro:i===0,coda:i===movements.length-1,targetBars:budget+8,maxDev:Math.ceil(budget/16)+1
+      raw:true,intro:i===0,coda:i===movements.length-1,targetBars:episodic?episodeBudget:budget+8,maxDev:Math.ceil(budget/16)+1,
+      reprise:!returnBars,repriseOnly
     });
-    [raw.leadBars,raw.bassBars,raw.arpBars].forEach((rows,j)=>V[j].push(...rows));
+    const rows=[raw.leadBars,raw.bassBars,raw.arpBars];
+    const authoredRhythm=home.arrangementRevision>=Grammar.AUTHORED_RHYTHM_REVISION;
+    const percussionHits=authoredRhythm?raw.arpBars.flat().filter(step=>step.wave==='NOISE').length:0;
+    if(authoredRhythm && p.percussion!=='none' && percussionHits===0)
+      throw Error('SID arrangement omitted the selected percussion for '+m.role+'.');
+    if(home.expression)Expression.decorate(rows,raw.sections,p,patches,(offset,frames)=>setTempo(start+offset,frames));
+    rows.forEach((voice,j)=>V[j].push(...voice));
+    const groups=p.performance?Grammar.layout(p):[];
+    const coda=raw.sections.find(s=>s.part==='coda'&&s.name==='coda');
     forms.push({role:m.role,startBar:start,bars:bar()-start,key:p.key,scale:p.scale,phraseForm:p.phraseForm,texture:p.texture,
-      ...(p.performance?{performance:p.performance,phraseBars:Grammar.layout(p).map(g=>g.cells.length),
-        sectionBars:raw.sections.map(s=>s.chords.length)}:{}),
+      ...(authoredRhythm||home.expression||Grammar.PROFILE_STYLES.includes(home.style)?{style:p.style}:{}),
+      ...(authoredRhythm?{bassStyle:p.bassStyle,percussion:p.percussion,percussionHits,
+        ...(p.contrastStyle?{contrastStyle:p.contrastStyle}:{})}:{}),
+      ...(home.arrangementRevision>=Grammar.LAYERED_HARMONY_REVISION?{arpStyle:p.arpStyle}:{}),
+      ...(raw.episodes?.length?{episodes:raw.episodes.map(({start:offset,...episode})=>({...episode,startBar:start+offset}))}:{}),
+      ...(p.performance?{performance:p.performance,phraseBars:groups.map(g=>g.cells.length),
+        sectionBars:raw.sections.map(s=>s.chords.length),
+        harmonicPhrases:groups.map(g=>raw.main.chords.slice(g.start,g.start+g.cells.length).map(chordSymbol)),
+        ...(coda?{codaHarmony:coda.chords.map(chordSymbol)}:{})}:{}),
       sections:raw.sections.map(s=>s.name),orchestration:raw.sections.map(s=>s.orchestration),
       motifRhythm:p.motifRhythm,motifContour:p.motifContour,harmonyA:p.harmonyA,harmonyB:p.harmonyB});
   }
   const voices=V.map((rows,i)=>{
     const patterns=[],order=[],seen=new Map();
     for(const b of rows){const k=JSON.stringify(b);if(!seen.has(k)){seen.set(k,patterns.length);patterns.push(b);}order.push(seen.get(k));}
-    const patch=[PATCHES.LEAD[home.leadPatch],PATCHES.BASS[home.bassPatch],PATCHES.ARP[home.arpPatch]][i];
+    const base=[PATCHES.LEAD[home.leadPatch],PATCHES.BASS[home.bassPatch],PATCHES.ARP[home.arpPatch]][i];
+    const patch=home.expression?Expression.patchFor(base,home.expression,i):base;
     return{role:['LEAD','BASS','ARP_OR_DRUMS'][i],waveform:patch.waveform,adsr:{...patch.adsr},pulseWidth:patch.pulseWidth,
-      filter:{...patch.filter},pwmSpeed:patch.pwmSpeed||0,vibrato:patch.vibrato||0,patterns,order};
+      filter:{...patch.filter},pwmSpeed:patch.pwmSpeed||0,vibrato:patch.vibrato||0,...(home.expression?{cents:patch.cents}:{}),patterns,order};
   });
-  if(voices.some(v=>v.patterns.length>250)){
+  if(!episodic&&voices.some(v=>v.patterns.length>250)){
     throw Error('Authored score exceeds SID pattern memory. Simplify the development path or suite; do not shorten the exploration score.');
   }
-  const bars=bar(),song={bpm:home.bpm,key:home.key,scale:home.scale,title:home.title,author:'AI composition / Holodek SID arrangement',voices,
-    plan:{compositionVersion:3,...(home.performance?{grammarVersion:4,performance:home.performance}:{}),suite:true,suiteForm:home.suiteForm,mood:home.mood,leitmotif:home.leitmotif,
+  const bars=bar(),seconds=home.expression?Timing.atUnit(Timing.timeline(tempo,bars),bars*16)/50:Math.round(bars*4*60/home.bpm);
+  const song={bpm:home.bpm,key:home.key,scale:home.scale,title:home.title,author:'AI composition / Holodek SID arrangement',voices,
+    plan:{compositionVersion:3,...(home.performance?{grammarVersion:home.arrangementRevision??(home.expression?8:[...Grammar.WESTERN_STYLES,...Grammar.TECH_STYLES].includes(home.style)?7:Grammar.PROFILE_STYLES.includes(home.style)?6:5),performance:home.performance}:{}),
+      ...(home.expression?{expression:home.expression,tempo}:{}),
+      ...(home.expression||Grammar.PROFILE_STYLES.includes(home.style)?{style:home.style}:{}),suite:true,suiteForm:home.suiteForm,mood:home.mood,leitmotif:home.leitmotif,
       ...(home.performance?{leadPatch:home.leadPatch,bassPatch:home.bassPatch,arpPatch:home.arpPatch,bassStyle:home.bassStyle,arpStyle:home.arpStyle}:{}),
       motifRhythm:home.motifRhythm,motifContour:home.motifContour,phraseForm:home.phraseForm,texture:home.texture,
       progression:home.progression,contrastProgression:home.contrastProgression,
       progressionLabel:PROGRESSIONS[home.progression].label+' / '+PROGRESSIONS[home.contrastProgression].label,
-      themes:forms,form:forms.map(m=>m.role+': '+m.sections.join(' / ')).join(' || '),bars,seconds:Math.round(bars*4*60/home.bpm)}};
+      themes:forms,form:forms.map(m=>m.role+': '+m.sections.join(' / ')).join(' || '),bars,seconds}};
   song.analysis=analyze(song);return song;
 }
 
