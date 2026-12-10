@@ -89,6 +89,7 @@ const QuestScenes = require('./questScenes');
 const RegionalAdventure = require('./regionalAdventure');
 const FactionMemory = require('./factionMemory');
 const LivingRegion = require('./livingRegion');
+const DistrictPressure = require('./districtPressure');
 const AdventureJournal = require('./adventureJournal');
 const QuestWritings = require('../assets/questWritings');
 const Inhabitants = require('../assets/dungeonInhabitants');
@@ -909,6 +910,10 @@ function resolveRoomHazard(request) { return roomHazardResolver ? roomHazardReso
 async function retortWithUserInput(userInput, broadcast, combatMode = sharedState.getCombatMode(), options = {}) {
   // Register first, so walking into a hazard works even when this call returns early (room preparation, startup).
   roomHazardResolver = resolveRoomHazardLocal;
+  if (typeof DistrictPressure !== 'undefined' && !options.realtimeEncounter && !options.spellOpening && !sharedState.getDungeonTestingMode?.()) {
+    const district = DistrictPressure.command(sharedState, userInput, broadcast);
+    if (district) return district;
+  }
   if(typeof WorldSetting!=='undefined' && WorldSetting.ensureDeathStory)await WorldSetting.ensureDeathStory(sharedState);
   if (typeof require === 'function') await require('./genreAbilities').ensure(sharedState);
   console.log('Received combatMode in retortWithUserInput:', combatMode);
@@ -964,6 +969,7 @@ async function retortWithUserInput(userInput, broadcast, combatMode = sharedStat
   let updatedGameConsole = Inhabitants.withStates(MonsterConsoleSync.dedupeConsole(await getDelayedUpdatedGameConsole()));
   let roomNameDatabaseString = await getDelayedRoomNameDatabase();
   const liveWorldState = sanitizeLiveWorldStateForPrompt(sharedState.getLiveWorldState());
+
 
 
   if (dungeonTestingMode) {
@@ -8552,6 +8558,7 @@ async function tryPhysicalPuzzleAction(userInput) {
     if (Inhabitants.roomKey(updatedGameConsole.match(/^Coordinates:[ \t]*(.*)$/m)?.[1]) !== geoKey) return null;
     const plan = preparePhysicalPuzzleAction({ input: userInput, dungeon, actor, consoleText: updatedGameConsole, room: db[geoKey] });
     if (!plan) return null;
+    const actionRunId = sharedState.getDungeonRunId?.();
     const definition = dungeon.physicalPuzzle.definition;
     const fixture = dungeon.physicalPuzzle.fixtures.find(f => f.id === (plan.metadata?.controlId ||
         PhysicalPuzzles.intent(userInput, definition)?.controlId));
@@ -8583,6 +8590,8 @@ async function tryPhysicalPuzzleAction(userInput) {
     }
     if (plan.outcomes.xp_awarded) result.narrative += ' ' + Object.entries(plan.outcomes.xp_awarded).map(([name, xp]) => `${name} gains ${xp} XP.`).join(' ');
     result.completed = plan.nextState.status === 'complete';
+    const districtNotice = typeof DistrictPressure !== 'undefined' && DistrictPressure.control(sharedState, geoKey, plan, actor.name, actionRunId);
+    if (districtNotice) result.narrative += ' ' + districtNotice;
     ActionFeedback.publish(broadcast, sharedState, notice());
     console.info('[PuzzleAction]', JSON.stringify({ geoKey, actor: actor.name, ...plan.metadata, xp: plan.outcomes.xp_awarded || {} }));
     if (typeof CampaignMemory !== 'undefined') CampaignMemory.rememberCommit(sharedState, userInput,
@@ -8697,6 +8706,9 @@ async function resolveRoomHazardNow(request) {
         const finalized = finalizeRoomDungeon(geoKey, next, next.customTiles || []);
         sharedState.setRoomDungeon(coords, finalized, finalized.customTiles || []);
         RoomHazards.persist(sharedState, finalized);
+        const district = typeof DistrictPressure !== 'undefined' && DistrictPressure.crossing(sharedState, geoKey, plan.hazard, plan.kind, actorName,
+          (!roll || roll.success) && !result.relocate[actorName]);
+        if (district) result.message += ' ' + district;
         const cells = Object.fromEntries(Object.keys(result.cells).map(k => [k, finalized.cells[k]]));
         const text = `${roll ? `${plan.check.label}: d20 ${roll.natural}${roll.modifier ? ' + ' + roll.modifier : ''} vs DC ${plan.check.difficulty}. ` : ''}${result.message}`;
         broadcast({ type: 'dungeonCellUpdate', geoKey, previousStamp: dungeon._geometryStamp, geometryStamp: finalized._geometryStamp, cells,
@@ -13209,7 +13221,8 @@ const residentFavorOffers = !enteringRoom && typeof ResidentFavors !== 'undefine
 const residentFavorContext = typeof ResidentFavors !== 'undefined' ? ResidentFavors.context(sharedState,audibleNames) : [];
 // Living region moments are evaluated only on player turns: travel between its communities, rest in one, or a completed regional quest.
 let livingRegionTurn = null;
-if (typeof LivingRegion !== 'undefined') { try { livingRegionTurn = LivingRegion.turn(sharedState, { userInput: typeof userInput === 'string' ? userInput : '', enteringRoom, geoKey, consoleText: updatedGameConsole }); } catch (error) { console.warn('[LivingRegion] turn failed', error.message); } }
+if (typeof LivingRegion !== 'undefined') { try { livingRegionTurn = LivingRegion.turn(sharedState, { userInput: typeof userInput === 'string' ? userInput : '', enteringRoom,
+  fromKey: enteringRoom && typeof entryPrevious !== 'undefined' ? `${entryPrevious.x},${entryPrevious.y},${entryPrevious.z}` : null, geoKey, consoleText: updatedGameConsole }); } catch (error) { console.warn('[LivingRegion] turn failed', error.message); } }
 if (residentFavorOffers.length) { require('./economy').refresh(sharedState); updatedGameConsole = sharedState.getUpdatedGameConsole(); }
 const replyNames = dialogueRoster.filter(a=>a.type!=='pc'&&(a.hp ?? 1)>0&&Inhabitants.state(a)!=='Dead'&&
   (a.type==='npc'||population?.actors?.[a.name]?.status==='present')).map(a=>a.name);

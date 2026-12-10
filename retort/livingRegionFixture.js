@@ -102,7 +102,8 @@ function apply(dungeon, fixture) {
   dungeon.sceneStructures ||= []; dungeon.tiles ||= {};
   const base = clear(dungeon, fixture), floor = n => dungeon.cells[K(n.x, n.y)]?.floorHeight || 0, restored = fixture.state === 'restored';
   const tile = `${base}_${fixture.state}`;
-  dungeon.tiles[tile] = { spriteSpec: { voxelShape: shapeFor(fixture.form), material: 'stone', baseWidth: .8, heightRatio: restored ? 1 : .45,
+  const kit = fixture.kitShape && require('../assets/genreKits').OWNER[fixture.kitShape]?.includes(fixture.genre);
+  dungeon.tiles[tile] = { spriteSpec: { voxelShape: kit ? fixture.kitShape : shapeFor(fixture.form), material: 'stone', baseWidth: .8, heightRatio: restored ? 1 : .45,
     livingRegionFixture: { id: fixture.id, name: fixture.name, state: fixture.state } } };
   dungeon.sceneStructures.push({ id: PREFIX + fixture.id, role: 'living-region-fixture', tile, site: { x: site.x, y: site.y, rubble: site.rubble },
     position: { x: site.x + .1, y: site.y + .1, z: floor(site) }, size: { x: .8, y: .8, z: restored ? 1.6 : .7 }, state: fixture.state, name: fixture.name });

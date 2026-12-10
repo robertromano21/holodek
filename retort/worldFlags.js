@@ -11,7 +11,7 @@ const DEFAULTS = {
   CITY_SITES:false, GENRE_EXPANSION:false, ARCHITECTURE_EXPANSION:false, CITY_COMPLETE:false, TRADE_ROUTES:false,
   ROOM_ART_COMPOSITION:true,
   // Living region (retort/livingRegion.js): on by default; disable with HOLODEK_LIVING_REGION=0.
-  LIVING_REGION:true
+  LIVING_REGION:true, DISTRICT_PRESSURE:false, DISTRICT_COMPACTS:false
 };
 function on(name) {
   const raw = process.env['HOLODEK_' + name];

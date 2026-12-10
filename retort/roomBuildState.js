@@ -146,12 +146,16 @@ function commit(state, job, artifact, { complete = true, protectedKeys = new Set
     if (prior === checkpointHash) return target;
     if (prior) throw conflict('conflicting checkpoint replay');
   }
+  if (artifact.dungeon && latest['0,0,0']?.livingRegion?.district &&
+      !require('./districtPressure').validHelperGeometry(job.dungeonBase,artifact.dungeon)) throw conflict('district geometry ownership',false);
   if (artifact.dungeon && state.getRoomDungeonForSimulation && Object.hasOwn(job, 'dungeonBase') &&
       !equal(job.dungeonBase, state.getRoomDungeonForSimulation(job.coords) || null)) throw conflict(job.key + '.dungeon');
   const rooms = structuredClone(artifact.rooms); rooms[job.key].visited = target.visited === true;
   // Receipts are host-owned; a worker can only return the receipt in its snapshot.
   rooms[job.key].preparedBuild = clone(job.base[job.key]?.preparedBuild);
   if (rooms[job.key].preparedBuild === undefined) delete rooms[job.key].preparedBuild;
+  const baselineRegion = job.base['0,0,0']?.livingRegion, proposal = rooms['0,0,0']?.livingRegion;
+  if ((baselineRegion?.district || proposal?.district) && !equal(baselineRegion,proposal)) throw conflict('district ledger ownership',false);
   const merged = { ...latest };
   const writes = [];
   for (const key of new Set([...Object.keys(job.base), ...Object.keys(rooms)])) {
@@ -159,6 +163,12 @@ function commit(state, job, artifact, { complete = true, protectedKeys = new Set
     if (!Object.hasOwn(rooms, key)) throw Error('A background build cannot remove a room.');
     if (equal(job.base[key], rooms[key])) continue;
     const current = latest[key], generated = rooms[key];
+    if (baselineRegion?.district || latest['0,0,0']?.livingRegion?.district) {
+      for (const id of new Set([...Object.keys(job.base[key]?.venueDesks || {}), ...Object.keys(generated?.venueDesks || {})])) {
+        if (id.startsWith('venue-desk:' + key + ':district-') && !equal(job.base[key]?.venueDesks?.[id],generated?.venueDesks?.[id]))
+          throw conflict('district desk ownership',false);
+      }
+    }
     if (current?.name && generated?.name !== current.name && !(key === job.key && current.namePending === true && finalizingName(job, artifact))) throw conflict(key + '.name');
     if ((current?.cityRoom && (!equal(current.cityRoom.anchorKey, generated?.cityRoom?.anchorKey) ||
         !equal(current.cityRoom.cityId, generated?.cityRoom?.cityId))) || (current && !current.cityRoom && generated?.cityRoom))
@@ -209,7 +219,11 @@ function commit(state, job, artifact, { complete = true, protectedKeys = new Set
   if (artifact.music) adoptMusic(artifact.music, job.id);
   // No player console, turn, inventory, roster, active quest or live position is imported.
   const coords = Object.fromEntries(['x', 'y', 'z'].map((k, i) => [k, Number(job.key.split(',')[i])]));
-  if (artifact.dungeon) state.setRoomDungeon(coords, clone(artifact.dungeon), clone(artifact.dungeon.customTiles || []));
+  if (artifact.dungeon) {
+    const dungeon = clone(artifact.dungeon), region = merged['0,0,0']?.livingRegion;
+    if (region?.district && require('./districtPressure').applyScene(dungeon,job.key,region)) require('./livingRegionFixture').stamp(dungeon,job.key);
+    state.setRoomDungeon(coords,dungeon,clone(dungeon.customTiles || []));
+  }
   if (merged[job.key].inhabitants) state.setRoomPopulation(job.key, clone(merged[job.key].inhabitants));
   if (artifact.music) state.setRoomMusic(coords, clone(artifact.music));
   // Publish readiness only after all required caches/assets have been installed.

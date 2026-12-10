@@ -72,6 +72,26 @@ test('real helper checkpoint commits while preserving concurrent host goals, his
   assert.deepEqual(state.db()[key].inhabitants.actors['Resident One'].equipment, ['owned shield']);
 });
 
+test('district desk grants and receipts cannot originate from a helper, including a stale baseline', () => {
+  const base=fixture(), region=base['0,0,0'].livingRegion;
+  region.district={source:'engine-district-pressure-v1',revision:1,facts:{warning:'lrf:1'}};
+  const state=stateFor(base),job={key,id:'job',runId,name:base[key].name,model:'offline',coords:{x:1,y:0,z:0},base};
+  job.context=Build.context(state,job.model);
+  const rooms=structuredClone(base);
+  Object.assign(rooms[key],{populationComplete:true,inhabitants:tagged(rooms),description:'A working room that contains its assigned residents.'});
+  state.db()['0,0,0'].livingRegion.district.revision=2;
+  const commit=()=>Build.commit(state,job,Build.scopeArtifact(job,{runId,key,stage:'population',rooms},base),{complete:false});
+  rooms['0,0,0'].livingRegion.district.first=0;
+  assert.throws(commit,/district ledger ownership/);
+  delete rooms['0,0,0'].livingRegion.district.first;
+  rooms[key].venueDesks={['venue-desk:'+key+':district-0']:{operator:'Resident One'}};
+  assert.throws(commit,/district desk ownership/);
+  delete rooms[key].venueDesks;
+  commit();
+  assert.equal(state.db()['0,0,0'].livingRegion.district.revision,2);
+  assert.equal(state.db()[key].venueDesks,undefined);
+});
+
 test('parallel population builds retain both identities when committed in either order and restored', () => {
   for (const order of [[key, otherKey], [otherKey, key]]) {
     const base = fixture(), state = stateFor(base), jobs = new Map(), artifacts = new Map();

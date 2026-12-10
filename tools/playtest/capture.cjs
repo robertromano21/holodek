@@ -125,8 +125,9 @@ function mockAnswer(body, seed, component, store) {
     return { arguments: JSON.stringify(last.value), name: tool.name };
   }
   // Character trait spec (json_object, no tool): answer with the game's own derived traits so the validator accepts it first time.
-  if (body.response_format?.type === 'json_object' && /Character sheet:/.test(JSON.stringify(body.messages?.at(-1) || ''))) {
-    try { const PCR = require(path.join(process.cwd(), 'assets/renderCharacterProcedural.js')); const sheet = JSON.parse(String(body.messages.find(m => /^Character sheet:/.test(m.content || ''))?.content || '').replace(/^Character sheet:\n/, ''));
+  const sheetMessage = body.response_format?.type === 'json_object' && body.messages?.find(m => m.role === 'user' && /^Character sheet:\n/.test(m.content));
+  if (sheetMessage) {
+    try { const PCR = require(path.join(process.cwd(), 'assets/renderCharacterProcedural.js')); const sheet = JSON.parse(sheetMessage.content.slice('Character sheet:\n'.length));
       const t = PCR.deriveFallbackTraits ? PCR.deriveFallbackTraits(sheet) : PCR.baseTraits(); const pal = {}; for (const [k, v] of Object.entries(t.palette || {})) if (/^#?[0-9a-f]{6}$/i.test(String(v))) pal[k] = v; if (!pal.skin) pal.skin = '#c89870';
       return { content: JSON.stringify({ ...t, palette: pal }) }; } catch (e) { console.error('[mock] traits answer failed:', e.message); throw e; } }
   // Generic json_object contract ("Respond with ONE JSON object with exactly these keys: {...}"): answer with that example object.

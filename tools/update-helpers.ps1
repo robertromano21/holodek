@@ -5,6 +5,10 @@ $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $manifestPath = Join-Path $root '.retort-data\helper-updater\current.json'
 if (-not (Test-Path -LiteralPath $manifestPath)) { throw 'No verified helper update is ready. Do not restart yet.' }
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+$expectedEngine = '3777f22eff31ead46ad5af0c06d852c524ae251ece2054e954b4f7fe53873b61'
+if ($manifest.engineHash -ne $expectedEngine -or -not $manifest.verificationHash) {
+    throw 'The helper handoff does not match the verified district release.'
+}
 $installer = [System.IO.Path]::GetFullPath((Join-Path $root $manifest.installer))
 if (-not $installer.StartsWith(($root + [System.IO.Path]::DirectorySeparatorChar), [System.StringComparison]::OrdinalIgnoreCase)) {
     throw 'The installer must be inside the Holodek project.'

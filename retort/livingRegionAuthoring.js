@@ -284,6 +284,8 @@ function slotLine(slot, accepted) {
 function prompt(stage, ctx, accepted, scope = SCOPE) {
   const head = ['LIVING REGION (additive; keep the tone, genre and constraints of the campaign setting).',
     `Author part of a small living region for this new campaign from scratch. Campaign seed: ${JSON.stringify(ctx.runId)}. ${settingLine(ctx)}`, permittedEffects()];
+  const district = require('./districtPressure').guidance(ctx);
+  if (district) head.push(district);
   const rules = ['Invent every name, need and event fresh for this campaign, in its own genre. Do not invent rooms, coordinates, exits, geometry, rewards or combat outcomes; the only objects you name are the residents\' goal objects and the landmark. Do not resolve the adventure or any goal.',
     `Do not reuse these names: ${JSON.stringify([...ctx.party, ...ctx.existingNames.slice(-40)])}. Do not create characters who are already in the party.`,
     'Output only the JSON object.'];

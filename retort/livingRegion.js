@@ -20,6 +20,7 @@ const Topology = require('./livingRegionTopology');
 const Fixture = require('./livingRegionFixture');
 const World = require('./livingWorld');
 const Plans = require('./residentPlans');
+const District = require('./districtPressure');
 // The game's region: three communities with two residents each. Tests may narrow it to one community.
 const CONFIG = { scope: { communities: 3, residentsPerCommunity: 2, factsMin: 3, factsMax: 8 } };
 const SOURCE = 'engine-living-region-v2';
@@ -89,6 +90,7 @@ function compile(accepted, ctx, { now = Date.now() } = {}) {
     state: { moments: 0, lastCommunityId: null, developments: [], seenStays: [], unbound: {}, stranded: {}, told: [], mirrored: { facts: 0, beliefs: 0, threads: 0 }, notices: [] },
     // Deferred layers keep their data slots so they can be added without migrating saves.
     deferred: { rumorSpread: { enabled: false, channels: [] }, companionRivalry: { enabled: false }, factionShifts: { enabled: false, steps: [] } } };
+  District.create(region, ctx);
   if (accepted.facts) applySocial(region, accepted, { now });
   return region;
 }
@@ -827,8 +829,10 @@ function applyPhysical(dungeon, geoKey, state) {
     const notices = [];
     if (releaseMechanismItems(db, region, state, { dungeon, geoKey, notices })) { region.state.notices.push(...notices); db['0,0,0'].livingRegion = region; state.setRoomNameDatabase(JSON.stringify(db)); }
   }
-  const fixture = fixtureAt(region, geoKey); if (!fixture) return { changed: false };
-  return Fixture.apply(dungeon, fixture);
+  const fixture = fixtureAt(region, geoKey);
+  const change = fixture ? Fixture.apply(dungeon, fixture) : { changed: false };
+  if (region?.district) District.applyScene(dungeon, geoKey, region);
+  return change;
 }
 
 // ---------- Room context (room builder / Retort prompts) ----------
@@ -1064,7 +1068,7 @@ function mirror(state, region) {
   return facts.length + beliefs.length + threads.length;
 }
 // Per player turn. Moments: arriving at a community from another one, a lodging receipt there, a verified completion.
-function turn(state, { enteringRoom = false, geoKey = null, consoleText = state.getUpdatedGameConsole?.() || '' } = {}) {
+function turn(state, { enteringRoom = false, fromKey = null, geoKey = null, consoleText = state.getUpdatedGameConsole?.() || '' } = {}) {
   const empty = { notice: '', prompt: '', moments: [], developments: [], consequences: [] };
   if (!enabled()) return empty;
   const db = dbOf(state), root = db['0,0,0'] || {}, runId = state.getDungeonRunId?.(), notices = [];
@@ -1080,6 +1084,8 @@ function turn(state, { enteringRoom = false, geoKey = null, consoleText = state.
   mergeJobs(db, region, state, notices, touched);
   mergeAdoptions(db, region, state, notices, touched);
   routes(db, region, notices, state);
+  if (region.district && enteringRoom && fromKey) District.arrive(state, db, region, { key, from: fromKey, turn: tick,
+    actors: I().parseSheets(consoleText, 'PC').filter(a => a.hp > 0).map(a => a.name), notices });
   region.state.stranded ||= {}; region.state.told ||= [];
   bindMechanisms(db, region, state);
   if (releaseMechanismItems(db, region, state, { notices })) for (const r of region.residents) if (r.goal.objective?.status === 'released') touched.add(r.goal.objective.cacheKey);

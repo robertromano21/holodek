@@ -61,5 +61,21 @@
     if (payload.geometryStamp) dungeon._geometryStamp = payload.geometryStamp;
     return true;
   }
-  return { apply, install };
+  // A latency hint for the command UI. Actual reach, actors and evidence belong to the host.
+  function districtCommand(dungeon,input) {
+    const writings=dungeon?.questWritings;
+    if (!writings?.length || typeof input!=='string') return false;
+    const text=input.trim().toLowerCase().replace(/^(?:please |i(?: would like to| want to) )/,'').replace(/[.!?]+$/,'');
+    const target=/^(?:read|inspect|consult|examine|check) (?:the )?(.+)$/.exec(text)?.[1];
+    for (const w of writings) {
+      if (!w.id?.startsWith('district:')) continue;
+      if (target===w.name) return true;
+      if (w.name!=='district board') continue;
+      if (/^(?:route|divert|send) (?:the )?water(?: to |$)|^(?:report the dispatch|submit the evidence|send the evidence)(?: to |$)|^(?:give priority to|pledge the vigil to)(?: |$)/.test(text)) return true;
+      if (w.inscription?.districtTargets?.includes(text.replace(/^support (?:the )?/,'')) && text.startsWith('support ')) return true;
+      if (/^(?:ask|interview|question) .+ about the (?:missed )?dispatch$/.test(text)) return true;
+    }
+    return false;
+  }
+  return { apply, install, districtCommand };
 });

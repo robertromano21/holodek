@@ -287,6 +287,8 @@
   }
 
   async function intercept(input) {
+    if (root.isCharacterCreationInProgress?.()) return false;
+    if (root.HolodekFlags?.DISTRICT_PRESSURE && root.QuestWritings?.districtCommand(root.currentDungeon,input)) return false;
     if (root.gamePaused || root.actionDiceState?.active || root._combatCommandPending || root._characterStartupPending || root.GameCommandGate?.busy?.()) return false;
     const classification = await classify(input);
     if (!classification || classification.intent === 'none' || classification.complete || !classification.intent) return false;

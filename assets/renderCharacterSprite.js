@@ -1136,7 +1136,9 @@ function createCharacterSpriteCanvas(character, spriteSpec = null) {
   // Pose + design.weapon_length/blade_size will visibly change hold/length/shape.
   const weaponOptions = ['scythe_long', 'sword_broad', 'staff_crook', 'dagger', 'axe', 'mace', 'spear', 'wand'];
   if ((mod + (seed % 5)) % 3 === 0 || weaponType === 'scythe_long' && (mod % 2 === 0)) {
-    weaponType = weaponOptions[(seed + mod) % weaponOptions.length];
+    // The review menu saves Math.random() as the reroll seed. Array keys must be integers.
+    const index = Math.floor(Number(seed) + mod) % weaponOptions.length;
+    if (Number.isFinite(index)) weaponType = weaponOptions[(index + weaponOptions.length) % weaponOptions.length];
   }
   let accType = parts.accessory || (c.includes('goddess') || c.includes('necromancer') ? 'flowing_cape' : 'none');
   // Force iconic for the two starters (do the prefabs the way the game aesthetic + descriptions + images demand)

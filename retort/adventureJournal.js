@@ -43,6 +43,12 @@ function project(state) {
   const known = history.length > 0;
   const archive=(root.adventureJournal||[]).filter(r=>r.source==='engine-journal-v1').slice(-32);
   const facts=[...archive.flatMap(r=>r.facts||[]),...factsFor(task,database,history)].slice(-64);
+  const district = root.livingRegion?.district;
+  if (district && district.runId === state.getDungeonRunId() && require('./districtPressure').enabled()) {
+    const discovered = new Set(Object.values(district.facts));
+    for (const fact of root.livingRegion.ledger.facts) if (discovered.has(fact.id)) facts.push({ title: 'District shift',
+      id: fact.id, text: fact.text, roomKey: fact.roomKey, room: database[fact.roomKey]?.name });
+  }
   const rumor = task?.story?.rumor;
   const stage = task?.story?.stages?.find(s => s.id === (record?.stage || 'hook'));
   return { runId: state.getDungeonRunId(), quest: state.getCurrentQuest?.() || 'No main quest yet.', step: index + 1,

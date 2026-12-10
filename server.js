@@ -887,8 +887,11 @@ app.post('/processInput7', async (req, res) => {
   const travelAttempt = require('./retort/roomTravelRecovery').capture(sharedState);
   // world1: whatever the player types during character creation (their character/party names) is player text: exempt from homebrew renaming.
   try { if (sharedState.getCharacterGenerationInProgress?.() && typeof req.body.userInput === 'string') { const CB = require('./retort/campaignBuilder'); CB.__creation = ((CB.__creation || '') + ' ' + req.body.userInput).slice(-2000); CB.setPlayerText('creation', CB.__creation); } } catch {}
-  const puzzleDefinition = sharedState.getRoomDungeon(sharedState.getLastCoords())?.physicalPuzzle?.definition;
+  const currentRoom = sharedState.getRoomDungeon(sharedState.getLastCoords());
+  const puzzleDefinition = currentRoom?.physicalPuzzle?.definition;
   const physicalPuzzleCommand = puzzleDefinition && PhysicalPuzzles.intent(req.body.userInput, puzzleDefinition);
+  const districtCommand = currentRoom?.questWritings?.length && require('./retort/districtPressure').enabled() &&
+    require('./assets/questWritings').districtCommand(currentRoom,req.body.userInput);
   let resolvePuzzleNarration;
   const puzzleNeedsNarration = new Promise(resolve => { resolvePuzzleNarration = resolve; });
 
@@ -956,7 +959,7 @@ app.post('/processInput7', async (req, res) => {
 
   // Reuse the client's existing inline-result handler only for recognized physical controls.
   // Room generation and all other commands retain the long-running background/polling path.
-  if (physicalPuzzleCommand && !await puzzleNeedsNarration) {
+  if (districtCommand || physicalPuzzleCommand && !await puzzleNeedsNarration) {
     await task;
     const completed = tasks.get(taskId);
     if (completed.status === 'complete') {

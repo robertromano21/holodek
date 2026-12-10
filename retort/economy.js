@@ -728,6 +728,15 @@ function preserve(oldJSON, incomingJSON, options = {}) {
     'factionMemory', 'adventureJournal', 'regionalAdventure', 'regionalAdventureAttempt', 'regionalSite', 'questStories', 'questScenes', 'combatLife',
     'fortifiedSite', 'fortifiedFloor', 'fortifiedApproaches', 'fortifiedSiteScan', 'villagePlan', 'villageBuilding', 'villageScan', 'planarRealm', 'portalScan', 'cityRoom', 'citySites', 'market',
     'deliveryMissionId','venueDesk','venueDesks','bookReadings','bookFacts','cityArchitecture','cityInteriors','cityFloors','cityFloorContext'];
+  // A client room snapshot can echo the district, but only the host publishes its ledger and bindings.
+  if (!options.trustedNewFields) {
+    const root = old['0,0,0'], incoming = next['0,0,0'];
+    if (root?.livingRegion?.district || incoming?.livingRegion?.district) {
+      next['0,0,0'] ||= {};
+      if (root?.livingRegion) next['0,0,0'].livingRegion = root.livingRegion;
+      else delete next['0,0,0'].livingRegion;
+    }
+  }
   for (const [key, room] of Object.entries(next)) {
     if (!room || typeof room !== 'object') continue;
     if (!options.trustedNewFields) {
