@@ -44,7 +44,13 @@ function project(state) {
   const archive=(root.adventureJournal||[]).filter(r=>r.source==='engine-journal-v1').slice(-32);
   const facts=[...archive.flatMap(r=>r.facts||[]),...factsFor(task,database,history)].slice(-64);
   const district = root.livingRegion?.district;
+  let pressure = null;
   if (district && district.runId === state.getDungeonRunId() && require('./districtPressure').enabled()) {
+    const Agenda = require('./districtAgenda'), bound = Agenda.enabled() && require('./districtPressure').binding(root.livingRegion);
+    pressure = bound ? Agenda.project(root.livingRegion, bound) : null;
+    if (pressure) facts.push({ title: 'District pressure', id: 'district-pressure:' + pressure.stage, icon: pressure.icon,
+      text: `${pressure.community}: ${pressure.issue}. ${pressure.clock.label[0].toUpperCase() + pressure.clock.label.slice(1)} ${pressure.scarcity.remaining} of ${pressure.clock.limit} left (${pressure.stage}). ${pressure.agenda}${pressure.outcome ? ' ' + pressure.outcome : ''}`,
+      roomKey: bound.home, room: database[bound.home]?.name });
     const discovered = new Set(Object.values(district.facts));
     for (const fact of root.livingRegion.ledger.facts) if (discovered.has(fact.id)) facts.push({ title: 'District shift',
       id: fact.id, text: fact.text, roomKey: fact.roomKey, room: database[fact.roomKey]?.name });
@@ -63,7 +69,8 @@ function project(state) {
       status: s.id === record.stage ? 'Current' : visited.has(s.id) ? 'Visited' : 'Planned' })) : [],
     facts, rumors: [...archive.flatMap(r=>r.rumors||[]),...(known && rumor ? [{ text: rumor.text, source: rumor.source,
       status: history.some(h => h.from === rumor.resolvedBy) ? 'Checked against the records' : 'Unverified; not a completion requirement' }] : [])].slice(-24),
-    factions: Factions.project(database), history: archive,
+    factions: Factions.project(database), history: archive, ...(pressure ? { pressure } : {}),
+    ...(require('./pressureConstraints').enabled() ? { constraints: require('./pressureConstraints').view(database, state.getDungeonRunId()) } : {}),
     contracts: Object.values(database).flatMap(r => Object.values(r?.minorMissions || {}))
       .filter(m => ['accepted', 'completed'].includes(m.status) || m.source===ResidentFavors.SOURCE && ['offered','failed'].includes(m.status)).slice(-32)
       .map(m => ({ id: m.id, title: m.title || m.arc?.title || null, status: m.status, recipient: m.recipient,

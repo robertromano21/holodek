@@ -335,7 +335,10 @@ function validateRoster(r) {
     gear: (Array.isArray(c.gear) ? c.gear : []).slice(0, 4).map(g => String(g)), ammo: c.ammo ? String(c.ammo) : null, bodyPlan: plan(c.bodyPlan) }));
   const races = r.races.slice(0, 6).map(x => ({ name: name(x.name, 'race'), description: String(x.description || ''), stats: stats(x.stats), hpBonus: clampN(x.hpBonus, -2, 4), bodyPlan: plan(x.bodyPlan) }));
   if (classes.length < 4) throw Error(`classes: expected 5 or so (at least 4 classes, got ${classes.length})`); if (races.length < 2) throw Error(`races: expected 3 or so (at least 2 races, got ${races.length})`);
-  const all = [...classes, ...races], dup = all.map(x => x.name.toLowerCase()).find((n, i, a) => a.indexOf(n) !== i); if (dup) throw Error(`roster: duplicate name ${dup}`);
+  // Repeated names are accepted as written. Each entry gets a host-side id (a numeric suffix on a repeat within its list)
+  // so mappings that need one row per entry (world abilities) stay one-to-one.
+  for (const [kind, list] of [['class', classes], ['race', races]]) { const seen = new Map();
+    for (const x of list) { const base = kind + ':' + x.name.toLowerCase(), n = (seen.get(base) || 0) + 1; seen.set(base, n); x.id = n === 1 ? base : base + '#' + n; } }
   const leaks = require('./campaignBuilder').lint({ classes, races }); if (leaks.length) throw Error('roster: leaked terms ' + leaks.join(', '));
   return { classes, races };
 }

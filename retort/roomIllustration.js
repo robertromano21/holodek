@@ -51,7 +51,15 @@ function context(state, geoKey) {
   return { geoKey, name: room.name, description: description.trim(), indoor: room.classification?.indoor ?? room.indoor ?? room.isIndoor ?? null,
     biome: room.classification?.biome || '', realm: room.planarRealm ? { name: room.planarRealm.name, nature: room.planarRealm.nature, palette: room.planarRealm.palette } : null,
     ...(require('./worldFlags').on('CITY_COMPLETE') && room.cityRoom ? { city: require('./cityCompletion').artContext(room) } : {}),
-    ...(require('./worldFlags').on('ARCHITECTURE_EXPANSION') ? { visualGenre:require('../assets/genreKits').resolve(room,require('./settingLayer').current()).genre } : {}) };
+    ...(require('./worldFlags').on('ARCHITECTURE_EXPANSION') ? { visualGenre:require('../assets/genreKits').resolve(room,require('./settingLayer').current()).genre } : {}),
+    ...districtCue(state, geoKey) };
+}
+// District agenda (flag DISTRICT_AGENDA): the active pressure cue and its state, as room data the portrait draws with
+// its existing parts. Absent when the flag is off or the room is not the community's home, so other briefs are unchanged.
+function districtCue(state, geoKey) {
+  if (!require('./worldFlags').on('DISTRICT_AGENDA')) return {};
+  const cue = require('./districtAgenda').artCue(JSON.parse(state.getRoomNameDatabase() || '{}'), geoKey);
+  return cue ? { districtCue: cue } : {};
 }
 function fingerprint(target) { return createHash('sha256').update('grave-room-art:2:' + JSON.stringify(target)).digest('hex'); }
 function accepted(record, source) {
@@ -120,7 +128,7 @@ function alignColonnade(plan, camera) {
 }
 
 async function generate($, target) {
-  const brief = prompt(target) + catalogPrompt(target);
+  const brief = prompt(target) + catalogPrompt(target) + (target.districtCue ? '\n' + require('./districtAgenda').artBrief(target.districtCue) : '');
   const framed = compositionEnabled();
   const camera = framed ? sceneCamera(target) : null;
   const framingFields = framed ? { framing: { ...Contracts.object({

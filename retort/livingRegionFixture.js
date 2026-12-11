@@ -1,6 +1,7 @@
 'use strict';
 // The physical fixture of a living-region community: a voxel structure in the community room's saved geometry.
 // "damaged" shows the fixture low and broken with rubble beside it; "restored" shows it whole with the rubble gone.
+// "degraded" (district agenda only) shows it lowered with a flat high-water/damage band beside it instead of rubble.
 // Structures live in dungeon.sceneStructures (saved with the room geometry), so a change survives save/load.
 // Placement never takes a protected cell (exits, doors, navigation reservations, hazards and their margins, secret
 // chambers and their entries, puzzle alcoves, other structures' full footprints, objects, writings) and never cuts a
@@ -19,7 +20,7 @@ function shapeFor(form) {
   } catch {}
   return FORMS[form];
 }
-const STATES = ['damaged', 'restored'];
+const STATES = ['damaged', 'restored', 'degraded'];
 const PREFIX = 'living-fixture:';
 const MAX_TRIES = 24;
 function hash(s) { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
@@ -100,15 +101,20 @@ function apply(dungeon, fixture) {
     Object.entries(dungeon.cells || {}).filter(([, c]) => c?.livingFixture === fixture.id).map(([k]) => k)]);
   const before = snap();
   dungeon.sceneStructures ||= []; dungeon.tiles ||= {};
-  const base = clear(dungeon, fixture), floor = n => dungeon.cells[K(n.x, n.y)]?.floorHeight || 0, restored = fixture.state === 'restored';
+  const base = clear(dungeon, fixture), floor = n => dungeon.cells[K(n.x, n.y)]?.floorHeight || 0, restored = fixture.state === 'restored', degraded = fixture.state === 'degraded';
   const tile = `${base}_${fixture.state}`;
   const kit = fixture.kitShape && require('../assets/genreKits').OWNER[fixture.kitShape]?.includes(fixture.genre);
-  dungeon.tiles[tile] = { spriteSpec: { voxelShape: kit ? fixture.kitShape : shapeFor(fixture.form), material: 'stone', baseWidth: .8, heightRatio: restored ? 1 : .45,
+  dungeon.tiles[tile] = { spriteSpec: { voxelShape: kit ? fixture.kitShape : shapeFor(fixture.form), material: 'stone', baseWidth: .8, heightRatio: restored ? 1 : degraded ? .72 : .45,
     livingRegionFixture: { id: fixture.id, name: fixture.name, state: fixture.state } } };
   dungeon.sceneStructures.push({ id: PREFIX + fixture.id, role: 'living-region-fixture', tile, site: { x: site.x, y: site.y, rubble: site.rubble },
-    position: { x: site.x + .1, y: site.y + .1, z: floor(site) }, size: { x: .8, y: .8, z: restored ? 1.6 : .7 }, state: fixture.state, name: fixture.name });
+    position: { x: site.x + .1, y: site.y + .1, z: floor(site) }, size: { x: .8, y: .8, z: restored ? 1.6 : degraded ? 1.15 : .7 }, state: fixture.state, name: fixture.name });
   Object.assign(dungeon.cells[K(site.x, site.y)], { livingFixture: fixture.id, navigationReserved: true });
-  if (!restored) {
+  if (degraded) {
+    dungeon.tiles[base + '_mark'] = { spriteSpec: { voxelShape: 'stone_tablet', material: 'stone', baseWidth: .9, heightRatio: .12 } };
+    dungeon.sceneStructures.push({ id: PREFIX + fixture.id + ':mark', role: 'living-region-fixture-mark', tile: base + '_mark',
+      position: { x: site.rubble.x + .05, y: site.rubble.y + .05, z: floor(site.rubble) }, size: { x: .9, y: .9, z: .12 } });
+    Object.assign(dungeon.cells[K(site.rubble.x, site.rubble.y)], { livingFixture: fixture.id, navigationReserved: true });
+  } else if (!restored) {
     dungeon.tiles[base + '_rubble'] = { spriteSpec: { voxelShape: 'boulder', material: 'stone', baseWidth: .9, heightRatio: .35 } };
     dungeon.sceneStructures.push({ id: PREFIX + fixture.id + ':rubble', role: 'living-region-fixture-rubble', tile: base + '_rubble',
       position: { x: site.rubble.x + .05, y: site.rubble.y + .05, z: floor(site.rubble) }, size: { x: .9, y: .9, z: .5 } });
@@ -142,5 +148,6 @@ function remove(state, geoKey, fixture) {
   clear(dungeon, fixture); stamp(dungeon, geoKey); state.setRoomDungeon(coords, dungeon, dungeon.customTiles || []);
   return true;
 }
-function read(dungeon, fixtureId) { const s = (dungeon?.sceneStructures || []).find(p => p.id === PREFIX + fixtureId); return s ? { state: s.state, site: s.site, tile: s.tile, rubble: (dungeon.sceneStructures || []).some(p => p.id === PREFIX + fixtureId + ':rubble') } : null; }
-module.exports = { FORMS, STATES, shapeFor, apply, commit, remove, read, stamp, protectedCells };
+function read(dungeon, fixtureId) { const s = (dungeon?.sceneStructures || []).find(p => p.id === PREFIX + fixtureId); return s ? { state: s.state, site: s.site, tile: s.tile, rubble: (dungeon.sceneStructures || []).some(p => p.id === PREFIX + fixtureId + ':rubble'),
+  ...((dungeon.sceneStructures || []).some(p => p.id === PREFIX + fixtureId + ':mark') ? { mark: true } : {}) } : null; }
+module.exports = { FORMS, STATES, shapeFor, apply, commit, remove, read, stamp, protectedCells, clear };

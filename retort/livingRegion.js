@@ -131,6 +131,15 @@ async function ensure($, state, { userInput = '', consoleText = state.getUpdated
       if(Object.keys(region.world?.planAttempts||{}).length){const recovered=dbOf(state);let changed=false;
         for(const entry of PlansIndex(recovered))if(entry.request.status==='running'&&!JOBS.has(entry.request.id)){entry.request.status='queued';changed=true;}
         if(changed){recovered['0,0,0'].livingRegion=region;state.setRoomNameDatabase(JSON.stringify(recovered));}}
+      // District plans and composed pressures share the queue: retry on request, restart a job lost with the process.
+      const DA = require('./districtAuthoring'), PA = require('./pressureAuthoring'), pdb = dbOf(state);
+      let pchanged = false;
+      const SA = require('./districtSituationAuthoring');
+      if (RETRY_INTENT.test(String(userInput || ''))) { pchanged = DA.retry(region) || pchanged; pchanged = PA.retry(state, pdb) || pchanged; pchanged = SA.retry(region) || pchanged; }
+      pchanged = SA.recover(region, id => JOBS.has(id)) || pchanged;
+      pchanged = DA.recover(region, id => JOBS.has(id)) || pchanged;
+      pchanged = PA.recover(state, pdb, id => JOBS.has(id)) || pchanged;
+      if (pchanged) { pdb['0,0,0'] ||= {}; pdb['0,0,0'].livingRegion = region; state.setRoomNameDatabase(JSON.stringify(pdb)); }
       startJobs(state, region, consoleText);
     }
     return { status: 'present' };
@@ -202,6 +211,21 @@ function startJobs(state, region, consoleText = state.getUpdatedGameConsole?.() 
     entry.request.status='running';Plans.publish(state,db,new Set([entry.roomKey]),I().roomKey(field(consoleText,'Coordinates')));
     db['0,0,0'].livingRegion=region;state.setRoomNameDatabase(JSON.stringify(db));
   }}
+  // The district's plan (and fiction) is model-authored in the background; a district saved before plans is harvested first.
+  if (region.district && !region.district.plan) {
+    District.migrate(region, k => state.getRoomDungeon?.(xyz(k)) || null);
+    const job = require('./districtAuthoring').start(state, dbOf(state), region, agent, kick, consoleText, opts);
+    if (job) started.push(job);
+    persist(state, region);
+  }
+  // The district's situation (flag DISTRICT_SITUATIONS) is authored once its plan is installed.
+  if (region.district?.plan) {
+    const job = require('./districtSituationAuthoring').start(state, dbOf(state), region, agent, kick, consoleText, opts);
+    if (job) { started.push(job); persist(state, region); }
+  }
+  // Composed pressure for the live quest and accepted jobs (flag PRESSURE_CONSTRAINTS).
+  const pdb = dbOf(state), pressure = require('./pressureAuthoring').start(state, pdb, agent, kick, consoleText, opts);
+  if (pressure.length) { pdb['0,0,0'] ||= {}; pdb['0,0,0'].livingRegion = region; state.setRoomNameDatabase(JSON.stringify(pdb)); started.push(...pressure); }
   return started;
 }
 function PlansIndex(db){return [...World.index(db).where.values()].filter(e=>e.record.residentPlanRequest?.source===Plans.SOURCE)
@@ -214,6 +238,9 @@ function acceptedOf(region) {
 }
 // Finished background results are merged on the next turn. One retry each; then a visible notice with a retry offer.
 function mergeJobs(db, region, state, notices, touched = new Set()) {
+  if (require('./districtAuthoring').merge(db, region, take, notices)) { const b = District.binding(region); if (b) touched.add(b.home); }
+  require('./pressureAuthoring').merge(state, db, take, notices);
+  if (require('./districtSituationAuthoring').merge(db, region, take, notices)) { const b = District.binding(region); if (b) touched.add(b.home); }
   for(const entry of PlansIndex(db).filter(e=>e.request.status==='running')){
     const job=take(entry.request.id);if(!job)continue;
     if(job.value?.choice){Plans.install(entry.record,entry.request,job.value,turnOf(state.getUpdatedGameConsole?.()||''));}
@@ -1082,10 +1109,13 @@ function turn(state, { enteringRoom = false, fromKey = null, geoKey = null, cons
   region.successors ||= []; region.social ||= { status: 'authored' };
   const touched = new Set();
   mergeJobs(db, region, state, notices, touched);
+  require('./pressureAuthoring').scan(state, db, consoleText);
   mergeAdoptions(db, region, state, notices, touched);
   routes(db, region, notices, state);
   if (region.district && enteringRoom && fromKey) District.arrive(state, db, region, { key, from: fromKey, turn: tick,
     actors: I().parseSheets(consoleText, 'PC').filter(a => a.hp > 0).map(a => a.name), notices });
+  // Composed pressure constraints (flag PRESSURE_CONSTRAINTS): a committed room arrival is a named host event for them.
+  if (enteringRoom && fromKey) for (const k of require('./pressureConstraints').event(db, region.runId, 'travel', { notices, state, at: { key, from: fromKey } }).rooms) touched.add(k);
   region.state.stranded ||= {}; region.state.told ||= [];
   bindMechanisms(db, region, state);
   if (releaseMechanismItems(db, region, state, { notices })) for (const r of region.residents) if (r.goal.objective?.status === 'released') touched.add(r.goal.objective.cacheKey);
@@ -1132,7 +1162,10 @@ function turn(state, { enteringRoom = false, fromKey = null, geoKey = null, cons
     if (latest[k] && db[k]?.inhabitants) latest[k].inhabitants = db[k].inhabitants;
     if (latest[k] && db[k]?.objects) latest[k].objects = db[k].objects;
     if (latest[k] && db[k]?.monsters) latest[k].monsters = db[k].monsters;
+    if (latest[k] && db[k]?.roomHazards) latest[k].roomHazards = db[k].roomHazards;
   }
+  // Host records this turn wrote into its own copy of the root (composed pressure, campaign threads, NPC memory).
+  for (const f of ['pressureConstraints', 'pressureAuthoring', 'campaignThreads', 'npcMemory']) if (db['0,0,0']?.[f]) latest['0,0,0'][f] = db['0,0,0'][f];
   latest['0,0,0'].livingRegion = region; state.setRoomNameDatabase(JSON.stringify(latest));
   startJobs(state, region, consoleText);
   const ctx = key ? roomContext(latest, key) : null;

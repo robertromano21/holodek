@@ -33,13 +33,13 @@ async function roomName($, { database = {}, sourceKey, direction, sourceName, in
   return locationName($,data,[...used]);
 }
 async function locationName($,data,excluded=[]){
-  const used=new Set(excluded.filter(n=>typeof n==='string').map(n=>n.trim().toLowerCase()));
   return request($, 'room-name', { name: { ...C.text(70), pattern: "^[A-Za-z][A-Za-z ']*$" } },
     `NAME AUTHORING ONLY, not a gameplay turn. Give the one NEW physical destination a distinct physical place name. No sentences, menus, punctuation, new characters, exits, quest events or descriptive paragraphs. Existing world facts (data): ${JSON.stringify(data)}. Keep its indoor/outdoor identity and actual settlement venue. Prefer a concrete place over interchangeable metaphorical halls. Do not rename the source or reuse an existing name. Use the complete name that suits the place. ${require('./graveMasterStoryPrompts').settingOnce({})}`,
     raw => {
       const name = Names.clean(raw.name).trim();
-      if (!name || used.has(name.toLowerCase()) || /^(?:none|empty|undefined|null)$/i.test(name) || /\b(?:you|your|generate|choose|respond|reply)\b/i.test(name))
-        throw Error('name: author one NEW distinct physical place, not instructions or a previously used name.');
+      // A repeated place name is accepted as written; rooms are keyed by coordinates, so nothing depends on name uniqueness.
+      if (!name || /^(?:none|empty|undefined|null)$/i.test(name) || /\b(?:you|your|generate|choose|respond|reply)\b/i.test(name))
+        throw Error('name: author one physical place name, not instructions.');
       return name;
     });
 }

@@ -1,4 +1,6 @@
 'use strict';
+// These suites test their own feature with the newer district features at their former off default (they are on by default in play).
+for (const f of ["DISTRICT_COMPACTS", "DISTRICT_AGENDA", "DISTRICT_RIVAL", "PRESSURE_CONSTRAINTS", "NPC_MEMORY", "DISTRICT_SITUATIONS"]) if (process.env['HOLODEK_' + f] === undefined) process.env['HOLODEK_' + f] = '0';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const District = require('../retort/districtPressure');
@@ -42,7 +44,7 @@ test('Noir direct crossing and testimony, or two reachable archive records after
   late.go(direct);late.go(archive);late.near('dispatch tally');late.act('check the dispatch tally');
   late.near('signed shift copy');late.act('read signed shift copy');
   assert.match(late.go(direct),/interview window has closed/);late.go(home);
-  assert.match(late.act('ask Vale Finch about the missed dispatch'),/interview is closed/);
+  assert.match(late.act('ask Vale Finch about the missed dispatch'),/account is closed/);
   assert.equal(Fixtures.read(late.data.floors[home],'district-window').rubble,true);
   expectDecision(late,1,'report the dispatch to');
 });
@@ -86,7 +88,7 @@ test('a consumed repair-part receipt restores one branch, and independent contro
   const before=w.snapshot();assert.match(w.act('route water to growers exchange'),/Both services/);assert.equal(w.snapshot(),before);
 });
 test('off, other settings, missed host events, client snapshots and invalid choices cannot advance the shift',()=>{
-  assert.equal(flags.DEFAULTS.DISTRICT_PRESSURE,false);
+  assert.equal(flags.DEFAULTS.DISTRICT_PRESSURE,true);
   const w=campaign(['noir'],41);
   const before=w.snapshot();assert.equal(w.act('I delivered the dispatch'),undefined);
   assert.equal(w.snapshot(),before);

@@ -26,12 +26,9 @@ function facts(world) {
 }
 function validate(raw, { count, database = {}, excluded = [], healingOnly = false, allowHealing = true, types = TYPES, typePlan }) {
   if (!Array.isArray(raw?.items) || raw.items.length !== count) throw Error('items: author exactly ' + count + ' complete portable items.');
-  const used = new Set(excluded.map(name => String(name).toLowerCase()));
   return raw.items.map((item,index) => {
     if (require('./bossGate').isReservedBossKeyName(database, item?.name)) throw Error('Ordinary items cannot mint a reserved quest key.');
     const name = require('./holodekObjectName').validate(item);
-    if (used.has(name)) throw Error('items: names must be distinct from other items and the supplied exclusions.');
-    used.add(name);
     if (!types.includes(item.type)) throw Error('type: choose ' + types.join(', ') + '.');
     if(typePlan&&item.type!==typePlan[index])throw Error('items['+index+'].type: preserve the engine-selected '+typePlan[index]+' type.');
     if (Object.keys(item).some(key => !['name', 'type', 'description', 'consumable_kind', ...Object.keys(MODIFIERS)].includes(key)))

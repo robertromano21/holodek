@@ -1,9 +1,14 @@
 'use strict';
+// These suites test their own feature with the newer district features at their former off default (they are on by default in play).
+for (const f of ["DISTRICT_AGENDA", "DISTRICT_RIVAL", "PRESSURE_CONSTRAINTS", "NPC_MEMORY", "DISTRICT_SITUATIONS"]) if (process.env['HOLODEK_' + f] === undefined) process.env['HOLODEK_' + f] = '0';
 const test=require('node:test'), assert=require('node:assert/strict');
 process.env.HOLODEK_DISTRICT_PRESSURE='1';
 process.env.HOLODEK_DISTRICT_COMPACTS='1';
 process.env.HOLODEK_GENRE_EXPANSION='1';
-const {profiles,select}=require('../retort/districtCompacts');
+const {select}=require('../retort/districtCompacts');
+// The retired fixed compacts, as test fixtures only: each is installed as the district's model-authored plan.
+const Legacy=require('./fixtures/legacy-district-plans.cjs'), Agenda=require('../retort/districtAgenda');
+const profiles=Object.fromEntries(Object.entries(Legacy.COMPACTS).map(([g,c])=>[g,{...c,artGenre:Agenda.PROFILES[g].artGenre}]));
 const {PALETTES}=require('../retort/genreStoryPalette');
 const D=require('../retort/districtPressure'), F=require('../retort/livingRegionFixture');
 const {campaign,correctControls,home,direct,archive}=require('./fixtures/district-campaign.cjs');
@@ -11,7 +16,7 @@ const Kits=require('../assets/genreKits'), Venues=require('../retort/cityVenueSe
 const homebrew='original-world', cotg='children-of-the-grave';
 test('every story genre is covered and campaign routing cannot inject the vigil into a builder draft',()=>{
   assert.deepEqual([...Object.keys(profiles).filter(g=>g!==cotg),'noir','solarpunk'].sort(),Object.keys(PALETTES).sort());
-  assert.equal(require('../retort/worldFlags').DEFAULTS.DISTRICT_COMPACTS,false);
+  assert.equal(require('../retort/worldFlags').DEFAULTS.DISTRICT_COMPACTS,true);
   assert.equal(select({homebrew:true,setting:{kind:homebrew,genres:[cotg]}}),null);
   assert.equal(require('../retort/settingLayer').withDraft({kind:'homebrew'},()=>select({homebrew:false,setting:{kind:cotg}})),null);
 });
@@ -83,7 +88,7 @@ test('the vigil remembers a kept or broken pledge and changes personal service w
   w.go(home);w.near('district board');const snapshot=w.snapshot();
   for(const [i,label] of profiles[cotg].services.entries()){
     const branch=campaign([cotg],80,snapshot), reply=branch.act('support '+label);
-    assert.match(reply,i?/broke the vigil pledge/:/paid lodging/);
+    assert.match(reply,i?/broke your pledge/:/paid lodging/);
     const p=branch.reg().district, fact=branch.reg().ledger.facts.find(f=>f.id===p.facts.resolution);
     assert.equal(fact.evidence[0].vow.kept,!i);assert.equal(fact.evidence[0].vow.pledge,p.facts.pledge);
     assert.ok(i?!fact.evidence[0].desk:fact.evidence[0].desk);

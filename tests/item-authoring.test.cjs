@@ -7,8 +7,9 @@ test('portable items use the same exact modifier enums as generated room objects
   for (const changes of [{ damage_modifier: 2 }, { attack_modifier: 1 }, { ac: 4 }, { damage_dice: '1d6' },
     { price_silver: 10 }, { description: 'Deals 1d6 damage.' }]) assert.throws(() => Items.validate({ items: [item(changes)] }, { count: 1 }));
 });
-test('names remain unique within an item request, and ordinary items cannot mint a reserved boss key', () => {
-  assert.throws(() => Items.validate({ items: [item(), item()] }, { count: 2 }), /distinct/);
+test('repeated item names are accepted as written, and ordinary items cannot mint a reserved boss key', () => {
+  const twins = Items.validate({ items: [item(), item()] }, { count: 2, excluded: [item().name] });
+  assert.equal(twins.length, 2); assert.equal(twins[0].name, twins[1].name, 'a repeated name is kept, not rejected or renamed');
   assert.throws(() => Items.validate({ items: [item({ name: 'vault seal key abcdefabcdef' })] }, { count: 1 }), /reserved/);
 });
 test('genre-appropriate medicine shares the engine healing rules without a compulsory potion name', () => {

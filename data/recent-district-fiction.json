@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "fictions": [
+    {
+      "signature": "[\"children-of-the-grave\",\"ashglass windmast\",\"the ridge-borne ash gust\",\"clear working light\"]",
+      "genre": "children-of-the-grave",
+      "cue": "Ashglass Windmast",
+      "rival": "the ridge-borne ash gust",
+      "scarcity": "clear working light"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"cinderwind vane\",\"the underroad pulse\",\"calm crossings\"]",
+      "genre": "children-of-the-grave",
+      "cue": "Cinderwind Vane",
+      "rival": "the Underroad Pulse",
+      "scarcity": "calm crossings"
+    }
+  ]
+}

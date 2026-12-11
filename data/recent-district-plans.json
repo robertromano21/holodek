@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "plans": [
+    {
+      "signature": "[\"children-of-the-grave\",\"survey\",\"the recurring crosswind burying the work strip\",\"windmast failure ledger\",\"the brass shadow dial\"]",
+      "genre": "children-of-the-grave",
+      "proof": "survey",
+      "issue": "the recurring crosswind burying the work strip",
+      "record": "Windmast Failure Ledger",
+      "window": "The Brass Shadow Dial"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"timing safe crossings over the exposed ash steps\",\"cinderwind vane watchbook\",\"the last clear interval\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "timing safe crossings over the exposed ash steps",
+      "record": "Cinderwind Vane Watchbook",
+      "window": "The Last Clear Interval"
+    }
+  ]
+}

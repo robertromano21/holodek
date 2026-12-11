@@ -70,10 +70,18 @@
     for (const w of writings) {
       if (!w.id?.startsWith('district:')) continue;
       if (target===w.name) return true;
+      // District agenda commands exist only where the host placed an agenda notice (flag-gated on the host).
+      if (w.name==='agenda notice' && /^spend (?:some )?downtime$|^wait (?:for )?(?:a|the next) (?:shift|day|while)$|^rest until (?:the next shift|tomorrow)$|^(?:read|inspect|examine|check|consult) (?:the )?(?:pressure gauge|clock|district clock)$/.test(text)) return true;
+      // Situation records and phrases (flag DISTRICT_SITUATIONS) are host commands too.
+      if (w.inscription?.situationCommands && (/^(?:pursue|resolve) (?:the )?.+$/.test(text) || /^negotiate access(?: |$)/.test(text) || (w.inscription.situationPhrases||[]).includes(text))) return true;
       if (w.name!=='district board') continue;
-      if (/^(?:route|divert|send) (?:the )?water(?: to |$)|^(?:report the dispatch|submit the evidence|send the evidence)(?: to |$)|^(?:give priority to|pledge the vigil to)(?: |$)/.test(text)) return true;
-      if (w.inscription?.districtTargets?.includes(text.replace(/^support (?:the )?/,'')) && text.startsWith('support ')) return true;
-      if (/^(?:ask|interview|question) .+ about the (?:missed )?dispatch$/.test(text)) return true;
+      // The board carries its district's own authored names: desks, decision phrases, topics and readable records.
+      const r=w.inscription||{}, verbs=['support','give priority to',...(r.districtActions||[])];
+      if (/^give priority to(?: |$)|^pledge (?:the [^ ]+(?: [^ ]+)* )?to(?: |$)/.test(text)) return true;
+      if (verbs.some(v=>text===v||text.startsWith(v+' ')&&(v!=='support'||r.districtTargets?.includes(text.slice(8).replace(/^the /,''))))) return true;
+      if (target && (r.districtReads||[]).includes(target)) return true;
+      const topic=/^(?:ask|interview|question) .+ about (.+)$/.exec(text)?.[1];
+      if (topic && (r.districtTopics||[]).includes(topic)) return true;
     }
     return false;
   }

@@ -35,6 +35,8 @@ function rememberDialogue(state, population, rows, kind = 'ambient') {
 function rememberPlayerInput(state, input, names, population) {
   const value = trim(input);
   if (!value) return;
+  // Talking with a resident or NPC is a named host event for composed pressure (flag PRESSURE_CONSTRAINTS).
+  if (names?.length) require('./pressureConstraints').fire(state, 'npc-talk', { at: { names } });
   for (const name of names) {
     const entry = entryFor(state, name, population);
     entry.player = [...entry.player.filter(s => s !== value), value].slice(-2);
@@ -44,16 +46,28 @@ function memoryContext(state, names, population, maxChars) {
   const policy=require('./dialogueContextPolicy'),limits=policy.limits();maxChars ??= limits.ledgerChars;
   const ledger = state.getDialogueMemory(), result = [];
   const fits = row => JSON.stringify([...result, row]).length <= maxChars;
+  const Npc = require('./npcMemory'), npcDb = Npc.enabled() || require('./pressureConstraints').enabled() ? JSON.parse(state.getRoomNameDatabase?.() || '{}') : null, run = npcDb && state.getDungeonRunId?.();
+  const choices = name => npcDb && Npc.enabled() ? Npc.recollection(npcDb, run, name) : null;
   for (const name of [...new Set(names)].slice(0, limits.people)) {
     const record = population?.actors?.[name] || population?.companions?.[name];
-    const memory = Object.hasOwn(ledger.characters, name) ? ledger.characters[name] : record?.memory;
-    if (!memory) continue;
+    const saved = Object.hasOwn(ledger.characters, name) ? ledger.characters[name] : record?.memory, past = choices(name);
+    if (!saved && !past) continue;
+    const memory = saved || { first: '', recent: [], notes: [], player: [] };
     const row = { name, recollection: { first: memory.first, recent: memory.recent, notes: memory.notes, player: memory.player,
-      ...(memory.profile || record?.profile ? { profile: policy.background(memory.profile || record.profile) } : {}) } };
+      ...(memory.profile || record?.profile ? { profile: policy.background(memory.profile || record.profile) } : {}),
+      ...(past ? { choices: past } : {}) } };
+    // What the world is doing under pressure (resident behaviour) rides along only when the quest memory already fits.
+    const world = npcDb ? require('./pressureConstraints').behaviour(npcDb, run) : [];
+    const shown = world.length ? { ...row, recollection: { ...row.recollection, pressure: world } } : row;
+    if (fits(shown)) {
+      result.push(shown);
+      continue;
+    }
     if (fits(row)) {
       result.push(row);
       continue;
     }
+    // Quest and conversation memory fill the budget first; district choices only take what is left.
     const reduced = { name, recollection: { first: '', recent: [], notes: [], player: [] } };
     for (const field of ['recent', 'player', 'notes']) {
       for (const value of [...(memory[field] || [])].reverse()) {
@@ -61,7 +75,8 @@ function memoryContext(state, names, population, maxChars) {
         if (!fits(reduced)) reduced.recollection[field].shift();
       }
     }
-    if (reduced.recollection.recent.length || reduced.recollection.player.length || reduced.recollection.notes.length) result.push(reduced);
+    if (past) { reduced.recollection.choices = past; if (!fits(reduced)) delete reduced.recollection.choices; }
+    if (reduced.recollection.recent.length || reduced.recollection.player.length || reduced.recollection.notes.length || reduced.recollection.choices) result.push(reduced);
   }
   return result;
 }

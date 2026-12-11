@@ -477,7 +477,7 @@ function prepareQuestScene(req) {
   if (typeof CombatLife !== 'undefined' && CombatLife.status(sharedState).gameOver) return { error: 'This adventure has ended. Start a new game.', status: 409 };
   if (inputTaskInFlight || actionDice.active || sharedState.getGamePaused() || npcAutonomyTickInFlight)
     return {error:'The current action is resolving or the game is paused.',status:409};
-  return populationService.visit(req.body || {});
+  return populationService.observe(req.body || {});
 }
 app.post('/journal/view', (req, res) => {
   if (req.body?.runId !== sharedState.getDungeonRunId()) return res.status(409).json({ error: 'That journal belongs to another game.' });
@@ -805,9 +805,8 @@ app.post('/city/residents/meet',async(req,res)=>{
 
 app.post('/room-population/engage', async (req, res) => {
   if (inputTaskInFlight || actionDice.active || sharedState.getGamePaused() || sharedState.getDungeonTestingMode()) return res.status(409).json({ error: 'The simulation is busy or paused.' });
-  const visit = populationService.visit(req.body || {});
+  const visit = populationService.observe(req.body || {});
   if (visit.error) return res.status(visit.status).json({ error: visit.error });
-  if (visit.dialogue.length) broadcast({type:'character_dialogue',dialogue:visit.dialogue,geoKey:req.body.geoKey,runId:sharedState.getDungeonRunId()});
   const record = visit.population.actors[req.body.target], coords = sharedState.getLastCoords();
   const ambushGroup = visit.population.groups?.find(g => g.members?.includes(req.body.target) && g.ambush?.party && !g.ambushSpent);
   const reachLimit = ambushGroup ? 8.5 : 3.5;

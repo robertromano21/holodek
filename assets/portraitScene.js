@@ -137,11 +137,17 @@
     const subject = parts.find(p => p.role === 'subject'), lead = list.find(f => f.thing && f.great) || list.find(f => f.thing && !STRUCTURE.includes(f.suggest)) || list.find(f => f.thing);
     return { features: list, missing, subjectMatches: !lead || !subject || list.some(f => f.thing && covers(subject, f.kinds)), lead };
   }
+  // District agenda cue (room data from the host, flag DISTRICT_AGENDA): the situation's own object and the notice board, each with
+  // the part that draws it. No clock lamps and no counts; the clock is journal-only.
+  function cueBrief(cue) {
+    if (!cue || typeof cue !== 'object' || !cue.notice) return '';
+    return ` District trouble: draw the ${cue.name} with ${cue.part} in the ${cue.state} state, and the ${cue.notice.name} with ${cue.notice.part}.`;
+  }
   function featureBrief(target) {
-    const list = features(target.description);
-    if (!list.length) return '';
+    const list = features(target.description), cue = cueBrief(target.districtCue);
+    if (!list.length) return cue.trim();
     const { lead } = coverage(target.description, { parts: [] });
-    return `Feature map for this brief (draw each named thing with its part, at a readable size, standing on the floor or ground): ${list.map(f => `${f.noun} -> ${f.suggest}`).join('; ')}.${lead ? ` Make the ${lead.noun} (${lead.suggest}) the subject unless another view of it reads better.` : ''}`;
+    return `Feature map for this brief (draw each named thing with its part, at a readable size, standing on the floor or ground): ${list.map(f => `${f.noun} -> ${f.suggest}`).join('; ')}.${lead ? ` Make the ${lead.noun} (${lead.suggest}) the subject unless another view of it reads better.` : ''}${cue}`;
   }
 
   function kindLines() {

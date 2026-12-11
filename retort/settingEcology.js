@@ -9,7 +9,7 @@ function percentages(rows){
   return result.map(({id,percent})=>({id,percent}));
 }
 function validate(table,{cotg=table?.canonical===true}={}){
-  if(table?.version!==1||!Array.isArray(table.entries)||table.entries.length!==8||new Set(table.entries.map(r=>r.name.toLowerCase())).size!==8)throw Error('Eight distinct authored population groups are required.');
+  if(table?.version!==1||!Array.isArray(table.entries)||table.entries.length!==8)throw Error('Eight authored population groups are required.'); // names may repeat; each group keeps its host id ecology-<i>
   if(cotg?!(table.originalPercent>=5&&table.originalPercent<=95):table.originalPercent!==0)throw Error('CotG needs both encounter sources; original-world tables cannot import CotG encounters.');
   for(const e of table.entries)if(!e.name?.trim()||!e.description?.trim()||!e.habitat?.trim()||!e.society?.trim()||!Array.isArray(e.roles)||!e.roles.length||!Number.isFinite(e.weight)||e.weight<=0||!['people','animal','construct','monster'].includes(e.kind)||!['Friendly','Neutral','Hostile'].includes(e.allegiance))throw Error('Invalid authored encounter group.');
   for(const e of table.entries)if(e.nameParts!==undefined&&!Names.validProfile(e.nameParts))throw Error('Authored name parts require three distinct alphabetic syllables per field.');

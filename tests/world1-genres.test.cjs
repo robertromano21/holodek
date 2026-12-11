@@ -141,6 +141,10 @@ t('world roster: generated classes/races validate and clamp; every genre yields 
   assert.equal(v.classes[0].hitDie, 8); assert.deepEqual(v.classes[0].stats, { Attack: 3, Damage: -2, Armor: 0, Magic: 2 }); assert.equal(v.classes[0].abilities[0].cost, 5); assert.equal(v.classes[0].bodyPlan, 'humanoid'); assert.equal(v.races[0].hpBonus, 4);
   assert.doesNotThrow(() => S.validateRoster({ classes: [1, 2, 3, 4].map(i => ({ name: i === 1 ? 'Knight of Atinus' : 'R' + 'BCD'[i - 2] })), races: [{ name: 'X1' }, { name: 'X2' }] }));
   assert.throws(() => S.validateRoster({ classes: [{ name: 'A1' }], races: [] }), /at least 4 classes/);
+  { // repeated names are accepted as written; host ids keep same-named entries one-to-one
+    const r = S.validateRoster({ classes: ['Ranger', 'Ranger', 'Scout', 'Warden'].map(name => ({ name })), races: [{ name: 'Ranger' }, { name: 'Hill Kin' }] });
+    assert.deepEqual(r.classes.map(c => c.name), ['Ranger', 'Ranger', 'Scout', 'Warden']); assert.equal(r.races[0].name, 'Ranger');
+    assert.deepEqual(r.classes.map(c => c.id), ['class:ranger', 'class:ranger#2', 'class:scout', 'class:warden']); assert.equal(r.races[0].id, 'race:ranger'); }
   const P = [{ genre: 'western', weight: 2 }, { genre: 'cosmic-horror', weight: 1 }], w = ws => { const b = S.validateBible(S.localBible('same prompt', P, ws)); return { b, r: S.localRoster(b) }; };
   const A = w('w1'), B = w('w2'); const names = x => [...x.r.classes, ...x.r.races].map(c => c.name).sort().join('|');
   assert.notEqual(names(A), names(B), 'class/race names differ between worlds'); assert.notEqual(A.b.topology.start, B.b.topology.start, 'starting place differs');

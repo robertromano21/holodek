@@ -1,4 +1,6 @@
 'use strict';
+// These suites test their own feature with the newer district features at their former off default (they are on by default in play).
+for (const f of ["DISTRICT_PRESSURE", "DISTRICT_COMPACTS", "DISTRICT_AGENDA", "DISTRICT_RIVAL", "PRESSURE_CONSTRAINTS", "NPC_MEMORY", "DISTRICT_SITUATIONS"]) if (process.env['HOLODEK_' + f] === undefined) process.env['HOLODEK_' + f] = '0';
 // Living region v5. Every test enables the feature explicitly; it is off by default.
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');

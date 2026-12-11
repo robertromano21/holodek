@@ -205,7 +205,7 @@ function semantic(stage, raw, ctx, accepted) {
     const rows = Array.isArray(raw.communities) ? raw.communities : [];
     rows.forEach((c, i) => {
       if (c?.disagreementWith && c.disagreementWith === 'c' + (i + 1)) issues.push({ collection: 'communities', index: i, field: 'disagreementWith', problem: `communities[${i}].disagreementWith: must name a different community.` });
-      if (prose(c?.name) && taken.has(lower(c.name))) issues.push({ collection: 'communities', index: i, field: 'name', problem: `communities[${i}].name: ${JSON.stringify(c.name)} already exists in this world; choose another name.` });
+      // A community may repeat a name already in the world (a room, a person); communities are keyed by their host id.
     });
     dupes(rows.map(c => c?.name)).forEach(i => issues.push({ collection: 'communities', index: i, field: 'name', problem: `communities[${i}].name: duplicates another community name.` }));
   }

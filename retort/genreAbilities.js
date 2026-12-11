@@ -13,12 +13,17 @@ function validate(value, world) {
     if (!ids.includes(row.id) || seen.has(row.id) || !text(row.name, 70) || !text(row.description, 400)) throw Error('Invalid or duplicate world ability.');
     seen.add(row.id);
   }
-  const classes = world.classes || [], mapped = new Set();
+  // One row per world class. Class names may repeat, so rows bind to the class's host id (validateRoster); a row that gives
+  // only a name binds to the next unmapped class with that name. Saved systems from before ids keep working the same way.
+  const classes = world.classes || [], key = c => c.id || c.name, mapped = new Set();
   if (!Array.isArray(value.classes) || value.classes.length !== classes.length) throw Error('Ability system must map every world class.');
-  for (const row of value.classes) {
-    if (!classes.some(c => c.name === row.name) || mapped.has(row.name) || !['Fighter', ...Object.keys(Base.classes)].includes(row.rulesClass)) throw Error('Invalid world ability class.');
-    mapped.add(row.name);
-  }
+  const rows = value.classes.map(row => {
+    const cls = row?.id !== undefined ? classes.find(c => key(c) === row.id) : classes.find(c => c.name === row?.name && !mapped.has(key(c)));
+    if (!cls || mapped.has(key(cls)) || !['Fighter', ...Object.keys(Base.classes)].includes(row.rulesClass)) throw Error('Invalid world ability class.');
+    mapped.add(key(cls));
+    return { ...row, name: cls.name, ...(cls.id ? { id: cls.id } : {}) };
+  });
+  value = { ...value, classes: rows };
   const leaks = require('./campaignBuilder').lintGenerated(value);
   if (leaks.length) throw Error('Ability system imports another setting: ' + leaks.join(', '));
   return { ...value, version: 1 };
@@ -37,7 +42,7 @@ async function ensure(state, { runner = require('./settingLayer').defaultRunner 
       const r = await C.request($, { component: 'world-abilities', maxTokens: 9000, parameters: {
         name: C.nonblankText(70), ability: C.nonblankText(70), plural: C.nonblankText(70), resource: C.nonblankText(70), book: C.nonblankText(70), scroll: C.nonblankText(70), activate: C.nonblankText(70), explanation: C.nonblankText(700),
         effects: C.list({ id: C.choice(Object.keys(Base.templates)), name: C.nonblankText(70), description: C.nonblankText(400) }),
-        classes: C.list({ name: C.choice((world.classes || []).map(c => c.name)), rulesClass: C.choice(['Fighter', ...Object.keys(Base.classes)]) })
+        classes: C.list({ name: C.choice([...new Set((world.classes || []).map(c => c.name))]), rulesClass: C.choice(['Fighter', ...Object.keys(Base.classes)]) })
       }, validate: v => validate(v, world) });
       if (!r.value) throw Error(r.error?.message || 'World ability authoring failed.');
       return r.value;

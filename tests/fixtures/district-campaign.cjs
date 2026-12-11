@@ -16,7 +16,7 @@ function floor(key,seed) {
     d.cells[x+','+y]={tile:x&&y&&x<31&&y<31?'floor':'wall',floorHeight:0,ceilHeight:4};
   return d;
 }
-function campaign(genres,seed,snapshot) {
+function campaign(genres,seed,snapshot,{ plan = true } = {}) {
   const runId = 'district-test-' + seed, people = seed === 41 ? ['Vale Finch','Ada Bell'] : ['Sola Reed','Dara Lake'];
   const cotg = genres[0] === 'children-of-the-grave';
   const ctx = {runId,homebrew:!cotg,setting:cotg?{kind:'children-of-the-grave'}:{kind:'original-world',genres}};
@@ -25,6 +25,8 @@ function campaign(genres,seed,snapshot) {
     residents:people.map((name,i) => ({id:'r'+(i+1),community:'c1',name,history:i?'The route counter recorded two loads.':'I saw a single load handed over.',
       goalItem:i?'winding key':'seal sleeve',itemUse:'service the gate',effect:i?'earn-trust':'restore-fixture',obstacle:i?'mechanism':'hidden-chamber'}))};
   const region = Region.compile(accepted,ctx);
+  // The district's plan is model-authored in play; tests install a retired fixed plan as if the model had written it.
+  if (region.district && plan) District.install(region, require('./legacy-district-plans.cjs').plan(genres[0]), { origin: 'test-fixture' });
   region.communities[0].anchor={key:home,status:'reachable'};
   region.routes=[{anchor:home,communityId:'c1',status:'traversable',footprint:{objectives:{r1:{key:archive},r2:{key:direct}}}}];
   const db={'0,0,0':{livingRegion:region,...(cotg?{}:{setting:{kind:'homebrew',genres}})}}, floors={};

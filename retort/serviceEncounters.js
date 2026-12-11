@@ -13,7 +13,7 @@ async function accept(state,service,request,{visit,narrate=require('./encounterN
   const coords=state.getLastCoords(),key=`${coords.x},${coords.y},${coords.z}`,run=state.getDungeonRunId();
   const floor=require('./hostLocalFloors').token(state);
   if(request.runId!==run||request.geoKey!==key||state.getGamePaused())throw Error('That service offer is no longer active.');
-  visit ||= service.visit(request);
+  visit ||= service.observe(request);
   if(visit.error)throw Error(visit.error);
   const population=visit.population,actor=population.actors[request.actor];
   if(!population.serviceProviders?.includes(request.actor))throw Error('That resident has no verified services here.');

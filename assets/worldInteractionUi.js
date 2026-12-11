@@ -109,6 +109,19 @@
       result.push({ type: 'item', item, key: `${item.x},${item.y}`, x: item.x + .5, y: item.y + .5,
         width: .55, height: .5, label: item.name, enabled: !!near, hint: near ? '' : 'Walk closer to take' });
     }
+    // District agenda fixtures (the situation's own object and the notice board) are scene structures, not cells: give them a hover caption.
+    if (root.HolodekFlags?.DISTRICT_AGENDA) for (const st of dungeon.sceneStructures || []) {
+      if (st.role !== 'living-region-fixture' || !/^living-fixture:district-/.test(st.id || '') || !st.position || !st.size) continue;
+      const fx = st.position.x + st.size.x / 2, fy = st.position.y + st.size.y / 2;
+      if (Math.hypot(fx - player.x, fy - player.y) > 18) continue;
+      const id = String(st.id).slice('living-fixture:'.length);
+      // Flavour only: what the object looks like. No counts, no stage names; the count is in the adventurers' journal.
+      result.push({ type: 'prop', key: st.id, x: fx, y: fy, width: Math.max(st.size.x, st.size.y), height: st.size.z,
+        box: { x: st.position.x, y: st.position.y, z: st.position.z || 0, sx: st.size.x, sy: st.size.y, sz: st.size.z },
+        label: st.name || id, detail: id === 'district-pressure' ? (st.state === 'restored' ? 'it stands sound again' : st.state === 'damaged' ? 'it has given way' : 'it shows the strain')
+          : id === 'district-agenda' ? (st.state === 'damaged' ? 'the notices have been torn down' : 'notices are pinned here; read what they say')
+          : '', enabled: false });
+    }
     result.push(...(root.RoomHazardsUi?.candidates(dungeon, player) || []));
     const x = Math.floor(player.x), y = Math.floor(player.y);
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {

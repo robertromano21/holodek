@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "situations": [
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"protect-testimony\",\"earn-favor\",\"witness-gone\",\"veyra wants her signed account of the crosswind preserved before anyone treats the ashglass windmast's failure as a simple mechanical break; she fears the repeated gust carries a warning from the ridge route she lost.\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "protect-testimony",
+      "late": "earn-favor"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"protect-testimony\",\"earn-favor\",\"witness-gone\",\"veyra silt wants to keep her signed watch account attached to the cinderwind vane's readings, so that residents can judge safe crossing times from an accountable record rather than rumor.\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "protect-testimony",
+      "late": "earn-favor"
+    }
+  ]
+}

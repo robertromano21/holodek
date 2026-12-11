@@ -79,3 +79,10 @@ test('genre regional compiler binds world factions, records and architecture wit
   assert.equal(memory.factions[0].score, 2);
   assert.throws(() => factions.record(result.database, 'run', { id: 'forged', storyId: 'story', choice: 'forged', summary: 'Invalid faction', effects: { wellkeepers: 2 } }), /Invalid engine faction/);
 });
+test('world classes with the same name each get their own ability mapping through their host ids', () => {
+  const b = world(); b.classes = Setting.validateRoster({ classes: ['Systems Operator', 'Systems Operator', 'Pilot', 'Medic'].map(name => ({ name })), races: [{ name: 'Habitat Native' }, { name: 'Spacer' }] }).classes;
+  const v = A.validate({ ...authored(), classes: [{ name: 'Systems Operator', rulesClass: 'Wizard' }, { name: 'Systems Operator', rulesClass: 'Fighter' }, { name: 'Pilot', rulesClass: 'Fighter' }, { name: 'Medic', rulesClass: 'Cleric' }] }, b);
+  assert.deepEqual(v.classes.map(c => c.id), ['class:systems operator', 'class:systems operator#2', 'class:pilot', 'class:medic']);
+  assert.deepEqual(A.validate(v, b).classes, v.classes, 'a saved system validates again unchanged');
+  assert.throws(() => A.validate({ ...authored(), classes: [{ name: 'Pilot', rulesClass: 'Fighter' }, { name: 'Pilot', rulesClass: 'Fighter' }, { name: 'Medic', rulesClass: 'Cleric' }, { name: 'Systems Operator', rulesClass: 'Wizard' }] }, b), /Invalid world ability class/, 'every class still needs its own row');
+});

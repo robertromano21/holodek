@@ -156,7 +156,7 @@ function createPopulationService(state) {
       record.position = { x: actor.mazeX, y: actor.mazeY };
     }
   }
-  function visit({ geoKey, runId, actors = [], player, deferIntroductions = false }) {
+  function visit({ geoKey, runId, actors = [], player, deferIntroductions = false }, observationOnly = false) {
     if (runId !== state.getDungeonRunId()) return { error: 'That game is no longer active.', status: 409 };
     const coords = state.getLastCoords();
     if (geoKey !== `${coords.x},${coords.y},${coords.z}`) return { error: 'That room is no longer active.', status: 409 };
@@ -216,11 +216,6 @@ function createPopulationService(state) {
       for (const resident of near) if (!resident.encounteredAt) {
         resident.encounteredAt = Date.now(); persistentChange = true;
       }
-      // Seeing a service provider offers a choice; only acceptance spends its encounter/dialogue.
-      const speakers = group.members.map(name => population.actors[name]).filter(a => a?.status === 'present' && a.encounteredAt > 0 &&
-        (!population.serviceProviders?.includes(a.name)||a.servicesAcceptedAt) &&
-        Inhabitants.dialogueReach(dungeon, speakerActor(a), player).canSpeak);
-      if (!deferIntroductions || group.introPlayed) candidates.push(...speakers.filter(a=>a.dialogueIndex<a.dialogue.length));
       if (near.length && group.status === 'unseen') { group.status = 'discovered'; population.revision++;persistentChange=true; Discovery.release(population, group.id);
         // world1: hostile monsters may surprise the party on first sight (60% base); they then open combat themselves.
         if (!group.ambush && near.some(a => a.allegiance === 'Hostile')) {
@@ -228,6 +223,12 @@ function createPopulationService(state) {
           const ambush = Surprise.roll({ pc: pcSheet, starting: population.starting || geoKey === '0,0,0', settlement: !!population.settlement });
           if (ambush) group.ambush = ambush;
         } }
+      if (observationOnly) continue;
+      // Seeing a service provider offers a choice; only acceptance spends its encounter/dialogue.
+      const speakers = group.members.map(name => population.actors[name]).filter(a => a?.status === 'present' && a.encounteredAt > 0 &&
+        (!population.serviceProviders?.includes(a.name)||a.servicesAcceptedAt) &&
+        Inhabitants.dialogueReach(dungeon, speakerActor(a), player).canSpeak);
+      if (!deferIntroductions || group.introPlayed) candidates.push(...speakers.filter(a=>a.dialogueIndex<a.dialogue.length));
       // Seeing a resident is not a conversation. Keep its introduction unspent until approached.
       if (!speakers.length) continue;
       if (dialogue.length>=2) continue;
@@ -244,7 +245,7 @@ function createPopulationService(state) {
       }
     }
     const focused = population.dialogueFocus?.until > Date.now();
-    if (!dialogue.length && !encounters.length && !focused && Date.now() - (population.lastCannedSpeechAt || 0) >= 30000) {
+    if (!observationOnly && !dialogue.length && !encounters.length && !focused && Date.now() - (population.lastCannedSpeechAt || 0) >= 30000) {
       const party = roster.filter(a => a.type==='npc' && (a.hp ?? 1)>0 && Inhabitants.state(a)!=='Dead');
       const partyNames = new Set(party.map(actor => actor.name));
       population.dialogueQueue = Inhabitants.sanitizeExchanges(population.dialogueQueue, [...partyNames]);
@@ -281,7 +282,11 @@ function createPopulationService(state) {
     return { population, dialogue: dialogue.slice(0, 2), speech, discoveries: discovery.discoveries,
       ...(deferIntroductions ? { encounters } : {}) };
   }
-  return { get, save, prepare, visit, recordPositions };
+  // Interaction checks update positions and discovery without consuming speech they cannot deliver.
+  function observe(body) {
+    return visit(body, true);
+  }
+  return { get, save, prepare, visit, observe, recordPositions };
 }
 
 module.exports = { createPopulationService, prepareEntryQuestContact };

@@ -1,5 +1,7 @@
 'use strict';
 const Market = require('./market');
+const Npc = require('./npcMemory');
+const Scarce = require('./districtScarcity');
 const { randomUUID } = require('node:crypto');
 const R = require('../assets/economyRules');
 const Stock = require('./merchantStock');
@@ -426,7 +428,9 @@ function view(state, actorName, counterId) {
     if (!service && !venue && !missions.length && !deity) throw Error('This resident has no shop, temple or local contract.');
     const storedProperties = propertiesOf(ctx.text);
     return { silver: ctx.book.silver, revision: ctx.book.revision, service: service ? { ...service,
-      stock: service.stock.filter(i => i.quantity > 0).map(i => ({ ...i, price: Market.price(ctx.room, i, R.price(i)) })) } : null,
+      stock: service.stock.filter(i => i.quantity > 0).map(i => ({ ...i, price: Npc.price(ctx.db, state.getDungeonRunId(), actorName, Scarce.price(ctx.db, ctx.geoKey, i, Market.price(ctx.room, i, R.price(i)))) })),
+      ...(Npc.attitude(ctx.db, state.getDungeonRunId(), actorName) ? { attitude: Npc.mood(Npc.attitude(ctx.db, state.getDungeonRunId(), actorName)) } : {}),
+      ...(Scarce.note(ctx.db, ctx.geoKey) ? { scarcity: Scarce.note(ctx.db, ctx.geoKey) } : {}) } : null,
       venue:venue || null, market: starter?null:Market.view(ctx.room),
       divine: deity ? { name: deity.name, domain: deity.domain, interest: resident.motivation,
         visits: ctx.db['0,0,0']?.divineCourt?.actors?.[deity.name]?.visits || 1,
@@ -435,7 +439,7 @@ function view(state, actorName, counterId) {
       missions, recruitmentCondition:recruitmentCondition?{missionId:recruitmentCondition.id,description:recruitmentCondition.description}:null,
       sceneObjects: ctx.dungeon?.sceneObjects, saleItems: Inventory.inventoryItems(namesOf(ctx.text), storedProperties)
         .filter(i => !protectedItem(state, ctx.db, storedProperties.find(p => R.key(p.name) === R.key(i.name)) || i))
-        .map(i => ({ ...i, salePrice: Market.salePrice(ctx.room, i, R.price(i)) })),
+        .map(i => ({ ...i, salePrice: Scarce.sale(ctx.db, ctx.geoKey, i, service ? Npc.sale(ctx.db, state.getDungeonRunId(), actorName, Market.salePrice(ctx.room, i, R.price(i))) : Market.salePrice(ctx.room, i, R.price(i))) })),
       party: [...I.parseSheets(ctx.text, 'PC'), ...I.parseSheets(ctx.text, 'NPCs in Party')].map(a => ({ name: a.name, hp: a.hp, state: I.state(a),
         maxHp: a.maxHp, healPrice: Math.ceil(Math.max(0, a.maxHp - a.hp) / R.PRICES.healingHP), resurrectPrice: R.resurrectionPrice(a.level) })) };
   } catch (error) { return { error: error.message }; }
@@ -490,22 +494,27 @@ function action(state, service, input) {
       desk.revision++;
       const currency = require('../assets/currencyLanguage').forWorld(db['0,0,0']?.setting).plural;
       content = `You rest at ${room.name} for ${-amount} ${currency}. ${targets.map(a => a.name).join(', ')} recover to full HP. Abilities and equipment are unchanged.`;
+      const night = require('./districtPressure').lodging(state, db, geoKey, targets.map(a => a.name));
+      if (night) content += ' ' + night;
+      const rested = require('./pressureConstraints').event(db, state.getDungeonRunId(), 'rest', { state, at: { key: geoKey } }).lines.join(' ');
+      if (rested) content += ' ' + rested;
       state.setCombatCharactersString(JSON.stringify(roster));
     } else if (input.kind === 'buy') {
       if (business.stockAuthorship?.status === 'pending') throw Error('This shop is still authoring its stock. Reopen its services.');
       const item = business.stock.find(i => R.key(i.name) === R.key(input.item) && i.quantity > 0);
       if (!item) throw Error('That item is out of stock.');
       if (Stock.needed(business) && ['engine-srd-basic-v1', 'world1-ranged'].includes(item.equipment_source)) throw Error('This legacy stock must be authored with the room item rules. Reopen the shop.');
-      amount = -Market.price(room, item, R.price(item)); if (book.silver + amount < 0) throw Error('Not enough silver pieces.');
+      amount = -Scarce.price(db, geoKey, item, Npc.price(db, state.getDungeonRunId(), input.actor, Market.price(room, item, R.price(item)))); if (book.silver + amount < 0) throw Error('Not enough silver pieces.');
       Market.trade(room, 'buy', item);
       const copy = { ...item }; delete copy.quantity;
       text = addItem(text, copy); item.quantity--; business.till -= amount;
       content = `You buy ${item.name} from ${input.actor} for ${-amount} silver pieces.`;
+      { const shown = require('./pressureConstraints').event(db, state.getDungeonRunId(), 'spending', { state, at: { key: geoKey, item: item.name } }).lines.join(' '); if (shown) content += ' ' + shown; }
     } else if (input.kind === 'sell') {
       if (business.kind !== 'shop') throw Error('Temples do not buy equipment.');
       const item = propertiesOf(text).find(i => R.key(i.name) === R.key(input.item));
       if (!item || protectedItem(state, db, item)) throw Error('Quest items, keys and artifacts cannot be sold.');
-      amount = Market.salePrice(room, item, R.price(item));
+      amount = Scarce.sale(db, geoKey, item, Npc.sale(db, state.getDungeonRunId(), input.actor, Market.salePrice(room, item, R.price(item))));
       Market.trade(room, 'sell', item);
       if (business.till < amount) throw Error('The merchant has insufficient silver to buy that item.');
       if (business.stock.length >= 100 && !business.stock.some(i => R.key(i.name) === R.key(item.name))) throw Error('The shop cannot store more stock.');
@@ -672,10 +681,10 @@ function refresh(state) {
         (mission.type!=='delivery'||mission.issued&&r.minorMissionId===mission.id&&r.at>=mission.issuedAt));
       if (assessment ? !mission.targets?.length || !assessment.progress.eligible : !receipt) continue;
       if (namesOf(text).length + (mission.escrowItems?.length || 0) > Limits.inventoryLimit(text)) { mission.pendingReward = true; continue; }
-      const paidSilver = mission.escrowSilver || 0, paidItems = (mission.escrowItems || []).map(item => item.name);
+      const PC = require('./pressureConstraints'), owed = mission.escrowSilver || 0, paidSilver = PC.pay(db, state.getDungeonRunId(), mission.id, owed), paidItems = (mission.escrowItems || []).map(item => item.name);
       for (const item of mission.escrowItems || []) text = addItem(text, item);
       mission.escrowItems = []; delete mission.pendingReward;
-      book.silver += mission.escrowSilver; mission.escrowSilver = 0; mission.status = 'completed';
+      book.silver += paidSilver; mission.escrowSilver = 0; mission.status = 'completed'; PC.settle(db, state.getDungeonRunId(), mission.id, { client: mission.patron || mission.recipient || null });
       if (receipt) mission.deliveryReceiptId = receipt.id;
       if (assessment) {
         mission.completionEvidence = assessment.checks;

@@ -1,4 +1,6 @@
 'use strict';
+// These suites test their own feature with the newer district features at their former off default (they are on by default in play).
+for (const f of ["DISTRICT_COMPACTS", "DISTRICT_AGENDA", "DISTRICT_RIVAL", "PRESSURE_CONSTRAINTS", "NPC_MEMORY", "DISTRICT_SITUATIONS"]) if (process.env['HOLODEK_' + f] === undefined) process.env['HOLODEK_' + f] = '0';
 const test = require('node:test'), assert=require('node:assert/strict');
 const {performance}=require('node:perf_hooks');
 process.env.HOLODEK_DISTRICT_PRESSURE='1';

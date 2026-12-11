@@ -11,7 +11,22 @@ const DEFAULTS = {
   CITY_SITES:false, GENRE_EXPANSION:false, ARCHITECTURE_EXPANSION:false, CITY_COMPLETE:false, TRADE_ROUTES:false,
   ROOM_ART_COMPOSITION:true,
   // Living region (retort/livingRegion.js): on by default; disable with HOLODEK_LIVING_REGION=0.
-  LIVING_REGION:true, DISTRICT_PRESSURE:false, DISTRICT_COMPACTS:false
+  LIVING_REGION:true, DISTRICT_PRESSURE:true, DISTRICT_COMPACTS:true,
+  // District agenda (retort/districtAgenda.js): clocks, rival agendas, downtime, journal gauge. Needs DISTRICT_PRESSURE. On by default (HOLODEK_<FLAG>=0 turns any of these off).
+  DISTRICT_AGENDA:true,
+  // District rival (retort/districtRival.js): the genre's offscreen rival moves between the district rooms on each
+  // committed clock segment and leaves readable signs. Needs DISTRICT_AGENDA. On by default; disable with HOLODEK_DISTRICT_RIVAL=0.
+  DISTRICT_RIVAL:true,
+  // Model-composed pressure constraints on quests and jobs (kind, source, advancers, reveals, fail-forward consequence); counts show only in the journal.
+  // On by default; disable with HOLODEK_PRESSURE_CONSTRAINTS=0.
+  PRESSURE_CONSTRAINTS:true,
+  // NPC memory (retort/npcMemory.js): residents remember the party's committed district choices; dialogue recollections
+  // and shop prices read it. On by default; disable with HOLODEK_NPC_MEMORY=0.
+  NPC_MEMORY:true,
+  // District situations (retort/districtSituation.js): a named actor pursues its own goal and makes a move, the party
+  // intervenes early or recovers late through verified actions, and the decision is remembered in a second community.
+  // Needs DISTRICT_PRESSURE. On by default; disable with HOLODEK_DISTRICT_SITUATIONS=0.
+  DISTRICT_SITUATIONS:true
 };
 function on(name) {
   const raw = process.env['HOLODEK_' + name];

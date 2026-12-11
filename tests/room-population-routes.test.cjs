@@ -62,6 +62,37 @@ test('discovery rejects stale rooms, busy actions and bad positions without gene
   assert.equal(result.status,200);assert.equal(result.body.dialogue.length,1);assert.equal(f.p.actors.Invented,undefined);
   assert.equal(JSON.stringify(f.dungeon),before);assert.equal(f.calls.length,0);
 });
+test('interaction checks leave the first approach available for encounter narration',async()=>{
+  const f=fixture(),actor=f.p.actors.Mason,group=f.p.groups.find(g=>g.id===actor.encounterId);
+  group.introPlayed=false;
+  actor.dialogue=['Mind the cracked arch.'];
+  f.context.Economy={refresh:()=>({changed:false}),project:()=>({}),view:()=>({})};
+  f.context.CampaignMemory={exportRecords:()=>[]};
+  let requests=0;
+  f.context.narrateEncounter=async({visit})=>{
+    assert.deepEqual(visit.encounters,[{groupId:group.id,names:['Mason']}]);
+    requests++;
+    const dialogue=[{speaker:'Mason',line:'Good to meet you.'}];
+    I.noteSpoken(visit.population,dialogue,true);
+    return {...visit,dialogue,story:{content:'Mason puts down her chisel.',geoKey:f.dungeon.geoKey,runId:'run'}};
+  };
+
+  assert.equal((await f.request('/economy/view',{...f.body,actor:'Mason'})).status,200);
+  assert.equal((await f.request('/room-population/engage',{...f.body,target:'Mason'})).status,409);
+  assert.ok(actor.encounteredAt);
+  assert.equal(group.status,'discovered');
+  assert.equal(group.introPlayed,false);
+  assert.equal(actor.dialogueIndex,0);
+  assert.equal(f.events.length,0);
+
+  const visit=await f.request('/room-population/visit',f.body);
+  assert.equal(visit.status,200);
+  assert.match(visit.body.story.content,/Mason puts down her chisel/);
+  assert.equal(group.introPlayed,true);
+  assert.equal(f.events.filter(e=>e.type==='encounter_story').length,1);
+  assert.equal((await f.request('/room-population/visit',f.body)).status,200);
+  assert.equal(requests,1);
+});
 test('only a close, visible hostile can start the original fast combat round',async()=>{
   const f=fixture();
   for(const target of ['Far Guard','Mason','Invented'])assert.equal((await f.request('/room-population/engage',{...f.body,target})).status,409);

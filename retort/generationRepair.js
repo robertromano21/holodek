@@ -50,10 +50,10 @@ function instructions(plan) {
     for (const key of parts) {
       if (value && typeof value === 'object' && !Array.isArray(value))
         for (const field of ['id', 'name', 'speaker', 'title', 'subject', 'kind'])
-          if (typeof value[field] === 'string') anchors[field] = value[field].slice(0, 120);
+          if (typeof value[field] === 'string') anchors[field] = value[field];
       value = value?.[key];
     }
-    return { field: name, path, anchors, rejectedValue: (JSON.stringify(value) ?? '[missing]').slice(0, 1600) };
+    return { field: name, path, anchors, rejectedValue: JSON.stringify(value) ?? '[missing]' };
   });
 }
 function issue(path, expected, actual, message) {

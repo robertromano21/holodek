@@ -22,7 +22,10 @@ function saveBonus(actor) { return Math.min(5, Math.floor(Rules.casterLevel(acto
 function survivalPlan(actor) { return { actor: actor.name, label: 'Survival Save', sides: 20, modifier: saveBonus(actor), difficulty: SURVIVAL_DC, player: false }; }
 function beginCombat(state) {
   const db = dbOf(state), life = ledger(db, state.getDungeonRunId());
+  const started = !life.inCombat;
   life.inCombat = true; life.afterBattle = false;
+  // A fight breaking out is a named host event for composed pressure (flag PRESSURE_CONSTRAINTS): word of it carries.
+  if (started) require('./pressureConstraints').event(db, state.getDungeonRunId(), 'noise', { state, at: { key: (() => { const c = state.getLastCoords?.(); return c ? `${c.x},${c.y},${c.z}` : null; })() } });
   for (const r of Object.values(life.actors)) if (r.state === 'Unconscious') delete r.recoverAt;
   state.setRoomNameDatabase(JSON.stringify(db));
 }

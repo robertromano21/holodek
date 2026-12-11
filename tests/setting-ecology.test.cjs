@@ -37,3 +37,7 @@ test('existing named and dead residents are not overwritten by population sampli
   const source=require('node:fs').readFileSync('retort/inhabitantGeneration.js','utf8');assert.match(source,/slot\.slot===0&&questSeed\)continue/);assert.match(source,/usedNames/);
 });
 module.exports={table};
+test('repeated population group names are accepted as written; each group keeps its own host id',()=>{
+  const t=table();t.entries=t.entries.map((e,i)=>({...e,name:i<2?'River Folk':e.name}));
+  const v=Ec.validate(t);assert.equal(v.entries.filter(e=>e.name==='River Folk').length,2);assert.equal(new Set(v.entries.map(e=>e.id)).size,8);
+});
