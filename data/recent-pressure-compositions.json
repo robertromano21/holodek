@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "compositions": [
+    {
+      "signature": "[\"children-of-the-grave\",\"delivery\",\"ignores\",[[\"exposure\",\"environment\",[\"travel\"],[\"spending\"],4,\"steady\",[\"narration\",\"npc-behaviour\",\"object-change\"],\"new-obstacle\",\"none\",\"none\"]]]",
+      "genre": "children-of-the-grave",
+      "subject": "job",
+      "summary": "exposure from environment, advanced by travel, steady over 4, shown by narration+npc-behaviour+object-change, ends in new-obstacle"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"delivery\",\"ignores\",[[\"evidence\",\"environment\",[\"downtime\",\"failed-check\",\"rest\",\"travel\"],[],4,\"steady\",[\"narration\",\"npc-behaviour\",\"object-change\"],\"new-obstacle\",\"none\",\"none\"]]]",
+      "genre": "children-of-the-grave",
+      "subject": "job",
+      "summary": "evidence from environment, advanced by travel+rest+downtime+failed-check, steady over 4, shown by narration+npc-behaviour+object-change, ends in new-obstacle"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"delivery\",\"ignores\",[[\"evidence\",\"environment\",[\"failed-check\",\"travel\"],[],4,\"stalling\",[\"narration\",\"object-change\",\"rumour\"],\"new-obstacle\",\"none\",\"none\"]]]",
+      "genre": "children-of-the-grave",
+      "subject": "job",
+      "summary": "evidence from environment, advanced by travel+failed-check, stalling over 4, shown by narration+object-change+rumour, ends in new-obstacle"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"retrieval\",\"punishes-failure\",[[\"heat\",\"antagonist\",[\"failed-check\",\"noise\",\"travel\"],[\"downtime\"],4,\"accelerating\",[\"narration\",\"npc-behaviour\",\"object-change\"],\"harder-terms\",\"none\",\"none\"]]]",
+      "genre": "children-of-the-grave",
+      "subject": "quest",
+      "summary": "heat from antagonist, advanced by failed-check+noise+travel, accelerating over 4, shown by narration+npc-behaviour+object-change, ends in harder-terms"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"delivery\",\"ignores\",[[\"trust\",\"community\",[\"failed-check\",\"noise\",\"travel\"],[\"npc-talk\"],4,\"steady\",[\"narration\",\"npc-behaviour\",\"rumour\"],\"soured-contact\",\"none\",\"none\"]]]",
+      "genre": "children-of-the-grave",
+      "subject": "job",
+      "summary": "trust from community, advanced by travel+failed-check+noise, steady over 4, shown by npc-behaviour+rumour+narration, ends in soured-contact"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"retrieval\",\"ignores\",[[\"fatigue\",\"environment\",[\"failed-check\",\"travel\"],[\"downtime\",\"rest\"],4,\"stalling\",[\"narration\",\"npc-behaviour\",\"object-change\"],\"new-obstacle\",\"none\",\"none\"],[\"trust\",\"party\",[\"failed-check\",\"noise\"],[\"npc-talk\",\"rest\"],3,\"steady\",[\"npc-behaviour\",\"rumour\"],\"lost-ally\",\"none\",\"trade-off\"]]]",
+      "genre": "children-of-the-grave",
+      "subject": "job",
+      "summary": "fatigue from environment, advanced by failed-check+travel, stalling over 4, shown by narration+npc-behaviour+object-change, ends in new-obstacle and trust from party, advanced by failed-check+noise, steady over 3, shown by npc-behaviour+rumour, ends in lost-ally"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"delivery\",\"ignores\",[[\"evidence\",\"environment\",[\"downtime\",\"failed-check\",\"rest\",\"travel\"],[],4,\"bursts\",[\"narration\",\"object-change\",\"rumour\"],\"lead-only\",\"none\",\"none\"],[\"trust\",\"community\",[\"downtime\",\"failed-check\",\"noise\",\"travel\"],[\"npc-talk\",\"rest\",\"spending\"],3,\"steady\",[\"npc-behaviour\",\"rumour\"],\"soured-contact\",\"none\",\"feeds\"]]]",
+      "genre": "children-of-the-grave",
+      "subject": "job",
+      "summary": "evidence from environment, advanced by travel+rest+downtime+failed-check, bursts over 4, shown by narration+object-change+rumour, ends in lead-only and trust from community, advanced by failed-check+downtime+travel+noise, steady over 3, shown by npc-behaviour+rumour, ends in soured-contact"
+    }
+  ]
+}

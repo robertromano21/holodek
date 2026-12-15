@@ -64,6 +64,7 @@ require('./retort/roomPrefetchRoutes').install(app, sharedState, { isBusy: () =>
 SidVoice.install(app, express); // /voice/profiles, /voice/line.wav, /voice/status
 require('./retort/audioPalette').install(app, sharedState); // same-score SID variants; effects rendered off-thread
 require('./retort/sidArchive').install(app, express);
+require('./retort/launchTheme').install(app);
 // Stock / Enhanced SID switch (â™« panel): one global clock mode for voices, music renders and the effects set (retort/sidMode.js)
 const SidMode = require('./retort/sidMode');
 app.get('/sid-mode', (req, res) => res.json({ mode: SidMode.get() }));

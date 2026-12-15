@@ -16,6 +16,46 @@
       "issue": "timing safe crossings over the exposed ash steps",
       "record": "Cinderwind Vane Watchbook",
       "window": "The Last Clear Interval"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"dispatch\",\"whether the damaged siltwind vent should be cleared and braced by the fold's grain workers or left for the ash-settlers' shared wind crew\",\"siltwind vent drift register\",\"the split bronze vane at the board, whose shadow marks the next lull between ash gusts\"]",
+      "genre": "children-of-the-grave",
+      "proof": "dispatch",
+      "issue": "whether the damaged Siltwind Vent should be cleared and braced by the Fold's grain workers or left for the ash-settlers' shared wind crew",
+      "record": "Siltwind Vent Drift Register",
+      "window": "the split bronze vane at the board, whose shadow marks the next lull between ash gusts"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"repair\",\"ash-choked troughs and buried worktables\",\"windbreak hinge and vane register\",\"the cracked ashglass vane\"]",
+      "genre": "children-of-the-grave",
+      "proof": "repair",
+      "issue": "ash-choked troughs and buried worktables",
+      "record": "Windbreak Hinge and Vane Register",
+      "window": "the cracked ashglass vane"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"repair\",\"the choked cinderwind vent and the stone needed to restore the collar\",\"cinderwind collar repair roll\",\"the slumped collar stone\"]",
+      "genre": "children-of-the-grave",
+      "proof": "repair",
+      "issue": "the choked Cinderwind Vent and the stone needed to restore the collar",
+      "record": "Cinderwind Collar Repair Roll",
+      "window": "the slumped collar stone"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"control\",\"whether to restore the ashcloth windmill before the next burial preparations, or divert scarce labor to sheltering and re-laying the wrappings by hand\",\"ashglass windmill work roll\",\"the ashglass vane wheel, which can be turned toward the drying ground or locked to spare its damaged axle\"]",
+      "genre": "children-of-the-grave",
+      "proof": "control",
+      "issue": "whether to restore the ashcloth windmill before the next burial preparations, or divert scarce labor to sheltering and re-laying the wrappings by hand",
+      "record": "Ashglass Windmill Work Roll",
+      "window": "the ashglass vane wheel, which can be turned toward the drying ground or locked to spare its damaged axle"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"vigil\",\"whether to keep the terraces passable by committing scarce hands to the mast before the next ash squall, or to spend that time clearing and covering the ghost-reed racks by hand\",\"cinderwind mast duty roll\",\"the mast’s suspended counterweight, which will drop at the next full ash gust and mark the end of the safe work interval\"]",
+      "genre": "children-of-the-grave",
+      "proof": "vigil",
+      "issue": "whether to keep the terraces passable by committing scarce hands to the mast before the next ash squall, or to spend that time clearing and covering the ghost-reed racks by hand",
+      "record": "Cinderwind Mast Duty Roll",
+      "window": "the mast’s suspended counterweight, which will drop at the next full ash gust and mark the end of the safe work interval"
     }
   ]
 }

@@ -14,6 +14,41 @@
       "cue": "Cinderwind Vane",
       "rival": "the Underroad Pulse",
       "scarcity": "calm crossings"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"siltwind vent\",\"the vent’s choked throat and the ash it turns back upon the fold\",\"recoverable grain\"]",
+      "genre": "children-of-the-grave",
+      "cue": "Siltwind Vent",
+      "rival": "the vent’s choked throat and the ash it turns back upon the Fold",
+      "scarcity": "recoverable grain"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the windbreak's kit piece\",\"the ash squall\",\"clear-air lull\"]",
+      "genre": "children-of-the-grave",
+      "cue": "the Windbreak's kit piece",
+      "rival": "the ash squall",
+      "scarcity": "clear-air lull"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the slumped collar stone\",\"the cinderwind collapse\",\"sound collar stone\"]",
+      "genre": "children-of-the-grave",
+      "cue": "the slumped collar stone",
+      "rival": "the Cinderwind collapse",
+      "scarcity": "sound collar stone"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"ashglass windmill\",\"the split-axle cross-current\",\"steady hands\"]",
+      "genre": "children-of-the-grave",
+      "cue": "Ashglass Windmill",
+      "rival": "the split-axle cross-current",
+      "scarcity": "steady hands"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the cinderwind mast's dropped counterweight\",\"the lower-terrace ash draw\",\"clear-handed labor\"]",
+      "genre": "children-of-the-grave",
+      "cue": "the Cinderwind Mast's dropped counterweight",
+      "rival": "the lower-terrace ash draw",
+      "scarcity": "clear-handed labor"
     }
   ]
 }

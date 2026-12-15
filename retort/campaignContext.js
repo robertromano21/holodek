@@ -85,6 +85,7 @@ function refs(ctx) {
   return [...new Set(out)];
 }
 const prefix = ref => ref === 'quest' ? 'quest' : ref.slice(0, ref.indexOf(':'));
+const kindsFor = ref => Object.keys(TIES).filter(kind => TIES[kind].refs.includes(prefix(ref)));
 // Rendered in full for the prompt. DATA, not instructions.
 function render(ctx) {
   const j = v => JSON.stringify(v);
@@ -95,27 +96,35 @@ function render(ctx) {
     `Open leads from earlier misses: ${j(ctx.leads)}`, `Leads already followed: ${j(ctx.followed)}`,
     `Settled districts: ${j(ctx.settled)}`, `Lasting changes: ${j(ctx.changes)}`, `Pressures in play: ${j(ctx.pressures)}`,
     `This region's district: ${j(ctx.district)}`, `Journal so far: ${j(ctx.journal)}`,
-    `Tie references you may use: ${j(refs(ctx))}`];
+    `Tie references with their permitted kinds: ${j(Object.fromEntries(refs(ctx).map(ref => [ref, kindsFor(ref)])))}`];
   return lines.join('\n');
 }
 const ASK = 'Build off this campaign: tie the new pressure into it, so it escalates a thread already in play, pays off an open lead or involves a known NPC, instead of inventing in a vacuum. Reference quests freely, but never rewrite, complete, replace or move them: the quest system owns quests.';
 // Schema for the ties a composition declares. The ref enum is exactly this campaign's ids.
 function tieParameters(ctx) {
   const C = require('./generationContracts'), ids = refs(ctx);
-  return { type: [{ type: { kind: { ...C.choice(Object.keys(TIES)), description: 'How it ties in. ' + Object.entries(TIES).map(([k, v]) => `${k}: ${v.about} (refs ${v.refs.join('/')})`).join('; ') },
+  const available = Object.keys(TIES).filter(kind => ids.some(ref => TIES[kind].refs.includes(prefix(ref))));
+  return { type: [{ type: { kind: { ...C.choice(available.length ? available : Object.keys(TIES)), description: 'Use a kind permitted for the chosen ref. ' + Object.entries(TIES).map(([k, v]) => `${k}: ${v.about} (refs ${v.refs.join('/')})`).join('; ') },
     ref: { ...C.choice(ids.length ? ids : ['none']), description: 'Which campaign thread, from the tie references.' },
     how: C.text(undefined, 'How this pressure grows out of that thread, in the fiction.') } }],
-    minItems: ids.length ? 1 : 0, maxItems: Math.max(1, ids.length), description: 'The campaign threads this pressure grows from. At least one when the campaign has any.' };
+    minItems: ids.length ? 1 : 0, maxItems: ids.length, description: 'The campaign threads this pressure grows from. At least one when the campaign has any.' };
 }
 function checkTies(ties, ctx, at, issue) {
   const out = [], ids = refs(ctx);
   if (!Array.isArray(ties)) { if (ids.length) out.push(issue(at, 'a list of ties', typeof ties, 'ties must list the campaign threads this pressure grows from.')); return out; }
+  if (!ids.length && ties.length) return [issue(at, 'an empty list', 'nonempty list', 'This campaign has no eligible references; return an empty ties list.')];
   if (ids.length && !ties.length) out.push(issue(at, 'one or more ties', '[]', 'This campaign has threads in play: tie the pressure to at least one (a quest, job, NPC, open lead or lasting change).'));
   ties.forEach((t, i) => {
-    const k = TIES[t?.kind];
-    if (!k) return out.push(issue(`${at}[${i}].kind`, Object.keys(TIES).join('|'), String(t?.kind), 'kind must be one of the listed values.'));
-    if (!ids.includes(t.ref)) return out.push(issue(`${at}[${i}].ref`, ids.join('|') || 'none', String(t.ref), 'ref must be one of the tie references for this campaign.'));
-    if (!k.refs.includes(prefix(t.ref))) out.push(issue(`${at}[${i}].ref`, `a ${k.refs.join(' or ')} reference`, t.ref, `${t.kind} ties to a ${k.refs.join(' or ')}; ${t.ref} is a ${prefix(t.ref)}.`));
+    const path = `${at}[${i}]`;
+    const k = Object.hasOwn(TIES, t?.kind) ? TIES[t.kind] : null;
+    if (ids.includes(t?.ref)) {
+      const choices = kindsFor(t.ref);
+      if (!choices.includes(t.kind)) out.push({ ...issue(`${path}.kind`, choices.join('|'), String(t.kind), `Keep ${t.ref} and choose its tie kind from: ${choices.join(', ')}.`), choices });
+    } else {
+      const choices = k ? ids.filter(ref => k.refs.includes(prefix(ref))) : [];
+      if (!choices.length) return out.push(issue(path, 'a compatible kind and ref', JSON.stringify(t), 'Choose a kind and ref pair from the permitted campaign references.'));
+      out.push({ ...issue(`${path}.ref`, choices.join('|'), String(t.ref), `Use one of the references that match ${t.kind}: ${choices.join(', ')}.`), choices });
+    }
     if (typeof t.how !== 'string' || !t.how.trim()) out.push(issue(`${at}[${i}].how`, 'a non-blank sentence', JSON.stringify(t.how), 'how must say how the pressure grows from that thread.'));
   });
   return out;

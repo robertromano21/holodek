@@ -124,10 +124,12 @@ function eligible(state, ctx, {favor=true,groupRecruitment=false}={}) {
   if (!require('../assets/pantheonCharacters').canRecruit(ctx.actor) || ctx.record.recruitable === false || ctx.record.deityId) return false;
   return !require('./questScenes').recruitmentGuard(state, `add ${ctx.actor.name} to party`);
 }
-function objectiveText(objective, name, playerFacing = false) {
+function objectiveText(objective, name, playerFacing = false, regionalDirections = false) {
   const completion=objective.kind==='conversation'?`Speak naturally with ${name}.`:objective.kind==='read'?`Read "${objective.item}", chapter ${objective.chapter}.`:
     objective.kind==='retrieve'?`Give ${objective.item} to ${name}.`:objective.kind==='puzzle'?`Solve the existing puzzle in ${objective.roomName}.`:
     objective.kind==='defeat'?`Defeat ${objective.target}.`:'This older request needs to be replaced. Invite this resident again.';
+  // Physical conditions use the same bound targets as the evidence checks. Regional directions are written by the engine.
+  if (objective.kind !== 'conversation' && !regionalDirections) return completion;
   const instruction = objective.instruction || '';
   if (objective.planVersion !== 1 || require('./residentTaskPlan').RETIRED.test(instruction)) return completion;
   const directions = playerFacing
@@ -139,7 +141,10 @@ function objectiveText(objective, name, playerFacing = false) {
   return directions ? `${directions}\nCompletion: ${completion}` : completion;
 }
 const conditionsOf=m=>m.conditions?.length?m.conditions:[m.objective];
-const conditionsText=(list,name,playerFacing)=>list.map(o=>objectiveText(o,name,playerFacing)).join(' Also: ');
+function conditionsText(mission, playerFacing) {
+  const regionalDirections = mission.livingRegionGoal?.source === 'engine-living-region-v2';
+  return conditionsOf(mission).map(o => objectiveText(o, mission.recipient, playerFacing, regionalDirections)).join(' Also: ');
+}
 function authoredConditions(event,option) {
   if(event.taskPlan)return require('./residentTaskPlan').parse(event.taskPlan,option.candidates,{primary:option.taskPrimaryKind});
   const rows=event.conditions?.length?event.conditions:[{objectiveId:event.favorObjectiveId}];
@@ -161,8 +166,7 @@ function participation(mission){
 function bindInvitation(mission,consent) {
   if(!consent?.playerInvited)return;
   mission.invitationPending=true;mission.conditionalConsent=consent;
-  if(mission.objective){mission.requestDescription=`${mission.title}: ${conditionsText(conditionsOf(mission),mission.recipient)}`;
-    mission.description=`${mission.requestDescription} ${participation(mission)}`;}
+  if(mission.objective)updateDescription(mission);
 }
 function storeOffer(state,ctx,draft,objective,population,consent=null) {
   if(draft.joinTiming==='help-here' && (!draft.departureLine?.trim() || (draft.conditions || [objective]).some(o=>o.kind==='conversation')))
@@ -182,8 +186,7 @@ function storeOffer(state,ctx,draft,objective,population,consent=null) {
     ...(consent?.playerInvited && draft.joinTiming==='help-here'?{helperOffer:{source:require('./recruitmentProgress').SOURCE,line:draft.departureLine}}:{}),
     ...(recruitment?{recruitmentGroupId:recruitment.id}:{}),
     ...(require('./cotgStarterRecruitment').active(ctx.geoKey,ctx.db[ctx.geoKey],ctx.db) && (ctx.population?.starterRecruitment?.favorActor===name || recruitment)?{starterRecruitment:true}:{})};
-  mission.requestDescription=`${mission.title}: ${conditionsText(mission.conditions,name)}`;
-  mission.description=`${mission.requestDescription} ${participation(mission)}`;
+  updateDescription(mission);
   ctx.db[ctx.geoKey].minorMissions ||= {};ctx.db[ctx.geoKey].minorMissions[id]=mission;
   const decision=ctx.db[ctx.geoKey].recruitmentDecisions?.[key(name)];
   if(decision?.runId===state.getDungeonRunId() && decision.status==='pending' && decision.outcome==='favor') {
@@ -208,7 +211,7 @@ function recruit(state,service,name,mission=null,consent=null,{provisional=false
   if(!mission && require('./cotgStarterRecruitment').active(ctx.geoKey,ctx.db[ctx.geoKey],ctx.db) && ctx.population?.starterRecruitment?.favorActor===name)
     throw Error('This resident has a local recruitment favor to discuss before joining.');
   if(I.allegiance(ctx.record)==='Neutral' && !mission)throw Error('A neutral resident must agree to a favor and verify its completion before joining.');
-  if(mission && mission.status!=='completed'&&!provisional)throw Error(`${name}'s invitation is conditional on completing their request. ${mission.description} Status: ${mission.status}. Use Recruitment Progress to review the conditions.`);
+  if(mission && mission.status!=='completed'&&!provisional)throw Error(`${name}'s invitation is conditional on completing their request. ${missionDescription(mission)} Status: ${mission.status}. Use Recruitment Progress to review the conditions.`);
   if(!mission && !consent?.playerInvited)throw Error('Joining requires an invitation and the resident’s actual consent.');
   if(!require('./partyLimits').canRecruit(state.getUpdatedGameConsole()))throw Error('The party is full (8 members). The resident can join after you make room.');
   let text=state.getUpdatedGameConsole();const sheet=I.parseSheets(text).find(a=>a.name===name);if(!sheet)throw Error('The resident character sheet could not be verified.');
@@ -281,7 +284,7 @@ function dialogueOptions(state,names,{invitation=false,userInput,random=Math.ran
     if(invitationRequested && refusal)actions=actions.filter(a=>a!=='offer-favor');
     if(starterFavor)actions=!contextual || invitationRequested?['none','offer-favor']:['none'];
     if(actions.includes('offer-favor'))offerGroups.add(groupId);
-    options.push({name,actions,groupId,...(recruitment?{recruitmentGroupId:recruitment.id}:{}),userInput,playerFavorDecision,invitationRequested,conversationConditions,conversationMissionId:conversationConditions.length?mission.id:null,...(starterFavor?{starterFavor:true}:{}),groupContract:group?{actor:group.recipient,title:group.title,status:group.status,description:group.description}:null,
+    options.push({name,actions,groupId,...(recruitment?{recruitmentGroupId:recruitment.id}:{}),userInput,playerFavorDecision,invitationRequested,conversationConditions,conversationMissionId:conversationConditions.length?mission.id:null,...(starterFavor?{starterFavor:true}:{}),groupContract:group?{actor:group.recipient,title:group.title,status:group.status,description:missionDescription(group)}:null,
       neutralOutcome:decision?.status==='pending'?(actions.includes('offer-favor')?decision.outcome:'refuse'):null,
       refusal:refusal?{line:refusal.line,message:refusalMessage(name)}:null,
       candidates:favorAllowed?candidates(state,ctx):[],contract:context(state,[name])[0] || null,
@@ -309,10 +312,10 @@ function applyDialogue(state,service,event,option) {
     const conditions=mission?conditionsOf(mission):authoredConditions(event,option);
     if(!mission && (!event.favorTitle?.trim() || !event.taskPlan&&!event.favorFocus?.trim()))throw Error('A conditional invitation must select a concrete verified favor.');
     mission=storeOffer(state,ctx,{title:event.favorTitle || mission.title,offer:event.line,conditions,joinTiming:event.joinTiming,departureLine:event.departureLine},conditions[0],ctx.population,consent);
-    content=`${mission.invitationPending?'Recruitment Invitation':'Local Request'} (${mission.status}): ${mission.invitationPending?mission.description:requestDescription(mission)} Review the request and choose whether to accept it.`;
+    content=`${mission.invitationPending?'Recruitment Invitation':'Local Request'} (${mission.status}): ${mission.invitationPending?missionDescription(mission):requestDescription(mission)} Review the request and choose whether to accept it.`;
   }else if(action==='accept-favor'){
     if(!Groups.accept(state,ctx.db,mission))accept(state,mission);bindInvitation(mission,consent);state.setRoomNameDatabase(JSON.stringify(ctx.db));require('./economy').refresh(state);
-    content=`Request accepted: ${mission.description}`;
+    content=`Request accepted: ${missionDescription(mission)}`;
     content+='\n'+settleConsent(state,service,mission.id);
   }else if(action==='fulfill-conversation'){
     if(mission.id!==option.conversationMissionId)throw Error('The conversational request changed before this reply finished.');
@@ -325,10 +328,11 @@ function applyDialogue(state,service,event,option) {
     }
   }else if(action==='discuss-favor'){
     if(!mission){const shared=groupMission(ctx,state);if(!shared)throw Error('The group has no current favor.');
-      content=`Group favor with ${shared.recipient}: ${shared.description}`;
+      content=`Group favor with ${shared.recipient}: ${missionDescription(shared)}`;
     }else{
     if(consent.playerInvited){bindInvitation(mission,consent);state.setRoomNameDatabase(JSON.stringify(ctx.db));}
-    content=mission.description+'\n'+(mission.progress || 'The favor has not been accepted.');
+    const view=taskPresentation(mission);
+    content=view.description+'\n'+(view.progress || 'The favor has not been accepted.');
     }
   }else {
     if(consent.playerInvited || mission?.invitationPending) {
@@ -461,28 +465,38 @@ function accept(state, mission, {individual=false}={}) {
 }
 function context(state, names) {
   return all(dbOf(state)).filter(m=>m.runId===state.getDungeonRunId() && m.status!=='withdrawn' && names.includes(m.recipient)).map(m=>({
-    title:m.title,actor:m.recipient,status:m.status,description:m.invitationPending?m.description:requestDescription(m),
+    title:m.title,actor:m.recipient,status:m.status,description:m.invitationPending?missionDescription(m):requestDescription(m),
     ...(!require('./residentTaskPlan').RETIRED.test(m.offer || '')?{offer:m.offer}:{}),progress:m.progress,
     ...(m.invitationPending?{reward:m.reward}:{}),readyToReport:m.readyToReport,recruited:!!m.recruitedAt,invitationPending:!!m.invitationPending,
     ...(m.recruitmentGroupId?{groupApproval:Groups.describe(state,m)}:{}) }));
 }
 function requestDescription(m, playerFacing = false) {
-  return m.objective?`${m.title}: ${conditionsText(conditionsOf(m),m.recipient,playerFacing)}`:m.requestDescription || m.description;
+  return m.objective?`${m.title}: ${conditionsText(m,playerFacing)}`:m.requestDescription || m.description;
+}
+function missionDescription(m, request = requestDescription(m)) {
+  return m.objective ? `${request} ${participation(m)}` : m.description;
+}
+function updateDescription(m) {
+  m.requestDescription = requestDescription(m);
+  m.description = missionDescription(m, m.requestDescription);
 }
 function taskPresentation(m) {
   const request = requestDescription(m, true);
   return {
     request,
-    description: m.objective ? `${request} ${participation(m)}` : m.description,
+    description: missionDescription(m, request),
     progress: m.progress?.match(/^\d+\/\d+ conditions verified\./)?.[0] || m.progress
   };
 }
 function presentation(state) {
   const coords=state.getLastCoords(),roomKey=`${coords.x},${coords.y},${coords.z}`,db=dbOf(state),floor=require('./hostLocalFloors').identity(db[roomKey]?.cityFloorContext);
-  const fields=['id','source','type','runId','roomKey','floor','recipient','title','description','offer','status','progress','starterRecruitment','invitationPending','readyToReport','recruitedAt'];
+  const fields=['id','source','type','runId','roomKey','floor','recipient','title','offer','status','starterRecruitment','invitationPending','readyToReport','recruitedAt'];
   return all(db).filter(m=>m.type==='resident-favor' && !m.retiredTask && m.runId===state.getDungeonRunId() && m.roomKey===roomKey && m.floor===floor)
-    .map(m=>({...Object.fromEntries(fields.filter(k=>m[k]!==undefined).map(k=>[k,m[k]])),requestDescription:requestDescription(m),
-      ...(m.recruitmentGroupId?{recruitmentGroup:Groups.describe(state,m,db)}:{})}));
+    .map(m=>{
+      const {request,description,progress}=taskPresentation(m);
+      return {...Object.fromEntries(fields.filter(k=>m[k]!==undefined).map(k=>[k,m[k]])),requestDescription:request,description,progress,
+        ...(m.recruitmentGroupId?{recruitmentGroup:Groups.describe(state,m,db)}:{})};
+    });
 }
 function assessObjective(mission,o,db) {
   if(o.kind==='read'){
@@ -524,7 +538,7 @@ function refresh(state, db) {
       if(member){member.outcome='pending';delete member.missionId;group.status='collecting';}
       notices.push(m.progress);continue;
     }
-    m.requestDescription=requestDescription(m);m.description=m.requestDescription+' '+participation(m);
+    if(m.objective)updateDescription(m);
     const resident=db[m.roomKey]?.inhabitants?.actors?.[m.recipient];
     if (resident && (resident.status==='dead' || I.state(resident)==='Dead')) {
       m.status='failed';m.progress=`${m.recipient} has died. Their personal favor and invitation can no longer be fulfilled.`;notices.push(m.progress);continue;
@@ -532,7 +546,7 @@ function refresh(state, db) {
     if(m.status!=='accepted')continue;
     const proof=assess(m,db);m.readyToReport = proof.passed;
     m.progress = m.readyToReport ? 'Requirements met. Complete the party invitation when ready.' :
-      `${proof.checks.filter(c=>c.passed).length}/${proof.checks.length} conditions verified. `+conditionsOf(m).map(o=>objectiveText(o,m.recipient)).join(' ');
+      `${proof.checks.filter(c=>c.passed).length}/${proof.checks.length} conditions verified. `+conditionsText(m);
   }
   return notices;
 }

@@ -668,11 +668,11 @@ function offerGoalFavors(db, region, state, { turn, notices, touched }) {
       title: `Recover ${g.item}`, offer: `${g.whyHidden} Bring it to me so I can ${g.itemUse}.`, objective, recipient: r.name, originalRecipient: r.name,
       roomKey: A, roomName: room.name, groupId, reward: { type: 'recruitment', actor: r.name }, rewardSilver: 0, escrowSilver: 0, escrowItems: [],
       conditions, invitationPending: false };
-    mission.requestDescription = F.requestDescription(mission);
-    mission.description = `${mission.requestDescription} ${r.name} can join if invited after completion.`;
     const binding = { source: SOURCE, runId: region.runId, goalId: g.id, residentId: r.id, missionId: mission.id, requirements: { ...g.requirements },
       objective: conditions.map(c => ({ id: c.id, kind: c.kind, ...(c.item ? { item: c.item } : {}), roomKey: c.roomKey, ...(c.mechanismId ? { mechanismId: c.mechanismId } : {}) })), seeded: true, boundAt: Date.now(), objectiveStatus: g.objective.status };
     mission.livingRegionGoal = binding;
+    mission.requestDescription = F.requestDescription(mission);
+    mission.description = `${mission.requestDescription} ${r.name} can join if invited after completion.`;
     // First in the room's list: the favor system's per-resident lookup finds this request before any older offer, and
     // its own duplicate-offer rule withdraws an older unaccepted offer for the same group.
     room.minorMissions = { [mission.id]: mission, ...(room.minorMissions || {}) };

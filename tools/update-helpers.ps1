@@ -5,9 +5,10 @@ $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $manifestPath = Join-Path $root '.retort-data\helper-updater\current.json'
 if (-not (Test-Path -LiteralPath $manifestPath)) { throw 'No verified helper update is ready. Do not restart yet.' }
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-$expectedEngine = 'b35527930cc6bb83d8458c5d3ee94bddb923d030722d46b54a10c0b27dbde489'
-if ($manifest.engineHash -ne $expectedEngine -or -not $manifest.verificationHash) {
-    throw 'The helper handoff does not match the verified encounter narration release.'
+$expectedEngine = 'cd6fa9383ccdc91868e91ad6ec80fe008f2a190e4d81b0cefd2ccc813563c029'
+$expectedInstaller = '.retort-data/room-portrait-depth-release/install.cjs'
+if ($manifest.engineHash -ne $expectedEngine -or $manifest.installer -cne $expectedInstaller -or -not $manifest.verificationHash) {
+    throw 'The helper handoff does not match the verified room portrait release.'
 }
 $installer = [System.IO.Path]::GetFullPath((Join-Path $root $manifest.installer))
 if (-not $installer.StartsWith(($root + [System.IO.Path]::DirectorySeparatorChar), [System.StringComparison]::OrdinalIgnoreCase)) {

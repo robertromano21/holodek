@@ -28,6 +28,24 @@ test('streams retry before published content, but never replay text already deli
   let visible='';await assert.rejects(async()=>{for await(const c of T.stream({model:'xai-fixture'},[],{models:partial.models,client:partial.client}))visible+=c.contentDelta;},e=>e.status===500);
   assert.equal(partial.calls,1);assert.equal(visible,'Already visible');
 });
+test('the structured key request retries a TLS bad-record-MAC connection error on the same provider', async () => {
+  const failure = Object.assign(Error('Connection error.'), { cause: { code: 'ERR_SSL_SSL/TLS_ALERT_BAD_RECORD_MAC' } });
+  const f = transport('gpt-6-luna', attempt => {
+    if (attempt === 1) throw failure;
+    return (async function* () {
+      yield { choices: [{ delta: { tool_calls: [{ index: 0, id: 'key', function: { name: 'answer', arguments: '{"name":"Iron Key"}' } }] }, finish_reason: 'tool_calls' }] };
+    })();
+  });
+  const settings = { model: 'gpt-6-luna', parameters: { name: String } };
+  let content = '';
+  for await (const chunk of T.stream(settings, [], { models: f.models, client: f.client })) content += chunk.contentDelta;
+  assert.equal(f.calls, 2);
+  assert.equal(JSON.parse(content).name, 'Iron Key');
+  assert.deepEqual(f.bodies[0], f.bodies[1]);
+  for (const code of ['CERT_HAS_EXPIRED', 'SELF_SIGNED_CERT_IN_CHAIN', 'ENOTFOUND', 'ECONNREFUSED']) {
+    assert.equal(Policy.providerRetry(Object.assign(Error('Connection error.'), { cause: { code } })), false);
+  }
+});
 test('structured Retort ownership shares four attempts, not sixteen nested retries or outage correction prompts',async()=>{
   const f=transport('xai-fixture',()=>{throw error(500);});
   const runtime=require('../retort/gameRetort').createRuntime({models:f.models,client:f.client,log(){}});

@@ -78,7 +78,9 @@ test('the checker gives precise, per-field repairs for incoherent plans', () => 
   assert.equal(kept[0].path, '$.refuge'); assert.match(kept[0].message, /already seen/);
   const ctx = { campaign: { quest: { 'Current Quest': 'Recover the Lantern' }, residents: [{ name: 'Vale Finch' }] } };
   assert.equal(Plan.check(fresh, { proofs: ['dispatch'], ...ctx })[0].path, '$.ties');
-  assert.equal(Plan.check({ ...fresh, ties: [{ kind: 'pays-off-lead', ref: 'quest', how: 'x' }] }, { proofs: ['dispatch'], ...ctx })[0].path, '$.ties[0].ref');
+  const wrongKind = Plan.check({ ...fresh, ties: [{ kind: 'pays-off-lead', ref: 'quest', how: 'x' }] }, { proofs: ['dispatch'], ...ctx })[0];
+  assert.equal(wrongKind.path, '$.ties[0].kind');
+  assert.deepEqual(wrongKind.choices, ['escalates-thread', 'follows-quest']);
 });
 
 test('a new district is authored through the live living-region queue with the real campaign, then plays with its own names', async () => {

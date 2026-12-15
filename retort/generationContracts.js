@@ -58,7 +58,8 @@ async function requestScoped($, { component, parameters, validate = value => val
             repair = Repair.prepare(parameters, candidate, caught.issues.map(issue => {
               const target = repair.targets.find(target => issue.path === '$.' + target.name || issue.path.startsWith('$.' + target.name + '.') || issue.path.startsWith('$.' + target.name + '['));
               if (!target) throw Error('Unexpected correction field cannot become an edit to accepted content.');
-              return { ...issue, path: target.path + issue.path.slice(target.name.length + 2) };
+              const tail = issue.path.slice(target.name.length + 2);
+              return { ...issue, path: target.path + tail, ...(!tail ? { choices: previous.parameters[target.name].enum } : {}) };
             })) || previous;
           } catch { /* Keep the prior immutable plan if a correction is incomplete. */ }
         } else repair = Repair.prepare(parameters, compact(caught.rejectedAnswer), caught.issues);

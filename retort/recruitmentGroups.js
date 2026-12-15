@@ -129,7 +129,8 @@ function settle(state,service,group){
 }
 function describe(state,mission,db=database(state)){
   const g=linked(state,mission,db);if(!g)return null;
+  const { requestDescription }=require('./residentFavors');
   return {id:g.id,status:g.status,members:g.members.map(member=>{const m=db[g.roomKey].minorMissions?.[member.missionId];
-    return {name:member.name,outcome:member.outcome,...(m?{missionId:m.id,status:m.status,readyToReport:!!m.readyToReport,participation:m.helperOffer?'help-here':'after-task',description:m.requestDescription || m.description}:{}),...(member.line?{line:member.line}:{})};})};
+    return {name:member.name,outcome:member.outcome,...(m?{missionId:m.id,status:m.status,readyToReport:!!m.readyToReport,participation:m.helperOffer?'help-here':'after-task',description:requestDescription(m,true)}:{}),...(member.line?{line:member.line}:{})};})};
 }
 module.exports={SOURCE,audience,collective,prepare,current,note,linked,accept,decline,ready,complete,settle,describe};

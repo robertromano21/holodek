@@ -73,10 +73,17 @@ test('Modern paintings use unrestricted colors and richer landscape tools; only 
   const prompt = Service.prompt(Service.context(state(), '0,0,0'));
   assert.ok(prompt.includes('unrestricted #RRGGBB') && prompt.includes('description carries the day'));
 });
-test('Modern framed portraits retain pigments beyond the base palette and Retro maps them to C64', () => {
+test('Modern framed portraits use C64 pixel proportions with full color, and Retro maps them to C64 pigments', () => {
   const plan = { ...F.vista(), framing: { emphasis: 'landmark', distance: 'middle' }, lighting: 'golden_hour', palette: 'tartarus_noon' };
   plan.layers.push({ ...F.layer('fresco', 24, 108, 36, 29, '#19c5e6', '#123454', '#e933aa'), depth: 'mid' });
   const pixels = render(plan, 'console-ink').getContext('2d').getImageData(0, 0, 320, 200).data;
+  const packed = new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.length / 4);
+  let verticalDetail = 0;
+  for (let i = 0; i < packed.length; i += 2) {
+    assert.equal(packed[i], packed[i + 1], `wide pixel at ${i % Art.width},${Math.floor(i / Art.width)}`);
+    if (i % (2 * Art.width) < Art.width && packed[i] !== packed[i + Art.width]) verticalDetail++;
+  }
+  assert.ok(verticalDetail > 100, 'horizontal pairs retain independent detail on adjacent scanlines');
   const colors = new Set();
   let dark = 0;
   for (let i = 0; i < pixels.length; i += 4) {
@@ -114,7 +121,7 @@ test('room framing keeps vistas open, places distant landmarks without centering
   assert.equal(nave.layers.at(-1).h, 165);
   assert.throws(() => Art.validate({ ...nave, framing: { emphasis: 'center-everything', distance: 'near' } }), /framing/);
 });
-test('the framed painter draws planned marks natively and matches the browser renderer without a raster overlay', () => {
+test('the framed painter draws planned marks natively before widening them in Node and the browser', () => {
   const raw = { ...F.vista(), framing: { emphasis: 'vista', distance: 'distant' }, composition: 'high_vista',
     layout: 'auto', lighting: 'golden_hour', palette: 'tartarus_noon' };
   raw.layers[3].ink = { outline: '0,92 19,45 45,57 74,8 100,64 100,100 0,100', texture: 'hatch' };
@@ -128,8 +135,21 @@ test('the framed painter draws planned marks natively and matches the browser re
   const inked = { ...raw, layers: raw.layers.map(p => p.kind === 'mountain' && !p.ink ? { ...p, brush: 'hatch' } : p) };
   assert.notDeepEqual(node.toBuffer(), render(inked, 'shared').toBuffer());
   const quiet = createCanvas(320, 200), canvasContext = quiet.getContext('2d');
-  canvasContext.putImageData = () => assert.fail('Framed pixel marks must be painted during the draw.');
+  const putImageData = canvasContext.putImageData.bind(canvasContext);
+  let writes = 0;
+  canvasContext.putImageData = (image, x, y) => {
+    assert.equal(++writes, 1, 'only the final pixel widening writes a raster');
+    const original = canvasContext.getImageData(0, 0, Art.width, Art.height).data;
+    for (let i = 0; i < original.length; i += 8) {
+      for (let channel = 0; channel < 4; channel++) {
+        assert.equal(image.data[i + channel], original[i + 4 + channel]);
+        assert.equal(image.data[i + 4 + channel], original[i + 4 + channel]);
+      }
+    }
+    putImageData(image, x, y);
+  };
   Art.paint(canvasContext, raw, 'shared');
+  assert.equal(writes, 1);
   assert.deepEqual(quiet.toBuffer(), node.toBuffer());
   const root = { HolodekFlags: { ART_CATALOG: true, ROOM_PIXEL: true } }; root.window = root;
   for (const file of ['designCatalog.js', 'sceneryGrammar.browser.js', 'roomIllustration.js'])
@@ -217,7 +237,7 @@ test('default framing upgrades art once and accepts an older saved recipe until 
   } } }, target);
 });
 test('old framed and legacy palette rasters are repainted from their saved recipes', () => {
-  for (const [plan, version] of [[framedTemple('broken_relief'), 9], [F.temple(), 1]]) {
+  for (const [plan, version] of [[framedTemple('broken_relief'), 10], [F.temple(), 1]]) {
     const source = 'a'.repeat(64), png = render(plan).toDataURL();
     const record = { version: 1, source, plan, rasters: { version, source, modern: png, retro: png } };
     const saved = Service.accepted(record, source);
@@ -226,6 +246,25 @@ test('old framed and legacy palette rasters are repainted from their saved recip
     record.rasters.version = Art.rasterVersion(plan);
     assert.deepEqual(Service.accepted(record, source).rasters, record.rasters);
   }
+});
+test('framed portraits paint surfaces, dust and farther objects behind nearer silhouettes', () => {
+  const vista = F.vista();
+  const backdrop = vista.layers.slice(0, 6);
+  const plan = { ...vista, framing: { emphasis: 'vista', distance: 'middle' } };
+  const near = { ...F.layer('obelisk', 122, 87, 52, 107, '#9d6341', '#251823', '#efb963'), depth: 'foreground' };
+  const far = { ...F.layer('pillar', 139, 57, 44, 122, '#a2aebf', '#274a68', '#e9f6ef'), depth: 'foreground', variant: 'base' };
+  const channel = { ...F.layer('channel', 0, 146, 320, 22, '#3c5c73', '#132c5c', '#a1d8ed'), depth: 'foreground', role: 'ground' };
+  const dust = { ...F.layer('mist', 0, 100, 320, 88, '#f2983c', '#552611', '#fbd275', 10), depth: 'foreground', role: 'backdrop' };
+  const paint = (...layers) => render({ ...plan, layers: [...backdrop, ...layers] });
+  const overlapped = paint(near, far, dust, channel);
+  assert.deepEqual(overlapped.toBuffer(), paint(channel, dust, far, near).toBuffer());
+  const pixel = (image, x, y) => [...image.getContext('2d').getImageData(x, y, 1, 1).data];
+  const nearOnly = paint(near);
+  for (const [x, y] of [[148, 155], [155, 176], [158, 112]]) {
+    assert.deepEqual(pixel(overlapped, x, y), pixel(nearOnly, x, y), `near object at ${x},${y}`);
+  }
+  assert.notDeepEqual(pixel(overlapped, 202, 162), pixel(nearOnly, 202, 162), 'channel outside the silhouette');
+  assert.notDeepEqual(pixel(overlapped, 161, 74), pixel(nearOnly, 161, 74), 'farther pillar above the silhouette');
 });
 test('close contours carry heavier pressure on the shadow side than distant or lit edges', () => {
   const plan = { ...framedTemple(), view: 'landscape', horizon: 108, vanishing: 160, groundPattern: 'plain',

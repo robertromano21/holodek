@@ -152,7 +152,7 @@ test('ambience still runs without a composed song', () => {
 
 test('independent volume controls and music-only pause do not mute the other layer', () => {
   const f = fixture(structuredSong()), levels = new Map();
-  Object.assign(f.context, { sfxBus: 'sfx', ambBus: 'amb', voiceBus: 'voice', duckLevel: 1,
+  Object.assign(f.context, { sfxBus: 'sfx', ambBus: 'amb', voiceBus: 'voice', duckLevel: 1, menuMusic: null, menuMusicActive: false,
     setBus: (bus, level) => levels.set(bus, level), musicEls: () => [f.audio], save() {},
     onPause: () => { f.audio.paused = true; } });
   f.audio.volume = .2; f.audio.pause = () => f.context.onPause();
@@ -163,6 +163,9 @@ test('independent volume controls and music-only pause do not mute the other lay
   assert.equal(levels.get('amb'), 0); assert.equal(f.audio.volume, .2); assert.equal(f.audio.paused, false);
   f.context.settings.amb = .1; f.context.settings.music = 0; f.run('applyVolumes()');
   assert.equal(levels.get('amb'), .1); assert.equal(f.audio.volume, 0);
+  f.context.settings.music = .2; f.context.menuMusicActive = true; f.run('applyVolumes()');
+  assert.equal(f.audio.volume, 0); assert.equal(f.audio.paused, false); assert.equal(levels.get('sfx'), .8);
+  f.context.menuMusicActive = false; f.run('applyVolumes()'); assert.equal(f.audio.volume, .2);
   f.context.settings.music = .2; f.run('applyVolumes(); musicPause()');
   assert.equal(f.audio.paused, true); assert.equal(levels.get('amb'), .1);
 });

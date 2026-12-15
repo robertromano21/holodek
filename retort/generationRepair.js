@@ -29,7 +29,11 @@ function prepare(parameters, candidate, issues) {
     }
     if (!parent || typeof parent !== 'object') return null;
     const name = 'fix_' + targets.length;
-    fields[name] = source; targets.push({ name, path, parts });
+    const choices = issues.find(issue => issue.path === path && issue.choices?.length)?.choices;
+    const allowed = choices && Array.isArray(source.enum) ? source.enum.filter(value => choices.includes(value)) : null;
+    if (allowed && !allowed.length) return null;
+    fields[name] = allowed ? { ...source, enum: allowed } : source;
+    targets.push({ name, path, parts });
   }
   return { parameters: fields, targets, candidate: structuredClone(candidate) };
 }

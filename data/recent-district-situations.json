@@ -14,6 +14,27 @@
       "move": "relocate-witness",
       "early": "protect-testimony",
       "late": "earn-favor"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"protect-testimony\",\"earn-favor\",\"witness-gone\",\"veyra wants her eyewitness account preserved as reliable evidence, and wants the ashglass windbreak repaired before another squall drives more grit into the troughs.\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "protect-testimony",
+      "late": "earn-favor"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"recover-part\",\"redirect-crew\",\"witness-gone\",\"veyra wants the fold to commit to repairing the ashglass windmill before the next burial preparations, because she believes restoring the airflow is the only durable way to keep burial cloth clean. she also wants her eyewitness account—not merely orrel's measurements—to remain part of the community's decision.\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "recover-part",
+      "late": "redirect-crew"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"protect-testimony\",\"recover-part\",\"witness-gone\",\"veyra wants her eyewitness account preserved as evidence that the broken mast—not mere carelessness at the racks—drew the ash down the terraces, so scarce labor can be assigned to repairing it before the next squall.\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "protect-testimony",
+      "late": "recover-part"
     }
   ]
 }

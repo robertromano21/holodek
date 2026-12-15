@@ -1212,21 +1212,20 @@ async function generateKey($, coordinates, direction) {
   $.model = "gpt-4.1-mini";
   $.temperature = 1.0;
   await $.user`Provide the name and modifiers for a key for a locked door at coordinates ${coordinatesToString(coordinates)} in the direction "${direction}". Respond with ONLY the JSON object in the format: {"name": "Key Name", "type": "key", "attack_modifier": W, "damage_modifier": X, "ac": Y, "magic": Z} where "Key Name" is a simple, unique name (e.g., "Skeleton Key", "Iron Key") and W, X, Y, Z are numbers 0, 1, 2, or 3. Do not include any other text, explanations, or comments before or after the JSON.`;
-  const keyResult = typeof StoryPrompts !== 'undefined' && StoryPrompts.isHolodek1() ? await require('./holodekAdjudication').json($,
-    'ordinary-key', { name: { type: String, maxLength: 40 }, type: { type: String, enum: ['key'] },
-      ...Object.fromEntries(['attack_modifier', 'damage_modifier', 'ac', 'magic'].map(key => [key, { type: Number, enum: [0, 1, 2, 3] }])) },
-    { coordinates, direction }, 'Name one ordinary key for this engine-locked door, not a reserved quest seal; 1-4 lower-case words.') : await $.assistant.generation({ maxTokens: 80,
-    parameters: {
-      name: {type: String},
-      type: {type: String, enum: ["key"]},
-      attack_modifier: {type: Number, enum: [0, 1, 2, 3]},
-      damage_modifier: {type: Number, enum: [0, 1, 2, 3]},
-      ac: {type: Number, enum: [0, 1, 2, 3]},
-      magic: {type: Number, enum: [0, 1, 2, 3]}
-    }
-  });
+  const parameters = { name: { type: String }, type: { type: String, enum: ['key'] },
+    ...Object.fromEntries(['attack_modifier', 'damage_modifier', 'ac', 'magic'].map(key => [key, { type: Number, enum: [0, 1, 2, 3] }])) };
+  let keyResult;
+  try {
+    keyResult = typeof StoryPrompts !== 'undefined' && StoryPrompts.isHolodek1() ? await require('./holodekAdjudication').json($,
+      'ordinary-key', { ...parameters, name: { type: String, maxLength: 40 } }, { coordinates, direction },
+      'Name one ordinary key for this engine-locked door, not a reserved quest seal; 1-4 lower-case words.') :
+      await $.assistant.generation({ maxTokens: 80, parameters });
+  } catch (error) {
+    if (!require('./generationPolicy').providerRetry(error)) throw error;
+    require('./generationDiagnostics').report('ordinary-key', { status: 'fallback', reason: error });
+  }
   console.log(`Key result (raw): ${JSON.stringify(keyResult)}`);
-  const keyData = keyResult.result || {};
+  const keyData = keyResult?.result || {};
   let keyName = (keyData.name || `Key for ${direction} at ${coordinatesToString(coordinates)}`).toLowerCase();
   let keyDatabase = {};
   try { keyDatabase = JSON.parse(sharedState.getRoomNameDatabase() || '{}'); } catch {}

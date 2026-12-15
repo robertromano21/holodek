@@ -23,7 +23,7 @@
   const patterns = ['plain', 'stone', 'sand', 'tiles', 'cracked', 'ripples', 'stipple'];
   // Legacy catalog pictures keep their larger pixel blocks. Retro color mapping is separate.
   const catalogOn = !!Catalog && flag('ART_CATALOG'), pixelOn = !!Catalog && flag('ROOM_PIXEL');
-  const rasterVersion = plan => plan?.framing ? 10 : 2;
+  const rasterVersion = plan => plan?.framing ? 11 : 2;
   const catalogKinds = catalogOn ? Catalog.ILLUSTRATION_KINDS.filter(k => !kinds.includes(k)) : [], allKinds = [...new Set([...kinds, ...framedKinds, ...catalogKinds,
     ...(Expansion && flag('ARCHITECTURE_EXPANSION') ? Object.keys(Expansion.SHAPES) : [])])];
   const color = c => /^#[0-9a-f]{6}$/i.test(c) || Number.isInteger(c) && c >= 0 && c < palette.length;
@@ -283,6 +283,20 @@
     const rank = { far: 0, mid: 1, foreground: 2 };
     return layers.map((p, i) => ({ p, i })).sort((a, b) => (rank[a.p.depth || 'mid'] - rank[b.p.depth || 'mid']) || (a.i - b.i)).map(x => x.p);
   }
+  const skyKinds = new Set(['sun', 'moon', 'stars', 'cloud']);
+  const terrainKinds = new Set(['mountain', 'ridge', 'cliff', 'ceiling']);
+  const surfaceKinds = new Set(['road', 'channel', 'river', 'pool', 'lava', 'chasm']);
+  const airKinds = new Set(['mist', 'fog_bank', 'sandstorm', 'smoke']);
+  const PAINT_PASS = { sky: 0, backdrop: 1, terrain: 2, surface: 3, atmosphere: 4, object: 5 };
+  function paintPass(layer, enclosed) {
+    const { kind, role } = layer;
+    if (role === 'sky' || skyKinds.has(kind)) return PAINT_PASS.sky;
+    if (airKinds.has(kind)) return PAINT_PASS.atmosphere;
+    if (role === 'backdrop' || terrainKinds.has(kind) || enclosed && kind === 'wall' && !role) return PAINT_PASS.backdrop;
+    if (kind === 'floor' || kind === 'dunes') return PAINT_PASS.terrain;
+    if (role === 'ground' || surfaceKinds.has(kind)) return PAINT_PASS.surface;
+    return PAINT_PASS.object;
+  }
   function accentKind(usage, kind) {
     return usage === 'crystal' && kind === 'crystal' || usage === 'water' && (kind === 'pool' || kind === 'river')
       || usage === 'masonry' && ['wall', 'pillar', 'arch', 'portico', 'tower', 'citadel', 'building', 'door', 'bridge', 'stairs', 'rubble'].includes(kind)
@@ -357,6 +371,17 @@
       ...Object.fromEntries(colors.map(k => [k, raw[k]])), groundPattern: raw.groundPattern, layers, ...picks, ...options };
   }
   function hash(s) { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
+  function pixelate(ctx, blockHeight, sampleX = 0) {
+    if (!ctx.getImageData || !ctx.putImageData) return;
+    const image = ctx.getImageData(0, 0, width, height);
+    const pixels = new Uint32Array(image.data.buffer, image.data.byteOffset, width * height);
+    for (let y = 0; y < height; y += blockHeight) {
+      const row = y * width;
+      for (let i = row; i < row + width; i += 2) pixels[i + (1 - sampleX)] = pixels[i + sampleX];
+      if (blockHeight === 2) pixels.copyWithin(row + width, row, row + width);
+    }
+    ctx.putImageData(image, 0, 0);
+  }
   function paint(ctx, raw, seed = 1) {
     const plan = Grammar.applyLayout(validate(raw));
     const enclosed = plan.framing && ['interior', 'cavern'].includes(plan.view);
@@ -877,80 +902,92 @@
         if (ch !== '.' && !outlineAt(x + i, y + j)) rect(x + i, y + j, 1, 1, ch === '+' ? s : c);
       }
     };
-    function applyDetails(band) {
+    const detailDensity = plan.detailLevel ? ({ sparse: .4, moderate: .75, rich: 1 }[plan.detailLevel]) : 1;
+    const inBand = (depth, band) => !band || (depth || 'mid') === band;
+    const detailRandom = key => { let state = hash('detail:' + key + ':' + seed) >>> 0; return () => { state ^= state << 13; state ^= state >>> 17; state ^= state << 5; return (state >>> 0) / 4294967296; }; };
+    function snapshotDetails() {
       activeInk = undefined;
-      if (!plan.detailLevel && !plan.details && !plan.layers.some(p => p.variant)) return;
       snapshot = ctx.getImageData ? ctx.getImageData(0, 0, width, height) : null;
-      const density = plan.detailLevel ? ({ sparse: .4, moderate: .75, rich: 1 }[plan.detailLevel]) : 1;
-      const inBand = depth => !band || (depth || 'mid') === band;
-      const rnd = key => { let state = hash('detail:' + key + ':' + seed) >>> 0; return () => { state ^= state << 13; state ^= state >>> 17; state ^= state << 5; return (state >>> 0) / 4294967296; }; };
+    }
+    function paintDetailStamps(band) {
       if (plan.details) {
         const cap = plan.detailLevel === 'sparse' ? 4 : plan.detailLevel === 'moderate' ? 8 : 12;
-        const list = plan.details.filter(d => inBand(d.depth));
-        const n = list.length ? Math.min(cap, Math.max(1, Math.round(list.length * density))) : 0;
+        const list = plan.details.filter(d => inBand(d.depth, band));
+        const n = list.length ? Math.min(cap, Math.max(1, Math.round(list.length * detailDensity))) : 0;
         for (const item of list.slice(0, n)) drawStamp(item.type, item.x, item.y, plan.stone, plan.shadow, (item.w || 8) >= 12 || item.variant === 'large');
       }
-      for (const p of plan.layers) {
-        if (!inBand(p.depth) || plan.framing && p.ink) continue;
-        const auto = [];
-        if (plan.detailLevel) {
-          if (['wall', 'pillar', 'portico', 'tower', 'citadel', 'building', 'arch'].includes(p.kind) && plan.detailLevel === 'rich' &&
-              (!plan.framing || p.pattern === 'cracked' && p.kind !== 'wall')) auto.push('cracks');
-          if (!plan.framing && (p.kind === 'mountain' || p.kind === 'ridge') && plan.detailLevel !== 'sparse') auto.push('ridges');
+    }
+    function detailVariants(p) {
+      const variants = new Set([].concat(p.variant || []));
+      if (plan.detailLevel === 'rich' && ['wall', 'pillar', 'portico', 'tower', 'citadel', 'building', 'arch'].includes(p.kind) &&
+          (!plan.framing || p.pattern === 'cracked' && p.kind !== 'wall')) variants.add('cracks');
+      if (!plan.framing && plan.detailLevel && plan.detailLevel !== 'sparse' && (p.kind === 'mountain' || p.kind === 'ridge')) variants.add('ridges');
+      return variants;
+    }
+    function paintLayerDetails(p, variants) {
+      const { c, s, d, ramp } = layerColors(p);
+      const r = detailRandom(p.kind + ':' + p.x + ',' + p.y), deep = ramp && ramp.deepShadow || s, hi = ramp && ramp.highlight || d, mid = ramp && ramp.shade || mixHex(c, s, .4);
+      for (const v of variants) {
+        if (v === 'cracks' || v === 'erosion') {
+          const count = v === 'erosion' ? (plan.detailLevel === 'rich' ? 3 : 2) : (plan.detailLevel === 'rich' ? 3 : 1);
+          for (let i = 0; i < count; i++) drawStamp('crack', p.x + Math.floor(r() * Math.max(1, p.w - 8)), p.y + Math.floor(r() * Math.max(1, p.h - 8)), s, deep, plan.detailLevel === 'rich' && r() > .8);
         }
-        const used = [...new Set([].concat(p.variant || [], auto))];
-        if (!used.length) continue;
-        const { c, s, d, ramp } = layerColors(p);
-        const r = rnd(p.kind + ':' + p.x + ',' + p.y), deep = ramp && ramp.deepShadow || s, hi = ramp && ramp.highlight || d, mid = ramp && ramp.shade || mixHex(c, s, .4);
-        for (const v of used) {
-          if (v === 'cracks' || v === 'erosion') {
-            const count = v === 'erosion' ? (plan.detailLevel === 'rich' ? 3 : 2) : (plan.detailLevel === 'rich' ? 3 : 1);
-            for (let i = 0; i < count; i++) drawStamp('crack', p.x + Math.floor(r() * Math.max(1, p.w - 8)), p.y + Math.floor(r() * Math.max(1, p.h - 8)), s, deep, plan.detailLevel === 'rich' && r() > .8);
+        if (v === 'weathering') {
+          for (let i = 0, n = plan.detailLevel === 'rich' ? 8 : 4; i < n; i++) {
+            const xx = p.x + 2 + r() * Math.max(1, p.w - 4), yy = p.y + 2 + r() * Math.max(1, p.h - 4);
+            if (!outlineAt(xx, yy)) safeRect(xx, yy, 1, 1, r() > .5 ? s : mid);
           }
-          if (v === 'weathering') {
-            for (let i = 0, n = plan.detailLevel === 'rich' ? 8 : 4; i < n; i++) {
-              const xx = p.x + 2 + r() * Math.max(1, p.w - 4), yy = p.y + 2 + r() * Math.max(1, p.h - 4);
-              if (!outlineAt(xx, yy)) safeRect(xx, yy, 1, 1, r() > .5 ? s : mid);
+        }
+        if (v === 'base' && (p.kind === 'pillar' || p.kind === 'portico')) { rect(p.x - 3, p.y + p.h - 6, p.w + 6, 6, s); rect(p.x - 2, p.y + p.h - 5, p.w + 4, 1, hi); }
+        if (v === 'capital' && (p.kind === 'pillar' || p.kind === 'portico')) { rect(p.x - 3, p.y, p.w + 6, 5, s); rect(p.x - 2, p.y + 1, p.w + 4, 1, hi); rect(p.x + 1, p.y + 5, p.w - 2, 2, c); }
+        if (v === 'fluting' && p.kind === 'pillar') for (let f = p.x + 6; f < p.x + p.w - 3; f += 4) line(f + 2, p.y + 7, f + 2, p.y + p.h - 6, mid);
+        if (v === 'snowcap' && !richerDraw && (p.kind === 'mountain' || p.kind === 'ridge')) {
+          const peakX = p.x + p.w * .5, peakY = p.y + p.h * .08;
+          poly([[peakX - p.w * .12, p.y + p.h * .32], [peakX, peakY], [peakX + p.w * .1, p.y + p.h * .3]], hi);
+          poly([[peakX - p.w * .06, p.y + p.h * .28], [peakX, peakY + 2], [peakX + p.w * .08, p.y + p.h * .26]], d);
+        }
+        if ((v === 'scree' || v === 'ridges' || v === 'jagged' || v === 'pinnacle') && (p.kind === 'mountain' || p.kind === 'ridge')) {
+          if (v === 'scree') for (let i = 0, n = plan.detailLevel === 'rich' ? 8 : 4; i < n; i++) { const xx = p.x + r() * p.w, yy = p.y + p.h * (.7 + r() * .28); if (!outlineAt(xx, yy)) safeRect(xx, yy, 1 + r() * 3, 1, r() > .5 ? s : mid); }
+          if (v === 'ridges' || v === 'jagged') for (let i = 1; i <= 2; i++) line(p.x + p.w * (0.3 + i * 0.15), p.y + p.h * .2, p.x + p.w * (.35 + i * .15), p.y + p.h, deep);
+          if (v === 'pinnacle') line(p.x + p.w / 2, p.y, p.x + p.w / 2 + 1, p.y + p.h * .45, deep);
+        }
+        if ((v === 'stones' || v === 'moss') && ['wall', 'building', 'tower', 'citadel'].includes(p.kind)) {
+          if (v === 'stones') {
+            for (let i = 0, n = plan.detailLevel === 'rich' ? 6 : 3; i < n; i++) {
+              const xx = p.x + 2 + r() * Math.max(1, p.w - 10), yy = p.y + 2 + r() * Math.max(1, p.h - 6);
+              if (!outlineAt(xx, yy)) safeRect(xx, yy, 6, 3, r() > .5 ? mid : s);
             }
           }
-          if (v === 'base' && (p.kind === 'pillar' || p.kind === 'portico')) { rect(p.x - 3, p.y + p.h - 6, p.w + 6, 6, s); rect(p.x - 2, p.y + p.h - 5, p.w + 4, 1, hi); }
-          if (v === 'capital' && (p.kind === 'pillar' || p.kind === 'portico')) { rect(p.x - 3, p.y, p.w + 6, 5, s); rect(p.x - 2, p.y + 1, p.w + 4, 1, hi); rect(p.x + 1, p.y + 5, p.w - 2, 2, c); }
-          if (v === 'fluting' && p.kind === 'pillar') for (let f = p.x + 6; f < p.x + p.w - 3; f += 4) line(f + 2, p.y + 7, f + 2, p.y + p.h - 6, mid);
-          if (v === 'snowcap' && !richerDraw && (p.kind === 'mountain' || p.kind === 'ridge')) {
-            const peakX = p.x + p.w * .5, peakY = p.y + p.h * .08;
-            poly([[peakX - p.w * .12, p.y + p.h * .32], [peakX, peakY], [peakX + p.w * .1, p.y + p.h * .3]], hi);
-            poly([[peakX - p.w * .06, p.y + p.h * .28], [peakX, peakY + 2], [peakX + p.w * .08, p.y + p.h * .26]], d);
-          }
-          if ((v === 'scree' || v === 'ridges' || v === 'jagged' || v === 'pinnacle') && (p.kind === 'mountain' || p.kind === 'ridge')) {
-            if (v === 'scree') for (let i = 0, n = plan.detailLevel === 'rich' ? 8 : 4; i < n; i++) { const xx = p.x + r() * p.w, yy = p.y + p.h * (.7 + r() * .28); if (!outlineAt(xx, yy)) safeRect(xx, yy, 1 + r() * 3, 1, r() > .5 ? s : mid); }
-            if (v === 'ridges' || v === 'jagged') for (let i = 1; i <= 2; i++) line(p.x + p.w * (0.3 + i * 0.15), p.y + p.h * .2, p.x + p.w * (.35 + i * .15), p.y + p.h, deep);
-            if (v === 'pinnacle') line(p.x + p.w / 2, p.y, p.x + p.w / 2 + 1, p.y + p.h * .45, deep);
-          }
-          if ((v === 'stones' || v === 'moss') && ['wall', 'building', 'tower', 'citadel'].includes(p.kind)) {
-            if (v === 'stones') {
-              for (let i = 0, n = plan.detailLevel === 'rich' ? 6 : 3; i < n; i++) {
-                const xx = p.x + 2 + r() * Math.max(1, p.w - 10), yy = p.y + 2 + r() * Math.max(1, p.h - 6);
-                if (!outlineAt(xx, yy)) safeRect(xx, yy, 6, 3, r() > .5 ? mid : s);
-              }
-            }
-            if (v === 'moss') {
-              const mossC = (plan.accents || []).find(a => a.usage === 'vegetation')?.color || plan.accent;
-              for (let i = 0, n = plan.detailLevel === 'rich' ? 6 : 3; i < n; i++) {
-                const xx = p.x + r() * p.w, yy = p.y + p.h * (.72 + r() * .25);
-                if (!outlineAt(xx, yy)) safeRect(xx, yy, 2, 1, mossC);
-              }
+          if (v === 'moss') {
+            const mossC = (plan.accents || []).find(a => a.usage === 'vegetation')?.color || plan.accent;
+            for (let i = 0, n = plan.detailLevel === 'rich' ? 6 : 3; i < n; i++) {
+              const xx = p.x + r() * p.w, yy = p.y + p.h * (.72 + r() * .25);
+              if (!outlineAt(xx, yy)) safeRect(xx, yy, 2, 1, mossC);
             }
           }
-          if ((v === 'dense' || v === 'wisp') && p.kind === 'cloud') {
-            const n = v === 'dense' ? 10 : 5;
-            for (let i = 0; i < n; i++) if (!outlineAt(p.x + r() * p.w, p.y + r() * p.h)) safeRect(p.x + r() * p.w, p.y + r() * p.h, 2, 1, v === 'dense' ? d : hi);
-          }
+        }
+        if ((v === 'dense' || v === 'wisp') && p.kind === 'cloud') {
+          const n = v === 'dense' ? 10 : 5;
+          for (let i = 0; i < n; i++) if (!outlineAt(p.x + r() * p.w, p.y + r() * p.h)) safeRect(p.x + r() * p.w, p.y + r() * p.h, 2, 1, v === 'dense' ? d : hi);
         }
       }
-      if (plan.detailLevel === 'rich' && inBand('mid')) {
-        const r = rnd('ground');
+    }
+    function paintGravel(band) {
+      if (plan.detailLevel === 'rich' && inBand('mid', band)) {
+        const r = detailRandom('ground');
         for (let i = 0; i < 2; i++) drawStamp('gravel', 8 + Math.floor(r() * 40) + i * 250, plan.horizon + 16 + Math.floor(r() * 20), plan.shadow, plan.stone, false);
       }
+    }
+    function applyDetails(band) {
+      if (!plan.detailLevel && !plan.details && !plan.layers.some(p => p.variant)) return;
+      snapshotDetails();
+      paintDetailStamps(band);
+      for (const p of plan.layers) {
+        if (!inBand(p.depth, band)) continue;
+        const variants = detailVariants(p);
+        if (variants.size) paintLayerDetails(p, variants);
+      }
+      paintGravel(band);
     }
     const richerDraw = !!(plan.framing || plan.detailLevel || plan.materials || plan.accents || plan.details || plan.dither
       || plan.layout || plan.layers.some(q => q.material || q.variant || q.depth || q.steps || q.parts || q.role || q.assembly || Grammar.isLibraryKind(q.kind)));
@@ -1398,7 +1435,7 @@
     function paintLayer(layer) {
       const broadBackWall = plan.framing && plan.view === 'interior' && layer.kind === 'wall' && layer.role === 'backdrop' &&
         layer.w >= width * .78 && layer.y < plan.horizon;
-      if (broadBackWall && (cornerView || iso)) return;
+      if (broadBackWall && (cornerView || iso)) return false;
       let p = broadBackWall ? { ...layer, ...farWall } : layer;
       if (plan.framing?.distance === 'distant' && (plan.layout === 'auto' || plan.layout?.mode === 'auto') &&
           p.depth === 'far' && p.role === 'hero' && skylineKinds.has(p.kind)) {
@@ -1410,7 +1447,7 @@
       const { h } = p;
       activeInk = plan.framing ? inkFor(p, framedLight.x) : undefined;
       const { c, s, d } = layerColors(p);
-      if (plan.framing && (p.kind === 'floor' || p.kind === 'light_rays')) return;
+      if (plan.framing && (p.kind === 'floor' || p.kind === 'light_rays')) return false;
       if (plan.framing && (p.kind === 'cloud' || p.kind === 'smoke')) { billows(p, c, s, d); return; }
       if (plan.framing && p.ink) { drawInkShape(p, c, s, d); return; }
       if (plan.framing && p.kind === 'window') { paintWindow(p, c, s, d); return; }
@@ -1637,16 +1674,44 @@
       }
       if (ditherTargetsOn.includes('water') && (p.kind === 'pool' || p.kind === 'river')) ditherWaterLayer(p, c, s, d);
     }
-    const skyPriority = p => p.depth === 'far' && (p.role === 'sky' || ['sun', 'moon', 'stars', 'cloud'].includes(p.kind));
+    function paintFramedLayer(p) {
+      if (paintLayer(p) === false || p.ink) return;
+      const variants = detailVariants(p);
+      if (variants.size) {
+        snapshotDetails();
+        paintLayerDetails(p, variants);
+        snapshot = null;
+      }
+    }
+    if (plan.framing) {
+      for (const band of depthBands) {
+        const layers = plan.layers.filter(p => inBand(p.depth, band)).map(p => ({ p, pass: paintPass(p, enclosed) }));
+        // In a depth band, lay down surfaces and atmosphere first. A prop's foot is its depth cue.
+        layers.sort((a, b) => a.pass - b.pass || (a.pass === PAINT_PASS.object ? a.p.y + a.p.h - b.p.y - b.p.h : 0));
+        for (const { p, pass } of layers) {
+          if (pass < PAINT_PASS.atmosphere) paintFramedLayer(p);
+        }
+        if (plan.details || plan.detailLevel === 'rich' && band === 'mid') {
+          snapshotDetails();
+          paintDetailStamps(band);
+          paintGravel(band);
+          snapshot = null;
+        }
+        for (const { p, pass } of layers) {
+          if (pass >= PAINT_PASS.atmosphere) paintFramedLayer(p);
+        }
+      }
+      // C64 multicolor proportions use double-width pixels. Copy the painted RGB values unchanged.
+      pixelate(ctx, 1, 1);
+      return ctx.canvas;
+    }
     const ordered = orderLayers(plan.layers);
-    if (plan.framing) ordered.sort((a, b) => Number(skyPriority(b)) - Number(skyPriority(a)));
     const banded = ordered.some(p => p.depth) || (plan.details || []).some(d => d.depth);
     if (!banded) { for (const p of ordered) paintLayer(p); applyDetails(null); }
     else for (const band of depthBands) {
       for (const p of ordered) if ((p.depth || 'mid') === band) paintLayer(p);
       applyDetails(band);
     }
-    if (plan.framing) return ctx.canvas;
     const richer = !!(plan.detailLevel || plan.materials || plan.accents || plan.details || plan.dither
       || plan.layers.some(p => p.material || p.variant || p.depth || p.steps));
     const preLight = richer && ctx.getImageData ? ctx.getImageData(0, 0, width, height) : null;
@@ -1711,15 +1776,7 @@
       }
       ctx.putImageData(post, 0, 0);
     }
-    if (pixelOn && plan.palette && ctx.getImageData) {
-      const img = ctx.getImageData(0, 0, width, height);
-      const pixels = new Uint32Array(img.data.buffer, img.data.byteOffset, width * height);
-      for (let y = 0; y < height; y += 2) for (let x = 0; x < width; x += 2) {
-        const i = y * width + x;
-        pixels[i + 1] = pixels[i + width] = pixels[i + width + 1] = pixels[i];
-      }
-      ctx.putImageData(img, 0, 0);
-    }
+    if (pixelOn && plan.palette) pixelate(ctx, 2);
     return ctx.canvas;
   }
   function roomLight(plan, skyLight) {

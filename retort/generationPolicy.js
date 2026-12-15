@@ -35,6 +35,12 @@ function providerRetry(error) {
   const category = [error?.code,error?.type,error?.error?.code,error?.error?.type].join(' ');
   if (/quota|billing|credit.balance|spending.limit/i.test(category)) return false;
   if (status === 429 && /insufficient (?:quota|credits?|balance)|exhausted (?:quota|credits?)|credit balance|^quota$/i.test(error?.message || '')) return false;
+  if (status == null) {
+    // SDK connection errors expose the socket error on their cause, with no HTTP status.
+    for (let cause = error, depth = 0; cause && depth < 5; cause = cause.cause, depth++) {
+      if (/^(?:ECONNRESET|EPIPE|UND_ERR_SOCKET|ERR_SSL_(?:SSL3?|SSLV3|TLSV1|SSL\/TLS)_ALERT_BAD_RECORD_MAC)$/.test(cause.code || cause.errno || '')) return true;
+    }
+  }
   return status === 408 || status >= 500 && status <= 599 || status === 429;
 }
 const ownsTransport = () => !!owners.getStore();

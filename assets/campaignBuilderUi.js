@@ -231,6 +231,7 @@
       $('div', { className: 'cb-body' }, $('div', { className: 'cb-row', style: 'display:flex;gap:8px;align-items:flex-start' }, $('div', { className: 'cb-main', style: 'flex:1;min-width:0' }, ...body), minimap())), $('div', { id: 'cb-status', style: 'font-size:11px;color:#ff8;margin-top:4px', textContent: state.lastStatus || '' }));
   }
   async function open({ fromGame = false, key, tab } = {}) {
+    root.HolodekSfx?.menuMusic?.stop('launch');
     state.fromGame = fromGame; if (tab) state.tab = tab; await refresh().catch(() => {}); state.key = key || state.info?.current || state.key;
     close(); injectStyle(); panel = $('div', { id: 'campaign-builder', className: 'popup-container' });
     panel.style.cssText = 'position:fixed;left:8px;top:28px;width:min(760px,calc(100vw / var(--game-ui-scale, 1) - 16px));max-height:calc(100vh / var(--game-ui-scale, 1) - 36px);overflow:hidden;z-index:4000;background:#000;color:#fff;border:2px solid #aaa;padding:8px;font-family:inherit;font-size:12px';

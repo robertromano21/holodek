@@ -50,3 +50,30 @@ test('a real room can still open the GPU viewport normally', () => {
   context.window.webglDungeonRenderer.renderScene();
   assert.equal(popup.style.display, 'block'); assert.deepEqual(changes, [true]);
 });
+
+test('failed voxel startup gives a notice and never switches on the old Canvas view', () => {
+  const nodes = new Map();
+  const popup = { style: {} };
+  const container = { replaceChildren(notice) { nodes.set(notice.id, notice); } };
+  nodes.set('dungeon-popup', popup);
+  nodes.set('dungeon-container', container);
+  let initCalls = 0, draws = 0, softwareDraws = 0;
+  const gpu = { gl: null, init() { initCalls++; return false; }, renderScene() { draws++; } };
+  const context = { currentDungeon: { geoKey: '0,0,0' }, window: { useWebGLRenderer: true, webglDungeonRenderer: gpu },
+    syncDungeonExitNavigation() {}, getVisibleSceneObjects: () => [], playerPosX: 0, playerPosY: 0, playerAngle: 0, playerZ: 0,
+    playerDungeonX: 0, playerDungeonY: 0, PLAYER_EYE_HEIGHT: .65, dungeonTextures: {}, dungeonTexturesMeta: {},
+    document: { getElementById: id => nodes.get(id), createElement: () => ({ style: {}, setAttribute() {} }) },
+    renderDungeonViewCanvas() { softwareDraws++; }, logDungeonCombatSync() {}, scheduleDungeonRenderingDiagnostic() {} };
+  vm.runInNewContext(game.slice(game.indexOf('function renderDungeonView() {'), game.indexOf('// --- Poller for the dedicated character generation task')), context);
+  context.renderDungeonView(); context.renderDungeonView();
+  assert.equal(initCalls, 1);
+  assert.equal(draws, 0);
+  assert.equal(softwareDraws, 0);
+  assert.match(nodes.get('dungeon-renderer-error').textContent, /3D renderer/);
+
+  context.window.useWebGLRenderer = true;
+  gpu.gl = {};
+  context.renderDungeonView();
+  assert.equal(draws, 1);
+  assert.equal(softwareDraws, 0);
+});

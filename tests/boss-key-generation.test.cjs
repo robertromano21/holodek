@@ -46,6 +46,19 @@ test('ordinary key generation remains unchanged for keys unrelated to the quest 
   });
 });
 
+test('an exhausted transient provider failure gives an ordinary door its own usable key', async () => {
+  const h = harness({}, { result: {} });
+  const generate = compile('async function generateKey(', '// Opposite direction map', 'generateKey', h.dependencies);
+  const failure = Object.assign(Error('Connection error.'), { cause: { code: 'ERR_SSL_SSL/TLS_ALERT_BAD_RECORD_MAC' } });
+  h.agent.assistant.generation = async () => { throw failure; };
+  assert.deepEqual(await generate(h.agent, { x: 0, y: 0, z: 0 }, 'northeast'), {
+    name: 'key for northeast at 0,0,0', type: 'key', properties: { attack: 0, damage: 0, ac: 0, magic: 0 }
+  });
+  const auth = Object.assign(Error('Invalid API key'), { status: 401 });
+  h.agent.assistant.generation = async () => { throw auth; };
+  await assert.rejects(generate(h.agent, { x: 0, y: 0, z: 0 }, 'northeast'), error => error === auth);
+});
+
 test('real room-object generator rejects a seal disguised as a weapon without creating it in the database', async () => {
   const database = { '9,0,0': { bossGate: { keyName: seal, keySeeded: false }, objects: [] } };
   const h = harness(database, { content: seal });

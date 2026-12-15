@@ -15317,10 +15317,23 @@ function renderDungeonView() {
   const container = document.getElementById('dungeon-container');
   if (!window.forceCanvasDungeon && window.useWebGLRenderer && window.webglDungeonRenderer && container) {
     if (!window.webglDungeonRenderer.gl) {
-      window.webglDungeonRenderer.init(container);
+      if (!window.webglDungeonRenderer.init(container)) window.useWebGLRenderer = false;
     }
   }
-  const hasWebGLRenderer = !!(window.webglDungeonRenderer && window.webglDungeonRenderer.gl);
+  const hasWebGLRenderer = window.useWebGLRenderer !== false && !!window.webglDungeonRenderer?.gl;
+  if (!window.forceCanvasDungeon && !hasWebGLRenderer) {
+    const popup = document.getElementById('dungeon-popup');
+    if (popup && container && !document.getElementById('dungeon-renderer-error')) {
+      const notice = document.createElement('div');
+      notice.id = 'dungeon-renderer-error';
+      notice.setAttribute('role', 'alert');
+      notice.textContent = 'The 3D renderer could not start. Reload Holodek to retry.';
+      notice.style.cssText = 'position:absolute;top:25%;width:100%;text-align:center;color:white';
+      container.replaceChildren(notice);
+      popup.style.display = 'block';
+    }
+    return;
+  }
   if (!window.forceCanvasDungeon && hasWebGLRenderer) {
       if (typeof window.webglDungeonRenderer.renderScene === 'function') {
         window.webglDungeonRenderer.renderScene();

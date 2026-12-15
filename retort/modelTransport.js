@@ -56,13 +56,24 @@ function requestBody(input, { models = Models } = {}) {
   if (body.tools?.length) body.parallel_tool_calls = false;
   return body;
 }
-function deadline(timeoutMs) {
+function deadline(timeoutMs, signal) {
   const controller = new AbortController();
+  const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+  signal?.throwIfAborted();
   let timer;
+  let abort;
   const expired = new Promise((_, reject) => {
+    if (signal) {
+      abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+    }
     if (timeoutMs !== null) timer = setTimeout(() => { controller.abort(); reject(new Error('The game model timed out. Try again or choose another model.')); }, timeoutMs);
   });
-  return { controller, wait: work => Promise.race([work, expired]), close: () => { clearTimeout(timer); controller.abort(); } };
+  return { controller, signal: requestSignal, wait: work => Promise.race([work, expired]), close: () => {
+    clearTimeout(timer);
+    if (abort) signal.removeEventListener('abort', abort);
+    controller.abort();
+  } };
 }
 function callTimeout(profile, override) {
   if (override !== undefined) return override;
@@ -198,7 +209,7 @@ async function completeOnce(c, input, options = {}) {
   const body = requestBody(input, options), profile = (options.models || Models).profile(input.model), clock = deadline(callTimeout(profile, options.timeoutMs));
   if (profile.local || ['xai','groq'].includes(profile.provider) || process.env.HOLODEK_REMOTE_ENGINE === '1') c = clientFor(profile, c, options.models || Models);
   try {
-    const result = await clock.wait(c.chat.completions.create(require('./settingLayer').applyBody(body), { signal: clock.controller.signal, background: options.background === true,
+    const result = await clock.wait(c.chat.completions.create(require('./settingLayer').applyBody(body), { signal: clock.signal, background: options.background === true,
       timeout: profile.local ? 600000 : 60000, maxRetries: 0 }).catch(e => { throw localError(profile, e); }));
     if (profile.local && result.choices?.[0]?.message?.content) result.choices[0].message.content = finalOnly(result.choices[0].message.content);
     verifyChoice(result.choices?.[0], false);
@@ -209,7 +220,8 @@ async function completeOnce(c, input, options = {}) {
     throw error;
   } finally { clock.close(); }
 }
-async function* streamOnce(settings, messages, { models = Models, client, timeoutMs, background = false } = {}) {
+async function* streamOnce(settings, messages, { models = Models, client, timeoutMs, background = false, signal } = {}) {
+  signal?.throwIfAborted();
   const body = requestBody({ model: settings.model, messages, temperature: settings.temperature,
     top_p: settings.topP, stream: true, stream_options: { include_usage: true }, ...(settings.parameters ? {
       tools: [{ type: 'function', function: { name: settings.name || 'answer', description: settings.description,
@@ -224,9 +236,9 @@ async function* streamOnce(settings, messages, { models = Models, client, timeou
     // Groq strict JSON currently requires a non-streaming request without tools.
     const wire={...body,stream:false,response_format:{type:'json_schema',json_schema:{name:settings.name||'answer',strict:true,schema:strictSchema(originalSchema)}}};
     delete wire.tools;delete wire.tool_choice;delete wire.parallel_tool_calls;delete wire.stream_options;
-    const clock=deadline(callTimeout(profile,timeoutMs));
+    const clock=deadline(callTimeout(profile,timeoutMs), signal);
     try{
-      const result=await clock.wait(c.chat.completions.create(require('./settingLayer').applyBody(wire),{signal:clock.controller.signal,timeout:60000,maxRetries:0,background}));
+      const result=await clock.wait(c.chat.completions.create(require('./settingLayer').applyBody(wire),{signal:clock.signal,timeout:60000,maxRetries:0,background}));
       verifyChoice(result.choices?.[0],false);const content=result.choices[0].message?.content;
       if(!content?.trim())throw emptyAnswer(profile);
       let parsed;try{parsed=JSON.parse(content);}catch{throw Failure.failure('MODEL_SCHEMA','Groq returned invalid JSON.');}
@@ -251,10 +263,10 @@ async function* streamOnce(settings, messages, { models = Models, client, timeou
   if (!c) throw new Error('The server has no OpenAI API key configured.');
   timeoutMs = callTimeout(profile, timeoutMs);
   if (profile.local) timeoutMs = Math.max(timeoutMs, 600000); // local generation is slower than the API
-  const clock = deadline(timeoutMs); let harmony = profile.local ? '' : null;
+  const clock = deadline(timeoutMs, signal); let harmony = profile.local ? '' : null;
   let response, content = '', finished = false, toolName = '', toolId = null, responseEvidence = {};
   try {
-    response = await clock.wait(c.chat.completions.create(require('./settingLayer').applyBody(body), { signal: clock.controller.signal, background: background === true,
+    response = await clock.wait(c.chat.completions.create(require('./settingLayer').applyBody(body), { signal: clock.signal, background: background === true,
       timeout: profile.local ? 600000 : 60000, maxRetries: 0 }).catch(e => { throw localError(profile, e); }));
     const iterator = response[Symbol.asyncIterator]();
     while (true) {
@@ -319,6 +331,7 @@ async function* streamOnce(settings, messages, { models = Models, client, timeou
     }
     if (hk) yield { contentDelta: content };
   } catch (error) {
+    if (signal?.aborted) throw signal.reason;
     error.responseEvidence ||= responseEvidence;
     if (hk) Object.assign(error.responseEvidence, { finalChars: hkText.length, reasoningChars: hkReason.length });
     require('./generationDiagnostics').report('model-transport', { status: 'rejected', model: body.model, phase: 'stream',

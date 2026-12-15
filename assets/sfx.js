@@ -115,10 +115,11 @@
   }
   // --- music ducking: lower live SID (or legacy media) while effects sound ---
   let duckUntil = 0, duckLevel = 1, duckTimer = null;
+  let menuMusicActive = false;
   // Legacy media players remain supported for old servers and tools.
   function musicEls() { return Array.from(document.querySelectorAll('audio, video')); }
   function setMusicVolume() {
-    const v = settings.muted ? 0 : Math.max(0, Math.min(1, settings.music * duckLevel));
+    const v = settings.muted || menuMusicActive ? 0 : Math.max(0, Math.min(1, settings.music * duckLevel));
     for (const a of musicEls()) {
       const fv = v * (a.__fade ?? 1); // per-element crossfade multiplier
       if (Math.abs(a.volume - fv) > 0.005) a.volume = fv;
@@ -558,6 +559,7 @@
     setBus(sfxBus, settings.muted ? 0 : Number(settings.sfx) || 0);
     setBus(ambBus, settings.muted ? 0 : Number(settings.amb) || 0);
     setBus(voiceBus, settings.muted ? 0 : Number(settings.voice ?? 1));
+    menuMusic?.syncVolume();
     setMusicVolume();
   }
 
@@ -1126,6 +1128,7 @@
   }
   function roomShown(geoKey) {
     shownRoom = geoKey || '';
+    if (shownRoom) menuMusic?.stop('launch');
     if (pendingSong && pendingSong.coords === shownRoom) startPending();
   }
   function musicPlayer(id) {
@@ -1361,6 +1364,7 @@
     Object.keys(SPEC).forEach(load);
     const footsteps=()=>{walkTick();requestAnimationFrame(footsteps);};requestAnimationFrame(footsteps);
     window.addEventListener('pagehide',resetShortEffects);
+    window.addEventListener('pagehide', () => menuMusic?.stop());
     setInterval(tick, 100);
     setInterval(setMusicVolume, 250); // music elements are created/replaced per room; keep their volume in line
     // apply the saved volume the moment any music element starts or reloads (media events don't bubble: use capture)
@@ -1369,6 +1373,7 @@
     document.addEventListener('playing', onMediaPlay, true);
     if (settings.userPaused) setTimeout(() => musicEls().forEach(a => a.pause()), 0); // autoplay on load respects the pause
     loadLatestSong();
+    if (!shownRoom && !currentRoomKey() && !window.HolodekFlags?.HOMEBREW_ACTIVE) menuMusic?.launch();
     setInterval(() => { if (playingUrl) reportSlot(playingUrl); }, 10000); // re-tell the server after restarts/reconnects
     new MutationObserver(setMusicVolume).observe(document.documentElement, { childList: true, subtree: true });
     setMusicVolume();
@@ -1403,7 +1408,40 @@
     const name = { equip: 'equip', unequip: 'unequip', drop: 'drop', 'drop-all': 'drop', drink: 'potion' }[kind];
     if (name) play(name);
   }
+  const menuMusic = window.HolodekMenuMusic?.create({
+    audio, destination: () => master,
+    volume: () => settings.muted ? 0 : Math.max(0, Math.min(1, Number(settings.music) || 0)),
+    onActive: active => { menuMusicActive = active; setMusicVolume(); },
+    onStatus: (kind, source) => {
+      const note = document.getElementById('review-theme-status');
+      if (note) note.textContent = kind !== 'review' ? '' : source === 'composing' ? 'Composing theme…' :
+        source === 'procedural-recovery' ? 'Playing local theme' : '';
+    },
+    launchScore: async signal => {
+      const response = await fetch('/music/launch-theme', { cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(50000)]) });
+      if (response.status === 204) return null;
+      if (!response.ok) throw Error('Launch theme unavailable (' + response.status + ').');
+      return response.json();
+    },
+    reviewScore: async (character, signal) => {
+      const spec = character.sprite?.spec;
+      const appearance = {};
+      for (const key of ['bodyPlan', 'silhouette', 'armor', 'garb', 'weapon', 'head', 'aura']) {
+        const value = spec?.traits?.[key] ?? spec?.[key];
+        if (typeof value === 'string') appearance[key] = value;
+      }
+      const response = await fetch('/music/character-theme', {
+        method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(35000)]),
+        body: JSON.stringify({ name: character.Name || character.name || 'Adventurer', race: character.Race || character.race,
+          class: character.Class || character.class, appearance })
+      });
+      if (!response.ok) throw Error('Character theme unavailable (' + response.status + ').');
+      return response.json();
+    },
+    OfflineAudio: window.OfflineAudioContext || window.webkitOfflineAudioContext
+  });
   window.HolodekSfx = { voiceSpecOf, speakLine, stopSpeech, voicePrefetch, speechLog: () => speechLog.slice(), stereo: stereoInfo, listener, ctxNow: () => ctx && ctx.currentTime, speakVoice, voiceSound, voiceProfile, renderVoiceDemo, voices: () => voiceLog.slice(), play, onServerEvent, setAmbience, keywordAmbience, settings, applyVolumes, state, musicPlay, musicPause, rewind, fastForward, queueRoomMusic, roomShown, songKeyNow, rhythm: () => ({ mode: rhythmMode, clkOff, evLog: evLog.slice(-200) }), ambLayersInfo: () => ambLayers.map(l => ({ tag: l.tag, keyed: l.keyed || null, rate: l.src ? +l.src.playbackRate.value.toFixed(4) : null })) };
-  Object.assign(window.HolodekSfx, { worldDelta, gear, checkpoint, restoreCheckpoint, setVoiceTimbre, voiceTimbre, effectsLog:()=>effectLog.slice() });
+  Object.assign(window.HolodekSfx, { worldDelta, gear, checkpoint, restoreCheckpoint, setVoiceTimbre, voiceTimbre, menuMusic, effectsLog:()=>effectLog.slice() });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
