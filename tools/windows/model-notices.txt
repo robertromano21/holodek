@@ -1,0 +1,15 @@
+Holodek desktop models
+
+The Piper guides supply timing and pitch analysis for Holodek's SID speech synthesis. Both duration-enabled variants are re-exports that expose a phone timing output.
+
+LJ Speech (high), trained by Bryce Beattie, uses Keith Ito's public-domain LJ Speech dataset.
+https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/ljspeech/high/MODEL_CARD
+https://keithito.com/LJ-Speech-Dataset/
+
+Ryan (high) was trained on RyanSpeech, which the Piper model card lists under CC BY-NC-SA 4.0.
+https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/ryan/high/MODEL_CARD
+https://www.kaggle.com/datasets/roholazandie/ryanspeech
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+
+The local semantic-memory model is Sentence Transformers all-MiniLM-L6-v2, using the upstream quantized ONNX export and vocabulary under Apache 2.0.
+https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/1110a243fdf4706b3f48f1d95db1a4f5529b4d41

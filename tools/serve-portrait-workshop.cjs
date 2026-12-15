@@ -121,16 +121,18 @@ async function authorPlan(target, model) {
 
 async function workshopModels() {
   let local = new Set();
-  try {
-    const response = await fetch(ollamaEndpoint('/api/tags'), { signal: AbortSignal.timeout(3000), redirect: 'error' });
-    if (response.ok) local = new Set((await response.json()).models.map(row => row.name || row.model));
-  } catch { /* The workshop can run without Ollama. */ }
+  if (!Models.hostedOnly) {
+    try {
+      const response = await fetch(ollamaEndpoint('/api/tags'), { signal: AbortSignal.timeout(3000), redirect: 'error' });
+      if (response.ok) local = new Set((await response.json()).models.map(row => row.name || row.model));
+    } catch { /* The workshop can run without Ollama. */ }
+  }
   const keys = Models.keys();
   const options = Models.catalog.filter(row => row.local ? local.has(row.apiModel) || local.has(row.apiModel + ':latest') : keys[Models.providerOf(row)] !== 'none')
     .map(row => ({ id: row.id, name: row.name, local: !!row.local, vision: Studio.canReview(row) }));
   const selected = options.find(row => row.id === Models.DEFAULT_MODEL) || options.find(row => row.id === 'gpt-oss-20b') ||
     options.find(row => row.local) || options[0];
-  return { options, selected: selected?.id || Models.DEFAULT_MODEL };
+  return { options, selected: selected?.id || Models.DEFAULT_MODEL, hostedOnly: Models.hostedOnly };
 }
 
 function recipeError(error, model) {

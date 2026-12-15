@@ -1,37 +1,102 @@
 {
-  "format": 1,
-  "ui": {
-    "title": "",
-    "jquery": "3.6.0",
-    "phaser": true,
-    "menu": true,
-    "nodeDisabled": true
+  "format": 2,
+  "sourceHash": "e230ef9c93d3e6a7f0d482d06190aa75932a3948c73debae1b60c37fa6094034",
+  "installers": {
+    "Holodek-Setup-x64.exe": {
+      "ui": {
+        "title": "",
+        "jquery": "3.6.0",
+        "phaser": true,
+        "menu": true,
+        "nodeDisabled": true,
+        "audioWorklet": true
+      },
+      "health": {
+        "running": true,
+        "pid": 26728,
+        "port": 57405,
+        "canQuit": true,
+        "connectedWindows": 1,
+        "closeGraceMs": 10000,
+        "processOwnership": "windows-job"
+      },
+      "helpers": {
+        "enabled": true,
+        "location": "local",
+        "revision": 0,
+        "concurrency": 3,
+        "active": 0,
+        "queued": 0,
+        "engineHash": "01e4ff3e9a9f8edce42709f1e00340da924edec9350707bf307c66410c5de0ba"
+      },
+      "voice": [
+        {
+          "speaker": "Alto",
+          "transport": "sid-registers",
+          "bytes": 473146
+        },
+        {
+          "speaker": "Baritone",
+          "transport": "rendered-wav",
+          "bytes": 245902
+        }
+      ],
+      "hostedModels": true,
+      "fullscreenShortcut": true,
+      "unauthorized": 403,
+      "bundledUtilities": {
+        "/sid-to-wav.html": true,
+        "/portrait-workshop.html": true,
+        "/assets/environment-lab.html": true,
+        "portraitBackend": true,
+        "portraitHosted": true,
+        "sidBackend": true,
+        "environmentBackend": true
+      },
+      "sha256": "a1bd9e4404517f6fbad82330813619dafa7aee231c1ed76720df3f33dcc42e60",
+      "uninstallPreservedSaves": true
+    },
+    "Holodek-Utilities-Setup-x64.exe": {
+      "health": {
+        "running": true,
+        "pid": 25048,
+        "port": 57406,
+        "canQuit": true,
+        "connectedWindows": 0,
+        "closeGraceMs": 10000,
+        "processOwnership": "windows-job"
+      },
+      "voice": [
+        {
+          "speaker": "Alto",
+          "transport": "sid-registers",
+          "bytes": 477743
+        },
+        {
+          "speaker": "Baritone",
+          "transport": "rendered-wav",
+          "bytes": 240830
+        }
+      ],
+      "utilities": {
+        "/sid-to-wav.html": true,
+        "/portrait-workshop.html": true,
+        "/assets/environment-lab.html": true,
+        "portraitBackend": true,
+        "portraitHosted": true,
+        "sidBackend": true,
+        "environmentBackend": true
+      },
+      "fullscreenShortcut": true,
+      "unauthorized": 403,
+      "sha256": "7b207a5d5c6db8593f56819e8aa9c868bbed9909daea97b7efb20aba699234ac",
+      "uninstallPreservedSaves": true
+    }
   },
-  "health": {
-    "running": true,
-    "pid": 44300,
-    "port": 56676,
-    "canQuit": true,
-    "connectedWindows": 1,
-    "closeGraceMs": 10000,
-    "processOwnership": "windows-job"
-  },
-  "helpers": {
-    "enabled": true,
-    "location": "local",
-    "revision": 0,
-    "concurrency": 3,
-    "active": 0,
-    "queued": 0,
-    "engineHash": "cd6fa9383ccdc91868e91ad6ec80fe008f2a190e4d81b0cefd2ccc813563c029"
-  },
-  "unauthorized": 403,
-  "sha256": "128f109a4b9c40f6764fe418fc05b1eb77adeaa4013356b6d23e39ca9112f078",
-  "uninstallPreservedSaves": true,
-  "sourceHash": "8bc1b5e0630524faff4528bb21ce7b43a8a4d804abfa26b6255e7bc503477640",
   "tests": {
     "full": 5612,
     "baselineFailures": 41,
-    "focused": 60
+    "focused": 73,
+    "retried": 1
   }
 }

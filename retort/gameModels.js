@@ -1,9 +1,10 @@
 'use strict';
 const { AsyncLocalStorage } = require('node:async_hooks');
+const hostedOnly = process.env.HOLODEK_HOSTED_MODELS === '1';
 
 // Capability allowlist checked against official model pages on 2026-10-14.
 // Account discovery supplies availability, never guesses reasoning/tool support.
-const catalog = Object.freeze([
+const fullCatalog = Object.freeze([
   ['gpt-6-luna', 'GPT-6 Luna', 'Efficient, high-volume model', true],
   ['gpt-6-sol', 'GPT-6 Sol', 'Higher-capability GPT-6 alternative', true],
   ['gpt-5.6-luna', 'GPT-5.6 Luna', 'Cost-sensitive GPT-5.6 model', true],
@@ -32,6 +33,8 @@ const catalog = Object.freeze([
   id, name, description, reasoningNone, shutdownDate: shutdownDate || null,
   documentation: 'https://developers.openai.com/api/docs/models/' + id, ...extra
 })));
+const catalog = hostedOnly ? Object.freeze(fullCatalog.filter(row => !row.local)) : fullCatalog;
+const canRestore = id => id === 'original' || fullCatalog.some(row => row.id === id);
 const OLLAMA_URL = () => (process.env.HOLODEK_OLLAMA_URL || 'http://127.0.0.1:11434/v1').replace(/\/+$/, '');
 let localClient, xaiClient, groqClient;
 // Provider keys: an environment key (e.g. `$env:OPENAI_API_KEY=...; pm2 start server.js`) always wins. A key typed in the game is
@@ -74,6 +77,7 @@ const groqRows=(env=process.env)=>env.GROQ_API_KEY?catalog.filter(row=>row.provi
 const xaiRows = (env = process.env) => env.XAI_API_KEY ? catalog.filter(row => row.provider === 'xai') : [];
 const providerOf = row => row.provider || 'openai';
 function getLocalClient(profileOrId) { // Remote engines proxy back through Website AI; holodek-1 inference stays on the PC.
+  if (hostedOnly) throw problem('Choose a model from a hosted API provider.');
   const id = typeof profileOrId === 'string' ? profileOrId : profileOrId?.id || service.snapshot().id;
   if (id === 'holodek-1' && process.env.HOLODEK_REMOTE_ENGINE !== '1') return require('./pcModelHost').modelClient();
   const website = require('./websiteAi');
@@ -81,6 +85,7 @@ function getLocalClient(profileOrId) { // Remote engines proxy back through Webs
   return localClient ||= new (require('openai').OpenAI)({ apiKey: 'ollama-local', baseURL: OLLAMA_URL(), timeout: 600000, maxRetries: 0 });
 }
 async function probeLocal(fetchImpl = globalThis.fetch) { // which local catalog models Ollama has pulled; [] if Ollama is not running
+  if (hostedOnly) return [];
   const website = require('./websiteAi').service(), remote = website.useForGameModels();
   const tags = value => new Set((value?.models || []).map(model => model.name || model.model));
   const pc = async () => {
@@ -137,9 +142,11 @@ function createModelService({ clientFor = getClient, now = Date.now, initial = D
     const work = pending = (async () => {
       let local = [];
       try {
-        const c = clientFor(); local = (await localProbe()).concat(xaiRows(),groqRows());
-        const localWarning = local.some(r => r.local) ? null : 'Local models are unavailable. holodek-1 requires PC Ollama; gpt-oss-20b uses the selected PC/website Ollama.';
-        if (!c) return { at: now(), models: local, warning: local.length ? null : 'The server needs an OpenAI API key to check model availability.' };
+        const c = clientFor();
+        local = (hostedOnly ? [] : await localProbe()).concat(xaiRows(), groqRows());
+        const localWarning = hostedOnly || local.some(row => row.local) ? null : 'Local models are unavailable. holodek-1 requires PC Ollama; gpt-oss-20b uses the selected PC/website Ollama.';
+        if (!c) return { at: now(), models: local, warning: local.length ? null : hostedOnly ?
+          'Configure an OpenAI, xAI, or Groq API key to choose a game model.' : 'The server needs an OpenAI API key to check model availability.' };
         const result = await c.models.list({ timeout: 15000, maxRetries: 0 });
         if (!Array.isArray(result.data)) throw problem('Invalid model list.');
         const listed = new Map(result.data.map(row => [row.id, row]));
@@ -186,7 +193,9 @@ function createModelService({ clientFor = getClient, now = Date.now, initial = D
     return current();
   }
   function restore(id) {
-    if (id !== 'original' && !catalog.some(row => row.id === id)) throw problem('Unsupported saved game model.');
+    if (!canRestore(id)) throw problem('Unsupported saved game model.');
+    // A desktop upgrade can open checkpoints made with a development model.
+    if (hostedOnly && fullCatalog.some(row => row.id === id && row.local)) return current();
     selected = id; revision++; return current();
   }
   const invalidate = () => { availabilityRevision++; cached = null; pending = null; };
@@ -203,7 +212,7 @@ async function chooseStartupDefault(models = service, { env = process.env, log =
     catch { startupNote = 'HOLODEK_DEFAULT_MODEL=' + wanted + ' is not a supported model; using ' + models.current().name + '.'; } log('[GameModel]', startupNote); return models.current(); }
   if (models.current().revision !== 0) return models.current(); // a player already chose a model
   if (models.current().id !== DEFAULT_MODEL) models.restore(DEFAULT_MODEL);
-  startupNote = 'Default model: GPT-6 Luna. Local models are available by explicit selection.';
+  startupNote = hostedOnly ? 'Default model: GPT-6 Luna.' : 'Default model: GPT-6 Luna. Local models are available by explicit selection.';
   log('[GameModel]', startupNote); return models.current();
 }
 function install(app, models = service) {
@@ -214,7 +223,7 @@ function install(app, models = service) {
   });
   app.post('/provider-key', (req, res) => { res.setHeader('Cache-Control', 'no-store');
     if (!require('./websiteAi').localRequest(req)) return res.status(403).json({error:'Enter provider keys from the local game window.'});
-    try { const k = saveKey(String(req.body?.provider || ''), req.body?.key, { persistOnly:req.body?.persistOnly===true }); console.info('[GameModel] key saved for', req.body.provider); res.json({ keys: k, storedKeys:storedKeys() }); }
+    try { const k = saveKey(String(req.body?.provider || ''), req.body?.key, { persistOnly:req.body?.persistOnly===true }); models.invalidate(); console.info('[GameModel] key saved for', req.body.provider); res.json({ keys: k, storedKeys:storedKeys() }); }
     catch (e) { res.status(e.status || 500).json({ error: e.status ? e.message : 'Could not save the key.' }); } });
   app.post('/game-models', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -229,4 +238,4 @@ function install(app, models = service) {
     '/character-traits', '/spells/cast', '/room-population/engage', '/room-population/autonomy'],
   (_req, _res, next) => models.withSnapshot(next));
 }
-module.exports = { ...service, DEFAULT_MODEL, catalog, createModelService, install, getDirectOpenAIClient, getLocalClient, getXaiClient, getGroqClient, providerOf, probeLocal, OLLAMA_URL, chooseStartupDefault, LOCAL_DEFAULT, saveKey, keys, storedKeys, loadSavedKeys };
+module.exports = { ...service, DEFAULT_MODEL, catalog, hostedOnly, canRestore, createModelService, install, getDirectOpenAIClient, getLocalClient, getXaiClient, getGroqClient, providerOf, probeLocal, OLLAMA_URL, chooseStartupDefault, LOCAL_DEFAULT, saveKey, keys, storedKeys, loadSavedKeys };

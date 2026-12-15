@@ -384,7 +384,9 @@
         model.value = result.selected;
         available = true;
       }
-      element('model-status').textContent = available ? 'API models use your configured provider account.' : 'Start Ollama or configure a provider key to generate a recipe.';
+      element('model-status').textContent = available ? 'API models use your configured provider account.' : result.hostedOnly ?
+        'Save an OpenAI, xAI, or Groq API key in Holodek Utilities, then reopen this workshop.' :
+        'Start Ollama or configure a provider key to generate a recipe.';
       setBusy(busy);
     }).catch(error => { element('model-status').textContent = error.message; });
   } else {

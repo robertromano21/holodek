@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; base-uri 'none'; form-action 'none'">
+  <title>Holodek Utilities</title>
+  <style>
+    :root { color-scheme: dark; font: 16px/1.55 system-ui, sans-serif; color: #eee8d8; background: #171916; }
+    body { margin: 0; }
+    main { max-width: 860px; margin: auto; padding: 48px 24px; }
+    h1 { margin: 0 0 24px; font: 44px/1.1 Georgia, serif; }
+    h2 { margin: 0 0 12px; font-size: 20px; }
+    nav { display: grid; gap: 12px; }
+    nav a, section { display: block; border: 1px solid #535c48; background: #242922; border-radius: 6px; padding: 16px 20px; }
+    a { color: #f6d798; text-decoration: none; }
+    a:hover, a:focus-visible { border-color: #f6d798; }
+    a span { display: block; color: #d8d9ce; font-size: .9375rem; }
+    section { margin-top: 18px; }
+    form { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+    label { display: grid; gap: 4px; }
+    input, select, button { font: inherit; padding: 7px 9px; border: 1px solid #777f69; border-radius: 4px; }
+    button { cursor: pointer; }
+    .wide { flex: 1 1 240px; }
+    output { display: block; margin-top: 6px; }
+    audio { width: 100%; margin-top: 12px; }
+  </style>
+  <script src="/utilities.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Holodek Utilities</h1>
+    <nav aria-label="Workshops">
+      <a href="/sid-to-wav.html" target="_blank" rel="noopener">SID Player / WAV Export<span>Compose, play and convert SID music.</span></a>
+      <a href="/portrait-workshop.html" target="_blank" rel="noopener">Room Portrait Workshop<span>Build room portraits and export PNGs and recipes.</span></a>
+      <a href="/assets/environment-lab.html" target="_blank" rel="noopener">Environment Lab<span>Explore generated environments with the game renderer.</span></a>
+    </nav>
+    <section>
+      <h2>SID voice preview</h2>
+      <form id="voice">
+        <label>Voice<select name="voice"><option value="alto">Alto</option><option value="baritone">Baritone</option></select></label>
+        <label class="wide">Dialogue<input name="text" value="The lantern is lit. Follow the stone path." maxlength="240" required></label>
+        <button type="submit">Render voice</button>
+      </form>
+      <output id="voice-status" aria-live="polite"></output>
+      <audio id="sample" controls hidden></audio>
+    </section>
+    <section>
+      <h2>AI provider key</h2>
+      <form id="provider-key">
+        <label>Provider<select name="provider"><option value="openai">OpenAI</option><option value="xai">xAI</option><option value="groq">Groq</option></select></label>
+        <label class="wide">API key<input name="key" type="password" autocomplete="off" required></label>
+        <button type="submit">Save key</button>
+      </form>
+      <output id="key-status" aria-live="polite"></output>
+    </section>
+  </main>
+</body>
+</html>

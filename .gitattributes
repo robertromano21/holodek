@@ -1,0 +1,2 @@
+/Holodek-Setup-x64.exe filter=lfs diff=lfs merge=lfs -text
+/Holodek-Utilities-Setup-x64.exe filter=lfs diff=lfs merge=lfs -text

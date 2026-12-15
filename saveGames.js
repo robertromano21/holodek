@@ -119,7 +119,9 @@ function install(app, options) {
       if (typeof state.importSaveState !== 'function') throw error('Your checkpoint can be saved now. Restart the server before loading it.', 409);
       const envelope = store.read(req.params.slot), p = envelope.payload;
       if (req.body.checksum !== envelope.checksum) throw error('The save slot changed; choose it again.', 409);
-      if (!Models.catalog.some(m => m.id === p.settings.model) && p.settings.model !== 'original') throw error('Saved game model is not supported by this build.');
+      const savedModel = p.settings.model;
+      const recognized = Models.canRestore?.(savedModel) ?? (savedModel === 'original' || Models.catalog.some(row => row.id === savedModel));
+      if (!recognized) throw error('Saved game model is not supported by this build.');
       // Render just this room before committing. Returning to another saved
       // room lazily rebuilds its graphics from its own recipe in sharedState.
       const rebuilt = options.rebuild ? await options.rebuild(p.server, p.roomKey) : require('./saveGameAssets').rebuild(p.server, p.roomKey);
@@ -129,7 +131,7 @@ function install(app, options) {
       const characterTraits = require('./saveGameAssets').characterTraits(p);
       Traits.restoreCachedTraitSpecs(characterTraits);
       const priorModel = Models.current().id;
-      try { Models.restore(p.settings.model); state.importSaveState({ ...server, gamePaused: true }, { graphicsReady: [p.roomKey] }); }
+      try { Models.restore(savedModel); state.importSaveState({ ...server, gamePaused: true }, { graphicsReady: [p.roomKey] }); }
       catch (e) { Models.restore(priorModel); throw e; }
       Dice.setPaused(true); Dice.results.clear(); Dice.epoch = randomUUID(); Dice.revision++;
       let audio = null, warning = null;

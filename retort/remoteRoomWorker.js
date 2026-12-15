@@ -6,6 +6,7 @@ async function main() {
   const { job, snapshot, flags, gateway, credential, provider, pcSession } = workerData;
   if (!['population', 'geometry', 'music', 'art', 'quest'].includes(job?.stage) || !/^[a-f0-9-]{36}$/.test(job.id || '')) throw Error('Invalid remote room stage.');
   const allowedFlags = new Set(Object.keys(require('./worldFlags').DEFAULTS).map(name => 'HOLODEK_' + name));
+  allowedFlags.add('HOLODEK_HOSTED_MODELS');
   for (const [flag, on] of Object.entries(flags || {})) if (allowedFlags.has(flag) && ['0', '1'].includes(on)) process.env[flag] = on;
   process.env.HOLODEK_REMOTE_ENGINE = '1';
   process.env.OPENAI_API_KEY = provider === 'openai' ? credential : 'remote-worker-not-a-provider-key';

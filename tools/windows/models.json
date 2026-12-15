@@ -1,0 +1,11 @@
+{
+  "memory/manifest.json": "41b1fda08899148c911fb6739151ec0b24a4297357f8bd44a8c28205609be9cd",
+  "memory/model.onnx": "b941bf19f1f1283680f449fa6a7336bb5600bdcd5f84d10ddc5cd72218a0fd21",
+  "memory/vocab.txt": "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3",
+  "piper/en_US-ljspeech-high-dur.onnx": "d4831bfa7ce6394414a2216d6bde117377bfeda12e8135b26eb90b7d88ecf43f",
+  "piper/en_US-ljspeech-high.onnx": "5d4f08ba6a2a48c44592eed3ce56bf85e9de3dd4e20df90541ae68a8310c029a",
+  "piper/en_US-ljspeech-high.onnx.json": "7e1f4634af596d83cca997fb7a931ba80b70f8a316a2655ee69c55365e0ace14",
+  "piper/en_US-ryan-high-dur.onnx": "4b15855ee75ea79d0cd012d5030c8a62eed2f60cbf58e5fa5b4917ec9fcccc34",
+  "piper/en_US-ryan-high.onnx": "b3990d7606e183ec8dbfba70a4607074f162de1a0c412e0180d1ff60bb154eca",
+  "piper/en_US-ryan-high.onnx.json": "c6d3b98f08315cb4bebf0d49d50fc4ff491b503c64b940cd3d5ca28543b48011"
+}

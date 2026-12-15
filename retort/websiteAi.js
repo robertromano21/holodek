@@ -147,6 +147,7 @@ function createService({ directory = process.env.HOLODEK_WEBSITE_AI_DIR || path.
     const provider = pcModel || profile.local ? 'ollama' : profile.provider || 'openai', key = credential(provider);
     if (provider !== 'ollama' && !key) throw Error('The selected provider needs a key configured on this PC.');
     const flags = Object.fromEntries(Object.entries(require('./worldFlags').snapshot()).map(([name, on]) => ['HOLODEK_' + name, on ? '1' : '0']));
+    if (env.HOLODEK_HOSTED_MODELS === '1') flags.HOLODEK_HOSTED_MODELS = '1';
     const Wire = require('../tools/website-worker/roomWire.cjs');
     const packet = { operation: 'room-stage', engineHash: connection.engineHash, background,
       ...(pcModel ? { pcModel: 'holodek-1' } : {}),
