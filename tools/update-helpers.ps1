@@ -1,14 +1,32 @@
-param([switch]$Check)
+param([switch]$Check, [switch]$Windows)
 
 $ErrorActionPreference = 'Stop'
 $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+if ($Windows) {
+    $receipt = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'windows\release.json') -Raw | ConvertFrom-Json
+    $setup = Join-Path $root 'Holodek-Setup-x64.exe'
+    if ($receipt.format -ne 1 -or -not $receipt.uninstallPreservedSaves -or $receipt.unauthorized -ne 403 -or
+        $receipt.helpers.concurrency -ne 3 -or -not $receipt.ui.phaser -or -not $receipt.ui.nodeDisabled -or
+        $receipt.sha256 -notmatch '^[a-f0-9]{64}$' -or $receipt.sourceHash -notmatch '^[a-f0-9]{64}$') {
+        throw 'The verified Windows installer receipt is missing or incomplete.'
+    }
+    $hash = & node (Join-Path $PSScriptRoot 'windows\build.cjs') --source-hash
+    if ($LASTEXITCODE -ne 0 -or $hash -cne $receipt.sourceHash) { throw 'Project files changed after Windows installer verification.' }
+    if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant() -cne $receipt.sha256) {
+        throw 'The Windows installer changed after verification.'
+    }
+    if ($Check) { Write-Output $receipt.sha256; exit 0 }
+    $process = Start-Process -FilePath $setup -Wait -PassThru
+    exit $process.ExitCode
+}
+
 $manifestPath = Join-Path $root '.retort-data\helper-updater\current.json'
 if (-not (Test-Path -LiteralPath $manifestPath)) { throw 'No verified helper update is ready. Do not restart yet.' }
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 $expectedEngine = 'cd6fa9383ccdc91868e91ad6ec80fe008f2a190e4d81b0cefd2ccc813563c029'
-$expectedInstaller = '.retort-data/room-portrait-depth-release/install.cjs'
+$expectedInstaller = '.retort-data/windows-release/install.cjs'
 if ($manifest.engineHash -ne $expectedEngine -or $manifest.installer -cne $expectedInstaller -or -not $manifest.verificationHash) {
-    throw 'The helper handoff does not match the verified room portrait release.'
+    throw 'The helper handoff does not match the verified Holodek release.'
 }
 $installer = [System.IO.Path]::GetFullPath((Join-Path $root $manifest.installer))
 if (-not $installer.StartsWith(($root + [System.IO.Path]::DirectorySeparatorChar), [System.StringComparison]::OrdinalIgnoreCase)) {

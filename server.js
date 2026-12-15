@@ -8,6 +8,14 @@ const WorldFlags = require('./retort/worldFlags');
 const express = require('express');
 const { createGameJsonParser, gameJsonErrorHandler, createRoomDatabaseReceiver } = require('./gameStateTransport');
 const cors = require('cors');
+const desktopToken = process.connected && process.env.HOLODEK_DESKTOP_TOKEN;
+if (desktopToken && !process.env.OPENAI_API_KEY) {
+  require('./retort/gameModels'); // Load an installed user's key before constructing legacy clients.
+  if (!process.env.OPENAI_API_KEY) {
+    process.env.OPENAI_API_KEY = 'sk-none-desktop-launch';
+    process.env.HOLODEK_OPENAI_KEY_PLACEHOLDER = '1';
+  }
+}
 const { retortWithUserInput, runNpcAutonomyTick, generatePartyCharacterProfiles } = require('./retort/retortWithUserInput.js');
 const sharedState = require('./sharedState');
 const Inhabitants = require('./assets/dungeonInhabitants');
@@ -41,12 +49,20 @@ const SecretDoors = require('./retort/secretDoors');
 const { buildEnvironmentLab, descriptions: environmentLabKinds } = require('./retort/environmentLab');
 const { buildInitialWorldConsole, buildInitialGameConsole } = require('./retort/initialGameState');
 const app = express();
-const port = Number(process.env.HOLODEK_PORT || process.env.PORT) || 3000; // world1: test copies may run beside the live server
+const port = desktopToken ? Number(process.env.HOLODEK_DESKTOP_PORT) :
+  Number(process.env.HOLODEK_PORT || process.env.PORT) || 3000; // world1: test copies may run beside the live server
+const host = desktopToken ? '127.0.0.1' : undefined;
 const roomDatabaseReceiver = createRoomDatabaseReceiver();
 
 // Middleware
+if (desktopToken) {
+  app.use((req, res, next) => {
+    if (req.get('X-Holodek-Desktop') !== desktopToken) return res.sendStatus(403);
+    next();
+  });
+}
 app.use(createGameJsonParser());
-app.use(cors());
+if (!desktopToken) app.use(cors());
 app.use((req,res,next)=>{
   const token=require('./retort/hostLocalFloors').token(sharedState);
   res.set('X-Holodek-Floor',token);
@@ -1479,7 +1495,7 @@ require('./saveGames').install(app, { state: sharedState,
     return audio; }
 });
 
-const lifecycle = require('./serverLifecycle').install(app, { port, state: sharedState, dice: actionDice, ownership: processOwner,
+const lifecycle = require('./serverLifecycle').install(app, { port, host, state: sharedState, dice: actionDice, ownership: processOwner,
   isBusy: () => inputTaskInFlight || npcAutonomyTickInFlight || [...tasks.values()].some(t => t.status === 'processing'),
   beforeClose: async () => {
     for (const client of clients.slice()) client.res.end();
@@ -1493,6 +1509,7 @@ const lifecycle = require('./serverLifecycle').install(app, { port, state: share
   },
   flush: () => serverLog?.close()
 });
+if (desktopToken) process.once('disconnect', () => lifecycle.shutdown('desktop-disconnected'));
 lifecycle.listen();
 
 module.exports = { broadcast };
