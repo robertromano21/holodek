@@ -178,7 +178,7 @@ async function httpFixture(t) {
   const server = app.listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
   const base = 'http://127.0.0.1:' + server.address().port;
-  async function request(url, body, headers = {}) { const r = await fetch(base + '/game-saves' + url, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) }); return { status: r.status, data: await r.json() }; }
+  async function request(url, body, headers = {}) { const r = await fetch(base + '/game-saves' + url, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: Buffer.isBuffer(body) ? body : JSON.stringify(body) }); return { status: r.status, data: await r.json() }; }
   return { p, request, store, dice, busy: value => { busy = value; }, renders: () => renders };
 }
 test('HTTP save/load pairs browser/server state, bypasses old parser size cap, restores fresh-server state paused', async t => {
@@ -190,6 +190,19 @@ test('HTTP save/load pairs browser/server state, bypasses old parser size cap, r
   assert.equal(loaded.status, 200, loaded.data.error); assert.equal(loaded.data.loaded, true); assert.equal(f.renders(), 1);
   assert.equal(loaded.data.browser.data.gameLogText.length, 3 * 1024 * 1024); assert.equal(loaded.data.audio.url, '/sid/room_A.wav');
   assert.equal(f.dice.paused, true); assert.equal(State.getGamePaused(), true); assert.deepEqual(State.exportSaveState().questLog, f.p.server.questLog);
+});
+test('HTTP saves and reads checkpoints beyond the old 192 MiB parser and storage caps', async t => {
+  const f = await httpFixture(t);
+  const characters = 65 * 1024 * 1024;
+  f.p.browser.data.gameLogText = '\u20ac'.repeat(characters);
+  const upload = zlib.gzipSync(JSON.stringify({ runId: f.p.runId, browser: f.p.browser, label: 'Long adventure' }), { level: 1 });
+  f.p.browser.data.gameLogText = '';
+  const saved = await f.request('/1', upload, { 'Content-Encoding': 'gzip' });
+  assert.equal(saved.status, 200, saved.data.error);
+  const checkpoint = f.store.read(1);
+  assert.equal(checkpoint.checksum, saved.data.checksum);
+  assert.equal(checkpoint.payload.browser.data.gameLogText.length, characters);
+  assert.equal(checkpoint.payload.browser.data.gameLogText.at(-1), '\u20ac');
 });
 test('HTTP refuses stale/cross-origin/busy/unpaused/changed saves without changing progress', async t => {
   const f = await httpFixture(t), body = { runId: f.p.runId, browser: f.p.browser };

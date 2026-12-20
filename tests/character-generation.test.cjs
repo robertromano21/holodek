@@ -83,8 +83,6 @@ for (const [label, mutate, expected] of [
   ['missing voice', rows => { delete rows[0].voice; return rows; }, /Slot 0.voice/],
   ['blank personality', rows => { rows[0].personality = ''; return rows; }, /Slot 0.personality/],
   ['invalid slot', rows => { rows[0].slot = 2; return rows; }, /Unknown or duplicate inhabitant slot/],
-  ['reserved deity', rows => { rows[0].name = 'Artihus'; return rows; }, /reserved name/],
-  ['party collision', rows => { rows[0].name = 'Mortacia'; return rows; }, /reserved name/],
   ['missing greeting', rows => { rows[0].dialogue = []; return rows; }, /dialogue requires/]
 ]) test(`invalid inhabitant generation: ${label} raises a diagnostic error, never a replacement resident`, async () => {
   const a = agent({ inhabitants: mutate(inhabitants(2)) }); let rolls = 0;
@@ -98,9 +96,26 @@ test('malformed inhabitant JSON and API failures propagate rather than returning
   await assert.rejects(generateInhabitants(a, context, rules), /provider unavailable/);
 });
 
-test('duplicate resident identities cannot be silently replaced with Ash Pilgrims', async () => {
+for (const name of ['Artihus', 'Mortacia']) test(`the name ${name} is replaced before an authored resident enters the game`, async () => {
+  const rows = inhabitants(2);
+  rows[0].name = name;
+  const a = agent({ inhabitants: rows });
+  const result = await generateInhabitants(a, context, rules);
+  const actors = Object.values(result.population.actors);
+  assert.equal(a.requests.length, 1);
+  assert.equal(actors.length, 2);
+  assert.notEqual(actors[0].name, name);
+  assert.equal(actors[0].history, rows[0].history);
+});
+
+test('duplicate resident names keep both authored characters and duplicate slots still fail', async () => {
   const rows = inhabitants(8); rows[1].name = rows[0].name;
-  await assert.rejects(generateInhabitants(agent({ inhabitants: rows }), { ...context, geoKey: '1,0,0' }, rules), /duplicate or reserved name/);
+  const result = await generateInhabitants(agent({ inhabitants: rows }), { ...context, geoKey: '1,0,0' }, rules);
+  const actors = Object.values(result.population.actors);
+  assert.equal(actors.length, rows.length);
+  assert.equal(actors[0].name, rows[0].name);
+  assert.notEqual(actors[1].name, rows[0].name);
+  assert.equal(actors[1].history, rows[1].history);
   rows[1].name = 'Unique Resident'; rows[1].slot = 0;
   await assert.rejects(generateInhabitants(agent({ inhabitants: rows }), { ...context, geoKey: '1,0,0' }, rules), /duplicate inhabitant slot/);
 });

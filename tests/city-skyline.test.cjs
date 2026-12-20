@@ -151,7 +151,7 @@ test('a complete production frame submits skyline batches without light queries 
   const document={getElementById:id=>id==='dungeon-popup'?{style:{display:'block'}}:{clientWidth:640,clientHeight:480}};
   vm.runInNewContext(fs.readFileSync(require.resolve('../assets/rendererWebGL'),'utf8'),{window:root,document,performance,console,clearTimeout});
   const r=root.webglDungeonRenderer;
-  Object.assign(r,{gl,canvas:{width:160,height:120},cellTex:{},roofCellsTex:{},voxelProgram:{},
+  Object.assign(r,{startupState:'ready',gl,canvas:{width:160,height:120},cellTex:{},roofCellsTex:{},voxelProgram:{},
     voxelUniforms:{skylineGlow:'glow',unlit:'unlit',torchCount:'lights',retroInk:'ink'},
     rebuildDungeonTextures(){},buildHaloTexture(){},buildBlobShadowTexture(){},buildFlameTexture(){}});
   const before=JSON.stringify(d);

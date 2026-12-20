@@ -139,11 +139,10 @@ test('Retro Mode requests bright stable lighting and preserves neutral gray sour
   h.api.setMode('modern'); assert.equal(h.api.fullbright(), false);
   assert.equal(JSON.stringify(h.window.currentDungeon), JSON.stringify({ name: 'Saved room', cells: { '1,1': { tile: 'floor' } } }));
 });
-test('game hooks filter synchronously after all three presentation paths and never change action prompts', () => {
+test('game hooks filter synchronously after the GPU draw or explicit Canvas mode', () => {
   const game = fs.readFileSync(require.resolve('../assets/game'), 'utf8');
   const render = game.slice(game.indexOf('\nfunction renderDungeonView()'), game.indexOf('// --- Poller for the dedicated character generation'));
-  assert.match(render, /renderScene\(\);\s*window\.RetroGraphics\?\.presentRenderer/);
-  assert.match(render, /\.render\(rasterCanvas\);\s*window\.RetroGraphics\?\.presentRenderer/);
+  assert.match(render, /renderer\.renderScene\(\)\) \{\s*window\.RetroGraphics\?\.presentRenderer/);
   assert.match(render, /renderDungeonViewCanvas\(false\);\s*window\.RetroGraphics\?\.present/);
   const html = fs.readFileSync(require.resolve('../assets/index.html'), 'utf8');
   const menu = html.slice(html.indexOf('<div id="game-menu"'), html.indexOf('<dialog id="game-model-popup"'));

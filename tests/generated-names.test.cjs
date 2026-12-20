@@ -51,7 +51,10 @@ test('bulk resident generation uses readable names consistently for sheets, popu
   assert.ok(result.population.actors['Sereveth Notched Ear']);
   assert.ok(result.population.actors['Veyr of the Last Breath']);
   assert.match(result.sheets, /Sereveth Notched Ear\n/);
-  await assert.rejects(generateInhabitants(agent, { roomName: 'Hall', geoKey: '1,0,0', indoor: true, partyNames: ['Sereveth Notched Ear'] }, rules), /duplicate or reserved name: Sereveth Notched Ear/);
+  const repaired = await generateInhabitants(agent, { roomName: 'Hall', geoKey: '1,0,0', indoor: true, partyNames: ['Sereveth Notched Ear'] }, rules);
+  assert.equal(Object.keys(repaired.population.actors).length, 8);
+  assert.equal(repaired.population.actors['Sereveth Notched Ear'], undefined);
+  assert.ok(repaired.population.actors['Veyr of the Last Breath']);
 });
 
 test('fallback puzzle prose does not apply a singular article and verb to a plural kit name', () => {

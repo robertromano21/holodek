@@ -20,6 +20,7 @@ function harness() {
     get(target, key) { return key in target ? target[key] : /^[A-Z_0-9]+$/.test(key) ? key : () => {}; }
   });
   renderer.canvas = { width: 160, height: 120 };
+  renderer.startupState = 'ready';
   renderer.cellTex = {}; renderer.roofCellsTex = {};
   return { renderer, context, counters };
 }

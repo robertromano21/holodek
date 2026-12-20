@@ -9,6 +9,8 @@ const Balance = require('./encounterBalance');
 const CotgAuthoring = require('./cotgPopulationAuthoring');
 const { RetortMessage } = require('retort-js/dist/message');
 const BATCH_SIZE = 4;
+const NAME_LENGTH = 70;
+const cleanName = value => typeof value === 'string' ? GeneratedNames.clean(value).slice(0, NAME_LENGTH).trimEnd() : '';
 function needsStartingResidents(room, geoKey, homebrew) {
   if (!homebrew || geoKey !== '0,0,0' || !room || room.cityFloorContext) return false;
   const population = room.inhabitants;
@@ -91,6 +93,7 @@ async function generateInhabitantsScoped($, { roomName, roomDescription, geoKey,
     if(selected.nameParts)nameProfiles.set(slot.slot,selected.nameParts);
   }
   require('./livingRegion').reserveSlots(slots,rooms,geoKey,{encounter,starting,questSeed,hostileTemple}); // living region (on by default; HOLODEK_LIVING_REGION=0 disables); fixed regional identities only
+  const regionalNames = new Set(slots.flatMap(slot => slot.regionalIdentity ? [slot.regionalIdentity.name.toLowerCase()] : []));
   const originalLore = $.messages?.find(message => message instanceof RetortMessage &&
     ['user', 'system'].includes(message.role) && message.content.startsWith('Instructions for the Grave Master:'));
   async function requestBatch(agent, batch, retryReason) {
@@ -181,9 +184,9 @@ Each individual needs a UNIQUE short history and personality that suit their rac
     if(slots.some(s=>s.regionalIdentity))await $.user(require('./livingRegion').slotGuidance(slots));
     return Contracts.request($, { component: 'inhabitants', context: { geoKey, slots: count, slotIds: slots.map(s => s.slot), totalSlots: totalCount }, attempts: 2,
       strictAnswer: true,
-      retryHint: 'For each resident, dialogue must be an array of exactly 3 separate, nonblank authored remarks: a greeting or threat, a local remark, and a personal remark. Do not return one combined entry, duplicate a remark, pad missing entries, or split one sentence to fake three remarks. There is no dialogue word-count limit. If a name is duplicated or reserved, invent a genuinely different identity, not a one-letter spelling variant of the rejected name.',
+      retryHint: 'For each resident, dialogue must be an array of exactly 3 separate, nonblank authored remarks: a greeting or threat, a local remark, and a personal remark. Do not return one combined entry, duplicate a remark, pad missing entries, or split one sentence to fake three remarks. There is no dialogue word-count limit.',
       maxTokens: encounter ? 4000 : 8000,
-      parameters: { ...(encounter && !encounter.required ? { skip: Boolean } : {}), inhabitants: { type: Contracts.list({ slot: { type: Number, minimum: slots[0].slot, maximum: slots.at(-1).slot, enum: slots.map(s => s.slot), multipleOf: 1 }, name: encounter?.identity?Contracts.choice([encounter.identity.name]):Contracts.nonblankText(70),
+      parameters: { ...(encounter && !encounter.required ? { skip: Boolean } : {}), inhabitants: { type: Contracts.list({ slot: { type: Number, minimum: slots[0].slot, maximum: slots.at(-1).slot, enum: slots.map(s => s.slot), multipleOf: 1 }, name: encounter?.identity ? Contracts.choice([encounter.identity.name]) : { type: String, nullable: true },
         race: catalogBound ? Contracts.choice(encounter.races) : Contracts.nonblankText(undefined, 'A concise race or species name only. Put ancestry and personal details in history, not race.'), class: Contracts.nonblankText(80), combatRole: Contracts.choice(['Warrior', 'Spellcaster']),
         combatArchetype: Contracts.choice(SpellRules.archetypes), spellPreferences: [String],
         job: Contracts.nonblankText(70), activity: Contracts.nonblankText(140), personality: Contracts.nonblankText(220), voice: Contracts.nonblankText(140),
@@ -201,12 +204,15 @@ Each individual needs a UNIQUE short history and personality that suit their rac
         const rows = parsed.inhabitants;
         if (!Array.isArray(rows) || rows.length !== count) throw Error(`Expected exactly ${count} inhabitants.`);
         const used = new Set([...partyNames, ...usedNames, '__proto__', 'constructor', 'prototype'].map(name => String(name).toLowerCase()));
+        const occupied = new Set([...used, ...regionalNames, ...rows.map(row => cleanName(row?.name).toLowerCase())]);
         const bySlot = new Map();
         for (const row of rows) {
           if(encounter?.identity&&(row.name!==encounter.identity.name||row.race!==encounter.identity.race))throw Error('Preserve the existing citizen name and race.');
-          if (!Number.isInteger(row?.slot) || !slots.some(slot => slot.slot === row.slot) || bySlot.has(row.slot)) throw Error('Unknown or duplicate inhabitant slot: ' + String(row?.slot));
-          const regionalProblem=require('./livingRegion').slotProblem(slots.find(s=>s.slot===row.slot),row);if(regionalProblem)throw Error(regionalProblem);
-          for (const field of ['name', 'race', 'class', 'job', 'activity', 'personality', 'voice', 'history', 'motivation'])
+          const slot = slots.find(slot => slot.slot === row?.slot);
+          if (!slot || bySlot.has(row.slot)) throw Error('Unknown or duplicate inhabitant slot: ' + String(row?.slot));
+          const regionalProblem = require('./livingRegion').slotProblem(slot, row);
+          if (regionalProblem) throw Error(regionalProblem);
+          for (const field of ['race', 'class', 'job', 'activity', 'personality', 'voice', 'history', 'motivation'])
             if (typeof row[field] !== 'string' || !row[field].trim()) throw Error(`Slot ${row.slot}.${field} must be nonempty text.`);
           if (!Array.isArray(row.dialogue) || row.dialogue.length !== 3 || row.dialogue.some(line =>
             typeof line !== 'string' || !line.trim()))
@@ -216,10 +222,23 @@ Each individual needs a UNIQUE short history and personality that suit their rac
           if (row.allegiance !== undefined && !['Friendly', 'Neutral', 'Hostile'].includes(row.allegiance)) throw Error(`Slot ${row.slot} has an invalid allegiance.`);
           if (row.homeSite !== undefined && !homeSites.includes(row.homeSite)) throw Error(`Slot ${row.slot} has an unknown home site.`);
           if (catalogBound && !encounter.races.includes(row.race)) throw Error(`Slot ${row.slot} race is outside the encounter catalog.`);
-          const lineage=slots.find(s=>s.slot===row.slot)?.lineage;
+          const lineage=slot.lineage;
           if(lineage&&row.race!==lineage)throw Error(`Slot ${row.slot} race must match its saved world population sample: ${lineage}.`);
-          const name = GeneratedNames.clean(row.name).trim();
-          if (!name || used.has(name.toLowerCase()) || Pantheon.name(name)) throw Error(`Slot ${row.slot} has an empty, duplicate or reserved name: ${name}`);
+          const fixedName = encounter?.identity?.name || slot.regionalIdentity?.name;
+          let name = fixedName || cleanName(row.name);
+          if (!name || used.has(name.toLowerCase()) || Pantheon.name(name) || (!fixedName && regionalNames.has(name.toLowerCase()))) {
+            if (fixedName) throw Error(`Slot ${row.slot} conflicts with the established name ${fixedName}.`);
+            // Only replace the uncommitted name. Keep the model's character, role and history.
+            const base = GeneratedNames.generate({ seed: `${table?.seed || roomName}:${geoKey}:name-repair:${row.slot}`,
+              profile: nameProfiles.get(row.slot) || (encounter?.races?.length === 1 ? encounter.catalog?.[0]?.nameParts : null),
+              isReserved: name => !!Pantheon.name(name) });
+            name = base;
+            for (let number = 2; occupied.has(name.toLowerCase()); number++) {
+              const suffix = ` ${number}`;
+              name = base.slice(0, NAME_LENGTH - suffix.length).trimEnd() + suffix;
+            }
+            occupied.add(name.toLowerCase());
+          }
           used.add(name.toLowerCase());
           bySlot.set(row.slot, { ...row, name });
         }

@@ -42,6 +42,18 @@
       "genre": "children-of-the-grave",
       "subject": "job",
       "summary": "evidence from environment, advanced by travel+rest+downtime+failed-check, bursts over 4, shown by narration+object-change+rumour, ends in lead-only and trust from community, advanced by failed-check+downtime+travel+noise, steady over 3, shown by npc-behaviour+rumour, ends in soured-contact"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"delivery\",\"ignores\",[[\"trust\",\"community\",[\"downtime\",\"failed-check\",\"noise\",\"travel\"],[\"npc-talk\",\"rest\",\"spending\"],4,\"accelerating\",[\"narration\",\"npc-behaviour\",\"rumour\"],\"soured-contact\",\"none\",\"none\"]]]",
+      "genre": "children-of-the-grave",
+      "subject": "job",
+      "summary": "trust from community, advanced by failed-check+downtime+travel+noise, accelerating over 4, shown by npc-behaviour+rumour+narration, ends in soured-contact"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"delivery\",\"ignores\",[[\"trust\",\"community\",[\"downtime\",\"failed-check\",\"noise\",\"travel\"],[\"npc-talk\",\"spending\"],4,\"steady\",[\"narration\",\"npc-behaviour\",\"rumour\"],\"soured-contact\",\"none\",\"none\"],[\"loyalty\",\"party\",[\"downtime\",\"failed-check\",\"rest\",\"travel\"],[\"npc-talk\",\"spending\"],3,\"stalling\",[\"narration\",\"npc-behaviour\"],\"lost-ally\",\"none\",\"trade-off\"]]]",
+      "genre": "children-of-the-grave",
+      "subject": "job",
+      "summary": "trust from community, advanced by failed-check+downtime+travel+noise, steady over 4, shown by npc-behaviour+rumour+narration, ends in soured-contact and loyalty from party, advanced by rest+downtime+failed-check+travel, stalling over 3, shown by npc-behaviour+narration, ends in lost-ally"
     }
   ]
 }

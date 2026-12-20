@@ -16,6 +16,7 @@ function harness() {
   const context = { window: root, document, console, Date, performance, clearTimeout };
   vm.runInNewContext(webgl, context);
   const renderer = root.webglDungeonRenderer;
+  renderer.startupState = 'ready';
   renderer.gl = new Proxy({ createTexture: () => ({ id: ++nextTexture }),
     uniform1f: (key, value) => uniforms.push([key, value]), getParameter: () => false, isEnabled: () => false }, {
     get: (target, key) => key in target ? target[key] : /^[A-Z_0-9]+$/.test(key) ? key : () => {}

@@ -15,7 +15,7 @@
       .join('\n');
   }
 
-  function createShader(gl, type, source, progress) {
+  function createShader(gl, type, source, progress, parallel) {
     const shader = gl.createShader(type);
     if (type === gl.FRAGMENT_SHADER && (source.includes('retroPaint(') || source.includes('retroTrace('))) {
       source = window.RetroDetails?.shader(source) || source.replace('void main() {', 'vec3 retroPalette(int i) { return vec3(1.0,0.7,0.2); }\nvec3 retroTrace(vec3 c, vec3 p, vec3 n) { return c; }\nvec2 retroLighting(vec3 p, vec3 n) { return vec2(1.0); }\nvec3 retroPaint(vec3 base, vec3 p, vec3 n) { return base; }\nvoid main() {');
@@ -25,35 +25,59 @@
     progress?.(`${kind}-compile-start`);
     gl.compileShader(shader);
     progress?.(`${kind}-compile-submitted`);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    if (!parallel && !gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
       console.error('WebGL shader compile error:', gl.getShaderInfoLog(shader));
       console.error('Shader source:\n' + formatShaderSource(source));
       gl.deleteShader(shader);
       return null;
     }
-    progress?.(`${kind}-compile-ready`);
+    if (!parallel) progress?.(`${kind}-compile-ready`);
     return shader;
   }
 
-  function createProgram(gl, vsSource, fsSource, progress) {
-    const vs = createShader(gl, gl.VERTEX_SHADER, vsSource, progress);
-    const fs = createShader(gl, gl.FRAGMENT_SHADER, fsSource, progress);
-    if (!vs || !fs) return null;
+  function createProgram(gl, vsSource, fsSource, progress, parallel) {
+    const vs = createShader(gl, gl.VERTEX_SHADER, vsSource, progress, parallel);
+    const fs = createShader(gl, gl.FRAGMENT_SHADER, fsSource, progress, parallel);
+    if (!vs || !fs) {
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      return null;
+    }
     const program = gl.createProgram();
     gl.attachShader(program, vs);
     gl.attachShader(program, fs);
     progress?.('link-start');
     gl.linkProgram(program);
     progress?.('link-submitted');
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      console.error('WebGL program link error:', gl.getProgramInfoLog(program));
-      console.error('Vertex shader source:\n' + formatShaderSource(vsSource));
-      console.error('Fragment shader source:\n' + formatShaderSource(fsSource));
-      gl.deleteProgram(program);
-      return null;
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    function finish() {
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        progress?.('link-failed');
+        console.warn('WebGL program link error:', gl.getProgramInfoLog(program)
+          || gl.getShaderInfoLog(vs) || gl.getShaderInfoLog(fs) || '(no driver log)');
+        gl.deleteProgram(program);
+        return null;
+      }
+      progress?.('link-ready');
+      return program;
     }
-    progress?.('link-ready');
-    return program;
+    if (!parallel) return finish();
+    return new Promise(resolve => {
+      const deadline = performance.now() + 5000;
+      function poll() {
+        if (gl.isContextLost() || performance.now() >= deadline) {
+          progress?.(gl.isContextLost() ? 'context-lost' : 'link-timeout');
+          gl.deleteProgram(program);
+          resolve(null);
+        } else if (gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) {
+          resolve(finish());
+        } else {
+          setTimeout(poll, 25);
+        }
+      }
+      poll();
+    });
   }
 
 (function () {
@@ -109,6 +133,7 @@
   }
 
   const MAX_TORCH_LIGHTS = 64;
+  const COMPAT_TORCH_LIGHTS = 8;
       const TORCH_LIGHT_RADIUS_FLOOR = 6.0;
       const TORCH_LIGHT_RADIUS_VOXEL_SCALE = 6.0;
   const TORCH_LIGHT_FALLOFF = 0.6;
@@ -237,6 +262,10 @@
     miniCanvas: null,
     miniCtx: null,
     program: null,
+    startupState: 'idle',
+    pendingViewport: null,
+    worldTorchLimit: MAX_TORCH_LIGHTS,
+    compatibilityMode: false,
     posBuffer: null,
     uniformLocations: {},
     cellTex: null,
@@ -2007,8 +2036,41 @@
       return ratio;
     },
 
-    init(container) {
+    init(container, onStartupComplete) {
       if (!container) return false;
+      if (this.startupState === 'pending' || this.startupState === 'ready') return true;
+      if (this.startupState === 'failed') return false;
+      if (!onStartupComplete) {
+        return this.completeStartup(this.initialize(container, false));
+      }
+      this.startupState = 'pending';
+      // Give the browser a chance to paint the loading UI before a driver call.
+      const start = async () => {
+        let ready = false;
+        try {
+          ready = await this.initialize(container, true);
+        } catch (error) {
+          console.error('WebGL startup failed:', error);
+        }
+        this.completeStartup(ready);
+        onStartupComplete();
+      };
+      window.requestAnimationFrame(() => setTimeout(start, 0));
+      return true;
+    },
+
+    completeStartup(ready) {
+      this.startupState = ready ? 'ready' : 'failed';
+      if (!ready) {
+        if (this.program) this.gl.deleteProgram(this.program);
+        this.program = null;
+        this.pendingViewport = null;
+        this.reportStartupStage('initialization-failed');
+      }
+      return ready;
+    },
+
+    initialize(container, asynchronous) {
       this.startupStartedAt = Date.now();
       this.startupEvents = [];
       this.reportStartupStage('context-request');
@@ -2025,13 +2087,12 @@
         this.canvas.style.height = `${displayH}px`;
         this.canvas.style.imageRendering = 'pixelated';
         this.canvas.style.imageRendering = 'crisp-edges';
-        container.innerHTML = '';
-        container.appendChild(this.canvas);
+        this.pendingViewport = container;
       }
 
       const gl = this.canvas.getContext('webgl2', { alpha: false, depth: true });
       if (!gl) {
-        console.warn('WebGL2 not available, falling back to canvas renderer.');
+        console.warn('WebGL2 not available.');
         return false;
       }
       if(this.gl===gl)this.clearCitySkylineMeshes();else this.citySkylineMeshes=new Map();
@@ -2090,14 +2151,16 @@ uniform float u_depthFar;
 uniform float u_depthFarDepth;
 uniform float u_shadowStrength;
 uniform int u_torchCount;
-uniform vec3 u_torchPos[${MAX_TORCH_LIGHTS}];
-uniform float u_torchRadius[${MAX_TORCH_LIGHTS}];
-uniform float u_torchIntensity[${MAX_TORCH_LIGHTS}];
-uniform vec3 u_torchColor[${MAX_TORCH_LIGHTS}];
+#define WORLD_TORCH_LIMIT ${MAX_TORCH_LIGHTS}
+uniform vec3 u_torchPos[WORLD_TORCH_LIMIT];
+uniform float u_torchRadius[WORLD_TORCH_LIMIT];
+uniform float u_torchIntensity[WORLD_TORCH_LIMIT];
+uniform vec3 u_torchColor[WORLD_TORCH_LIMIT];
 uniform float u_torchRadiusScale;
 
 const int MAX_STEPS = 400;
-const int MAX_TORCH = ${MAX_TORCH_LIGHTS};
+const int MAX_TORCH = WORLD_TORCH_LIMIT;
+#define WORLD_TORCH_SHADOWS 1
 const float TORCH_FALLOFF = 0.45;
 const vec3 TORCH_COLOR = vec3(1.0, 190.0 / 255.0, 130.0 / 255.0);
 vec3 torchChromatic;
@@ -2677,6 +2740,7 @@ float accumulateTorchLit(
     // torches can still project distinct occlusion wedges at medium range.
     float normDistShadow = distXY / max(lightRadius, 1e-4);
     float shadowDrive = torchShadowDrive(normDistShadow) * u_torchIntensity[i];
+#if WORLD_TORCH_SHADOWS
     float shadowFactor = computeShadowForTorch(
       worldPos.xy,
       worldPos.z,
@@ -2688,6 +2752,9 @@ float accumulateTorchLit(
       lightRadius * shadowRadiusScale,
       u_torchIntensity[i]
     );
+#else
+    float shadowFactor = 0.0;
+#endif
     float shadowWeight = clamp(max(shadowDrive * 2.2, rawStrength * 1.8), 0.0, 1.0);
     // On walls/risers, tie shadow influence to local light contribution to avoid
     // "negative shadows" from distant torches that barely light this fragment.
@@ -3143,10 +3210,41 @@ void main() {
   gl_FragDepth = 1.0;
 }`;
 
-      this.reportStartupStage('world-program-start');
-      this.program = createProgram(gl, vsSource, fsSource, stage => this.reportStartupStage(`world-${stage}`));
-      if (!this.program) return false;
+      const parallel = asynchronous && gl.getExtension('KHR_parallel_shader_compile');
+      const debug = gl.getExtension('WEBGL_debug_renderer_info');
+      const adapter = debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL);
+      // ANGLE's D3D11 link can stall inside the driver before the browser can retry.
+      const useCompatibility = new URLSearchParams(window.location?.search).get('graphics') === 'compat'
+        || /\bD3D11\b/i.test(adapter) || (!adapter && window.navigator?.platform === 'Win32');
+      const startProgram = compatibility => {
+        const stagePrefix = compatibility ? 'world-compat' : 'world';
+        const source = compatibility ? fsSource
+          .replace(`#define WORLD_TORCH_LIMIT ${MAX_TORCH_LIGHTS}`, `#define WORLD_TORCH_LIMIT ${COMPAT_TORCH_LIGHTS}`)
+          .replace('#define WORLD_TORCH_SHADOWS 1', '#define WORLD_TORCH_SHADOWS 0') : fsSource;
+        this.reportStartupStage(`${stagePrefix}-program-start`);
+        return createProgram(gl, vsSource, source, stage => this.reportStartupStage(`${stagePrefix}-${stage}`), parallel);
+      };
+      const finish = (program, compatibility) => {
+        if (!program || gl.isContextLost()) return false;
+        this.program = program;
+        this.compatibilityMode = compatibility;
+        this.worldTorchLimit = compatibility ? COMPAT_TORCH_LIGHTS : MAX_TORCH_LIGHTS;
+        return this.finishInitialization(container, gl);
+      };
+      if (asynchronous) {
+        return (async () => {
+          const program = useCompatibility ? null : await startProgram(false);
+          if (program) return finish(program, false);
+          return !gl.isContextLost() && finish(await startProgram(true), true);
+        })();
+      }
+      const program = useCompatibility ? null : startProgram(false);
+      return program ? finish(program, false) : !gl.isContextLost() && finish(startProgram(true), true);
+    },
+
+    finishInitialization(container, gl) {
       this.reportStartupStage('world-program-ready');
+      this.worldPosition = gl.getAttribLocation(this.program, 'a_pos');
 
       this.uniformLocations = {
         resolution: gl.getUniformLocation(this.program, 'u_resolution'),
@@ -3808,9 +3906,9 @@ this.spriteProgram = createProgram(gl, spriteVs, spriteFs);
         this.miniCanvas.style.left = '0';
         this.miniCanvas.style.top = '0';
         this.miniCanvas.style.pointerEvents = 'none';
-        container.appendChild(this.miniCanvas);
         this.miniCtx = this.miniCanvas.getContext('2d');
       }
+      if (!this.pendingViewport && this.miniCanvas.parentNode !== container) container.appendChild(this.miniCanvas);
 
       this.reportStartupStage('initialization-ready');
       return true;
@@ -4494,20 +4592,18 @@ this.spriteProgram = createProgram(gl, spriteVs, spriteFs);
       if (popup.style.display !== 'block') {
         popup.style.display = 'block';
       }
-      if (typeof window.setDungeonFullscreenUiState === 'function') {
-        window.setDungeonFullscreenUiState(true);
-      }
 
       const displayW = 640;
       const displayH = 480;
       const pixelScale = 4;
-      if (!this.gl) {
+      if (this.startupState === 'idle') {
         const ok = this.init(container);
         if (!ok) {
           window.useWebGLRenderer = false;
           return;
         }
       }
+      if (this.startupState !== 'ready' || this.gl.isContextLost()) return false;
       window.GraphicsSettings?.applyToRenderer?.(this);
       const width = this.canvas ? this.canvas.width : Math.max(1, Math.floor(displayW / pixelScale));
       const height = this.canvas ? this.canvas.height : Math.max(1, Math.floor(displayH / pixelScale));
@@ -4968,7 +5064,7 @@ this.spriteProgram = createProgram(gl, spriteVs, spriteFs);
       gl.useProgram(this.program);
       setRetroPhase(gl, this.program, now);
 
-      const posLoc = gl.getAttribLocation(this.program, 'a_pos');
+      const posLoc = this.worldPosition;
       gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuffer);
       gl.enableVertexAttribArray(posLoc);
       gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
@@ -5038,19 +5134,14 @@ this.spriteProgram = createProgram(gl, spriteVs, spriteFs);
         gl.uniform1f(this.uniformLocations.torchRadiusScale, torchRadiusVoxelScaleClamped);
       }
       if (this.uniformLocations.torchCount) {
-        const colorArr = new Float32Array(MAX_TORCH_LIGHTS * 3);
-        for (let i = 0; i < torchUniformData.count; i++) {
-          const bi = i * 3;
-          colorArr[bi] = TORCH_LIGHT_COLOR.r / 255;
-          colorArr[bi + 1] = TORCH_LIGHT_COLOR.g / 255;
-          colorArr[bi + 2] = TORCH_LIGHT_COLOR.b / 255;
+        const count = Math.min(torchUniformData.count, this.worldTorchLimit);
+        gl.uniform1i(this.uniformLocations.torchCount, count);
+        if (count) {
+          gl.uniform3fv(this.uniformLocations.torchPos, torchUniformData.posArr, 0, count * 3);
+          gl.uniform3fv(this.uniformLocations.torchColor, torchUniformData.colorArr, 0, count * 3);
+          gl.uniform1fv(this.uniformLocations.torchRadius, torchUniformData.radiusArr, 0, count);
+          gl.uniform1fv(this.uniformLocations.torchIntensity, torchUniformData.intensityArr, 0, count);
         }
-        gl.uniform1i(this.uniformLocations.torchCount, torchUniformData.count);
-        gl.uniform3fv(this.uniformLocations.torchPos, torchUniformData.posArr);
-        gl.uniform3fv(this.uniformLocations.torchColor, colorArr);
-        gl.uniform1fv(this.uniformLocations.torchRadius, torchUniformData.radiusArr);
-        gl.uniform1fv(this.uniformLocations.torchIntensity, torchUniformData.intensityArr);
-        gl.uniform3fv(this.uniformLocations.torchColor, torchUniformData.colorArr);
       }
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.cellTex);
@@ -6683,6 +6774,11 @@ this.spriteProgram = createProgram(gl, spriteVs, spriteFs);
       } else if (this.debugCanvas) {
         this.debugCanvas.style.display = 'none';
       }
+      if (this.pendingViewport) {
+        this.pendingViewport.replaceChildren(this.canvas, this.miniCanvas);
+        this.pendingViewport = null;
+      }
+      window.setDungeonFullscreenUiState?.(true);
       if (startupFrame) this.reportStartupStage('first-frame-submitted');
       this.lastFrameStats = { geoKey: dungeon.geoKey, geometryStamp: this.dungeonGeometryStamp,
         player: { x: playerWorldX, y: playerWorldY }, cpuMs: Number((performance.now() - frameStartedAt).toFixed(2)),
@@ -6697,6 +6793,7 @@ this.spriteProgram = createProgram(gl, spriteVs, spriteFs);
           raisedVisible: voxelInstances.filter(inst=>/\|closure:[\d.]+\|/.test(inst.mesh._debugKey||'')&&inst.mesh.passes?.length>1).length },
         nearbyTorches: torchLights.length, torchQueries, torchLosTests: torchCacheStats.losTests, torchCacheHits: torchCacheStats.hits };
       this.reportFramePerformance(this.lastFrameStats);
+      return true;
     }
   };
 

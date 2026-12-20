@@ -56,6 +56,30 @@
       "issue": "whether to keep the terraces passable by committing scarce hands to the mast before the next ash squall, or to spend that time clearing and covering the ghost-reed racks by hand",
       "record": "Cinderwind Mast Duty Roll",
       "window": "the mast’s suspended counterweight, which will drop at the next full ash gust and mark the end of the safe work interval"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"supply\",\"the silent warning bell and whether the exposed shelves should be worked before its frame is restored\",\"cinderwind bell duty roll\",\"the bell’s loose clapper, trembling whenever a gust presses through the broken frame\"]",
+      "genre": "children-of-the-grave",
+      "proof": "supply",
+      "issue": "the silent warning bell and whether the exposed shelves should be worked before its frame is restored",
+      "record": "Cinderwind Bell Duty Roll",
+      "window": "the bell’s loose clapper, trembling whenever a gust presses through the broken frame"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"dispatch\",\"whether the ashen sluice kin should commit their dwindling shared labor to reopening the cinderwind vent mast or keep the shelter paths usable by clearing them by hand\",\"cinderwind ashfall duty roll\",\"the hanging ash-strand at the district board, which will snap when the next gust begins\"]",
+      "genre": "children-of-the-grave",
+      "proof": "dispatch",
+      "issue": "whether the Ashen Sluice Kin should commit their dwindling shared labor to reopening the Cinderwind Vent Mast or keep the shelter paths usable by clearing them by hand",
+      "record": "Cinderwind Ashfall Duty Roll",
+      "window": "the hanging ash-strand at the district board, which will snap when the next gust begins"
+    },
+    {
+      "signature": "[\"sci-fi\",\"dispatch\",\"whether siltglass queue should commit its limited shift hands to patching the collapsed trough seam now, or keep the wash line moving by rationing stored water and assigning attendants to hand-carry runoff\",\"siltglass morning draw register\",\"the suspended ceramic float on the board, which will drop when the next shift-change draw begins\"]",
+      "genre": "sci-fi",
+      "proof": "dispatch",
+      "issue": "whether Siltglass Queue should commit its limited shift hands to patching the collapsed trough seam now, or keep the wash line moving by rationing stored water and assigning attendants to hand-carry runoff",
+      "record": "Siltglass Morning Draw Register",
+      "window": "the suspended ceramic float on the board, which will drop when the next shift-change draw begins"
     }
   ]
 }

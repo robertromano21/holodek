@@ -11,12 +11,13 @@ const hash = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul
 function activeSetting() { try { return require('./settingLayer').current() || null; } catch { return null; } }
 function fixtures(dungeon, room = {}, { setting = activeSetting() } = {}) {
   if (!dungeon || !Flags.on('GENRE_LIGHTS')) return { changed: 0 };
-  const kit = Kits.resolve(room, setting), genre = kit.genre;
+  const kit = Kits.resolve({ ...room, genreKit: room.genreKit || dungeon.genreKit,
+    planarRealm: room.planarRealm || dungeon.planarRealm || dungeon.sceneSpec?.worldContext?.planarRealm }, setting), genre = kit.genre;
   if (!kit.homebrew) return { changed: 0 };
   const era=require('../assets/cityArchitectureStyles').profile(genre);
   // Fantasy-family rooms share the original wall-torch path; do not replace every flame with a rune/crystal fixture.
   if(era.fixture==='torch')return {changed:0};
-  const fixture = Fixtures.select(genre, ['candle','oil','flame'].includes(era.fixture)?0:era.fixture==='gas'?1:hash(room.name || dungeon.geoKey || genre));
+  const fixture = Fixtures.select(genre, ['candle','oil','flame'].includes(era.fixture)?0:era.fixture==='gas'?1:hash(dungeon.geoKey || room.name || genre));
   if (!fixture) return { changed: 0 };
   const type = fixture.lightType, shape = Lights.TYPES[type].prop;
   const old = dungeon.tiles?.torch;

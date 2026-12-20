@@ -1836,7 +1836,12 @@ fn csMain(@builtin(global_invocation_id) gid : vec3<u32>) {
 `;
 
   const renderer = {
-    gl: null,
+    get gl() {
+      return this.startupState === 'ready' ? this.legacyRenderer.gl : null;
+    },
+    get startupState() {
+      return this.legacyRenderer.startupState;
+    },
     canvas: null,
     legacyRenderer,
     mode: 'legacy',
@@ -3906,30 +3911,19 @@ fn csMain(@builtin(global_invocation_id) gid : vec3<u32>) {
       }
     },
 
-    init(container) {
+    init(container, onStartupComplete) {
       if (!container) return false;
       this._container = container;
+      return this.legacyRenderer.init(container, onStartupComplete);
+    },
 
-      if (!this.legacyRenderer.gl) {
-        const ok = this.legacyRenderer.init(container);
-        if (!ok) {
-          this.gl = null;
-          return false;
-        }
-      }
-
-      this.gl = this.legacyRenderer.gl || { backend: 'webgpu-compat' };
-      this._sourceCanvas = this.legacyRenderer.canvas || null;
-      if (!this._sourceCanvas) return false;
-
-      if (!this._initPromise && this.mode !== 'webgpu' && !this._isDeviceLost) {
-        this.mode = 'upgrading';
-        this._lastModeChangeAt = Date.now();
-        this._initPromise = this._upgradeToWebGPU().finally(() => {
-          this._initPromise = null;
-        });
-      }
-      return true;
+    _startPresentation() {
+      if (this.legacyRenderer.compatibilityMode) return;
+      this.mode = 'upgrading';
+      this._lastModeChangeAt = Date.now();
+      this._initPromise = this._upgradeToWebGPU().finally(() => {
+        this._initPromise = null;
+      });
     },
 
     updateTorchFrame(frame) {
@@ -4090,13 +4084,14 @@ fn csMain(@builtin(global_invocation_id) gid : vec3<u32>) {
     },
 
     renderScene() {
-      if (!this.legacyRenderer) return;
-      this.legacyRenderer.renderScene();
+      if (this.startupState !== 'ready' || !this.legacyRenderer.renderScene()) return false;
+      if (!this._sourceCanvas) this._startPresentation();
       this._sourceCanvas = this.legacyRenderer.canvas || this._sourceCanvas;
       this._presentSourceToWebGPU();
       if (this.mode === 'webgpu' && this._presentedAtLeastOnce) {
         window.WorldInteractionUi?.setPresentationCanvas?.(this._sourceCanvas, this.canvas);
       }
+      return true;
     },
 
     render(rasterCanvas) {

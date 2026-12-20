@@ -135,7 +135,7 @@ function scene(artEnabled,kind='fresco',surface='wall'){
     playerDungeonX:1,playerDungeonY:3,playerPosX:1.5,playerPosY:3.5,playerZ:.65,playerAngle:0,
     ArtPresentation:{lights:()=>artEnabled?[{id:'painting:lamp:0',x:5.7,y:3.5,z:1.5,radius:4,intensity:.85,dist2:17.64,position:{x:5.7,y:3.5,z:1},size:{x:.2,y:.2,z:.4}}]:[],
       lightAnchor:()=>({x:5.92,y:3.5}),flamePose:l=>l}});
-  r.gl=gl;r.canvas={width:160,height:120};r.cellTex={};r.roofCellsTex={};r.voxelProgram={};
+  r.startupState='ready';r.gl=gl;r.canvas={width:160,height:120};r.cellTex={};r.roofCellsTex={};r.voxelProgram={};
   r.voxelUniforms=Object.fromEntries(['torchCount','torchRadiusScale','shadowStrength'].map(s=>[s,s]));
   r.uniformLocations.torchCount='worldTorchCount';
   const selectedArtLights=[],select=r.getCachedTorchLights;

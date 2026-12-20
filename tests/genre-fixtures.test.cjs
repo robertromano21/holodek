@@ -4,6 +4,56 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const F=require('../assets/genreFixtures'),K=require('../assets/genreKits'),L=require('../assets/genreLights');
 const Policy=require('../retort/genreAssetPolicy'),Layer=require('../retort/genreLayer'),{createCanvas}=require('canvas');
 
+test('base genre lighting registers native fixtures on the server and browser without enabling expansions',()=>{
+  const { execFileSync } = require('node:child_process');
+  const code = `
+    const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
+    const K = require('./assets/genreKits'), F = require('./assets/genreFixtures');
+    const P = require('./retort/genreAssetPolicy'), Layer = require('./retort/genreLayer');
+    const V = require('./assets/scenePropVoxels');
+    const flags = require('./retort/worldFlags').snapshot();
+    const browser = { HolodekFlags: flags, DesignCatalog: require('./assets/designCatalog'), GenreExpansion: require('./assets/genreExpansion') };
+    vm.runInNewContext(fs.readFileSync('./assets/genreKits.js', 'utf8'), { window:browser });
+    assert.equal(flags.GENRE_EXPANSION, false); assert.equal(flags.ARCHITECTURE_EXPANSION, false);
+    assert.equal(K.has('x_sci-fi_hall'), false); assert.equal(K.has('l_solarpunk_0'), false);
+    assert.deepEqual([...browser.GenreKits.SHAPES], K.SHAPES);
+    for (const [id, info] of Object.entries(F.SHAPES)) {
+      if (!Object.hasOwn(K.GENRES, info.genre)) continue;
+      assert.equal(K.has(id), flags.GENRE_LIGHTS, id);
+      if (!flags.GENRE_LIGHTS) continue;
+      assert.ok(P.catalog({}, { seed:'fixture-test', genres:[info.genre] }).shapes.includes(id), id);
+      assert.deepEqual(V.build(id,24), F.build(id,24), id);
+      assert.deepEqual([...browser.GenreKits.build(id,24)], [...F.build(id,24)], id);
+      assert.deepEqual([...browser.GenreKits.color(id,.5,.5,.5,[0,0,1])], F.color(id,.5,.5,.5,[0,0,1]), id);
+    }
+    const setting = { kind:'homebrew', seed:'nacre-9', genres:['sci-fi','cyberpunk','cosmic-horror'] };
+    for (const genre of setting.genres) {
+      const d = { geoKey:'0,0,0', cells:{'1,1':{ tile:'torch', blocked:true, ceilHeight:3 }}, tiles:{torch:{url:'old'}} };
+      const cells = JSON.stringify(d.cells);
+      Layer.decorate(d,{name:'Concourse',genre},{setting,geoKey:d.geoKey});
+      if (!flags.GENRE_LIGHTS) { assert.equal(d.tiles.torch.url,'old'); continue; }
+      assert.ok(d.tiles.torch.lightType.startsWith('fixture_'+genre+'_'));
+      assert.equal(d.tiles.torch.flame,false); assert.equal(JSON.stringify(d.cells),cells);
+      const original = JSON.stringify(d.tiles.torch);
+      assert.equal(Layer.fixtures(d,{}, {setting}).changed,0);
+      assert.equal(JSON.stringify(d.tiles.torch),original);
+      d.tiles.torch = {url:'old'};
+      P.enforceDungeon(d,{},setting);
+      assert.equal(Layer.fixtures(d,{}, {setting}).changed,1);
+      assert.equal(JSON.stringify(d.tiles.torch),original);
+      assert.equal(JSON.stringify(d.cells),cells);
+    }
+    const canonical = {cells:{'1,1':{tile:'torch'}},tiles:{torch:{url:'old'}}};
+    assert.equal(Layer.fixtures(canonical,{}, {setting:null}).changed,0);
+    assert.deepEqual(canonical.tiles.torch,{url:'old'});
+  `;
+  for (const flag of ['0','1']) execFileSync(process.execPath,['-e',code],{
+    cwd:require('node:path').resolve(__dirname,'..'),
+    env:{...process.env,HOLODEK_GENRE_EXPANSION:'0',HOLODEK_ARCHITECTURE_EXPANSION:'0',HOLODEK_GENRE_LIGHTS:flag,HOLODEK_GENRE_KITS:'1'},
+    stdio:'pipe'
+  });
+});
+
 test('54 approved native fixtures have real voxel bodies, bright cores, colors and light behaviors',()=>{
   assert.equal(Object.keys(F.SHAPES).length,54);
   const images=new Set();
@@ -86,7 +136,8 @@ function webglFrameFixture(lightType) {
   });
   const renderer = window.webglDungeonRenderer;
   Object.assign(renderer, {
-    gl: { bindFramebuffer() { throw worldPass; } }, canvas: { width: 160, height: 120 },
+    startupState: 'ready', gl: { isContextLost: () => false, bindFramebuffer() { throw worldPass; } },
+    canvas: { width: 160, height: 120 },
     rebuildDungeonTextures() {}, reportStartupStage() {}, _getVisibleCharacterVoxelActors: () => []
   });
   return { window, dungeon, renderer, lights, worldPass };

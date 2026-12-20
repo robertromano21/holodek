@@ -49,6 +49,27 @@
       "cue": "the Cinderwind Mast's dropped counterweight",
       "rival": "the lower-terrace ash draw",
       "scarcity": "clear-handed labor"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the cinderwind bell frame\",\"the ash squalls\",\"safe working minutes\"]",
+      "genre": "children-of-the-grave",
+      "cue": "the Cinderwind Bell Frame",
+      "rival": "the ash squalls",
+      "scarcity": "safe working minutes"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the ashfall duty roll\",\"the unseen grit-feeder\",\"clear intervals\"]",
+      "genre": "children-of-the-grave",
+      "cue": "the Ashfall Duty Roll",
+      "rival": "the unseen grit-feeder",
+      "scarcity": "clear intervals"
+    },
+    {
+      "signature": "[\"sci-fi\",\"condensation runoff trough\",\"the leaking split seam\",\"stored wash water\"]",
+      "genre": "sci-fi",
+      "cue": "Condensation Runoff Trough",
+      "rival": "the leaking split seam",
+      "scarcity": "stored wash water"
     }
   ]
 }

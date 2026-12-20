@@ -126,6 +126,12 @@
       "name": "Veyra, the Unmoored World",
       "start": "Rillgate",
       "gmName": "Mara Venn, Keeper of the Unquiet Record"
+    },
+    {
+      "worldSeed": "619e9f5b895d",
+      "name": "Nacre-9: The Choir Station",
+      "start": "Nacre-9 Station",
+      "gmName": "Sable Vey, Station Chronicler"
     }
   ]
 }

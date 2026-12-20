@@ -1,9 +1,11 @@
 (function(root, factory) {
   const node = typeof module === 'object' && module.exports;
-  const enabled = node ? require('../retort/worldFlags').on('GENRE_EXPANSION') || require('../retort/worldFlags').on('ARCHITECTURE_EXPANSION') : root.HolodekFlags?.GENRE_EXPANSION || root.HolodekFlags?.ARCHITECTURE_EXPANSION;
-  const api = factory(node ? require('./designCatalog') : root.DesignCatalog, node ? require('./genreExpansion') : root.GenreExpansion, enabled);
+  const flags = node ? require('../retort/worldFlags') : null;
+  const expanded = node ? flags.on('GENRE_EXPANSION') || flags.on('ARCHITECTURE_EXPANSION') : root.HolodekFlags?.GENRE_EXPANSION || root.HolodekFlags?.ARCHITECTURE_EXPANSION;
+  const nativeLights = node ? flags.on('GENRE_LIGHTS') : root.HolodekFlags?.GENRE_LIGHTS;
+  const api = factory(node ? require('./designCatalog') : root.DesignCatalog, node ? require('./genreExpansion') : root.GenreExpansion, expanded, nativeLights);
   if (typeof module === 'object' && module.exports) module.exports = api; else root.GenreKits = api;
-})(typeof window === 'object' ? window : globalThis, function(Catalog, Expansion, expanded) {
+})(typeof window === 'object' ? window : globalThis, function(Catalog, Expansion, expanded, nativeLights) {
   'use strict';
   // world1 genre layer (flag GENRE_KITS). Extends, never replaces:
   //  - characters: specs for the existing createSemanticCharacterVoxelFrame (parts keywords it already reads + its design params);
@@ -206,11 +208,17 @@
   // Thin trim strips can collapse into the wall at 16^3; give any colliding piece a small unique relief so every shape keeps distinct geometry.
   { const seen = new Set(), key = sh => { const v = new Uint8Array(4096); for (const b of PARTS[sh]) for (let z = Math.floor(b.z0 * 16); z < Math.max(Math.floor(b.z0 * 16) + 1, Math.ceil(b.z1 * 16)); z++) for (let y = Math.floor(b.y0 * 16); y < Math.max(Math.floor(b.y0 * 16) + 1, Math.ceil(b.y1 * 16)); y++) for (let x = Math.floor(b.x0 * 16); x < Math.max(Math.floor(b.x0 * 16) + 1, Math.ceil(b.x1 * 16)); x++) if (x < 16 && y < 16 && z < 16) v[x + y * 16 + z * 256] = 1; return v.join(''); };
     let i = 0; for (const sh of Object.keys(PARTS)) { let k = key(sh); if (/_(support|beam|roof_panel|window|doorframe|canopy|trim)$/.test(sh)) { seen.add(k); continue; } while (seen.has(k)) { const x = (i % 12 + 2) / 16, z = (Math.floor(i / 12) % 12 + 2) / 16; PARTS[sh].push(B(x, .3, z, x + .07, .4, z + .07, 3)); i++; k = key(sh); } seen.add(k); } }
-  if (expanded && Expansion) for (const [name, spec] of Object.entries(Expansion.SHAPES)) OWNER[name] = [spec.genre];
-  const SHAPES = [...Object.keys(PARTS), ...(expanded && Expansion ? Object.keys(Expansion.SHAPES) : [])];
-  const has = s => !!PARTS[s] || !!(expanded && Expansion?.has(s));
+  // Native mounted lights belong to the lighting feature even when city/genre expansion is disabled.
+  const extraShapes = new Set();
+  for (const [name, spec] of Object.entries(Expansion?.SHAPES || {})) {
+    if (!expanded && !(nativeLights && spec.fixture && Object.hasOwn(GENRES, spec.genre))) continue;
+    OWNER[name] = [spec.genre];
+    extraShapes.add(name);
+  }
+  const SHAPES = [...Object.keys(PARTS), ...extraShapes];
+  const has = s => !!PARTS[s] || extraShapes.has(s);
   function build(shape, size = 16) {
-    if (expanded && Expansion?.has(shape)) return Expansion.build(shape, size);
+    if (extraShapes.has(shape)) return Expansion.build(shape, size);
     const v = new Uint8Array(size ** 3), boxes = PARTS[shape]; if (!boxes) return null;
     for (const b of boxes) for (let z = Math.floor(b.z0 * size); z < Math.max(Math.floor(b.z0 * size) + 1, Math.ceil(b.z1 * size)); z++)
       for (let y = Math.floor(b.y0 * size); y < Math.max(Math.floor(b.y0 * size) + 1, Math.ceil(b.y1 * size)); y++)
@@ -220,7 +228,7 @@
   // Material id at a unit-space point (for color()): last box wins, like build().
   const matAt = (shape, x, y, z) => { let m = 1; for (const b of PARTS[shape] || []) if (x >= b.x0 - .02 && x <= b.x1 + .02 && y >= b.y0 - .02 && y <= b.y1 + .02 && z >= b.z0 - .02 && z <= b.z1 + .02) m = b.m; return m; };
   function color(shape, x, y, z, normal, base, material, options = {}) { // same face shading bands as the pyramid/city path
-    if (expanded && Expansion?.has(shape)) return Expansion.color(shape, x, y, z, normal);
+    if (extraShapes.has(shape)) return Expansion.color(shape, x, y, z, normal);
     const g = GENRES[options.genre] || GENRES[OWNER[shape]?.[0]] || GENRES.fantasy, P = g.palette, m = matAt(shape, x, y, z);
     const hex = m === 3 ? P.highlight : m === 2 ? P.secondary : P.primary;
     const k = (normal[2] > .5 ? 1.08 : normal[0] + normal[1] > 0 ? .92 : .78) * (m === 3 ? 1.15 : 1) * (Math.floor((x + y + z) * 16) % 7 === 0 ? .9 : 1);

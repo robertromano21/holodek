@@ -15315,13 +15315,41 @@ function renderDungeonView() {
     };
   }
   const container = document.getElementById('dungeon-container');
-  if (!window.forceCanvasDungeon && window.useWebGLRenderer && window.webglDungeonRenderer && container) {
-    if (!window.webglDungeonRenderer.gl) {
-      if (!window.webglDungeonRenderer.init(container)) window.useWebGLRenderer = false;
+  const renderer = window.webglDungeonRenderer;
+  if (!window.forceCanvasDungeon && window.useWebGLRenderer && renderer && container) {
+    if (renderer.startupState === 'idle') {
+      renderer.init(container, renderDungeonView);
+      const popup = document.getElementById('dungeon-popup');
+      if (popup && !container.firstElementChild) {
+        const status = document.createElement('div');
+        status.id = 'dungeon-renderer-loading';
+        status.setAttribute('role', 'status');
+        status.textContent = 'Loading dungeon graphics…';
+        status.style.cssText = 'position:absolute;top:25%;width:100%;text-align:center;color:white';
+        container.appendChild(status);
+        popup.style.display = 'block';
+      }
+    }
+    if (renderer.startupState === 'pending') return;
+    if (renderer.startupState === 'ready' && renderer.renderScene()) {
+      window.RetroGraphics?.presentRenderer(renderer, container);
+      window.WebsiteRoomReady?.shown(currentDungeon);
+      window.RoomEntry?.shown?.(currentDungeon);
+      scheduleDungeonRenderingDiagnostic();
+      if (window.combatGame) {
+        const scene = window.combatGame.scene.getScene('CombatScene');
+        // Route to redrawCombatRT on every render so turns always spin the RT world (floor planes + billboards + grid) around player.
+        if (scene && scene.redrawCombatRT) {
+          scene.redrawCombatRT();
+        } else if (scene && scene.drawDungeonOverlay) {
+          scene.drawDungeonOverlay();
+        }
+      }
+      logDungeonCombatSync('render-webgl');
+      return;
     }
   }
-  const hasWebGLRenderer = window.useWebGLRenderer !== false && !!window.webglDungeonRenderer?.gl;
-  if (!window.forceCanvasDungeon && !hasWebGLRenderer) {
+  if (!window.forceCanvasDungeon) {
     const popup = document.getElementById('dungeon-popup');
     if (popup && container && !document.getElementById('dungeon-renderer-error')) {
       const notice = document.createElement('div');
@@ -15334,38 +15362,11 @@ function renderDungeonView() {
     }
     return;
   }
-  if (!window.forceCanvasDungeon && hasWebGLRenderer) {
-      if (typeof window.webglDungeonRenderer.renderScene === 'function') {
-        window.webglDungeonRenderer.renderScene();
-        window.RetroGraphics?.presentRenderer(window.webglDungeonRenderer, container);
-        window.WebsiteRoomReady?.shown(currentDungeon);
-        window.RoomEntry?.shown?.(currentDungeon);
-        scheduleDungeonRenderingDiagnostic();
-        if (window.combatGame) {
-          const scene = window.combatGame.scene.getScene('CombatScene');
-          // Route to redrawCombatRT on every render so turns always spin the RT world (floor planes + billboards + grid) around player.
-          if (scene && scene.redrawCombatRT) {
-            scene.redrawCombatRT();
-          } else if (scene && scene.drawDungeonOverlay) {
-            scene.drawDungeonOverlay();
-          }
-        }
-        logDungeonCombatSync('render-webgl');
-        return;
-      }
-    const rasterCanvas = renderDungeonViewCanvas(true);
-    if (typeof window.webglDungeonRenderer.render === 'function') {
-      window.webglDungeonRenderer.render(rasterCanvas);
-      window.RetroGraphics?.presentRenderer(window.webglDungeonRenderer, container, rasterCanvas);
-      window.WebsiteRoomReady?.shown(currentDungeon);
-      return;
-    }
-    }
-    const rasterCanvas = renderDungeonViewCanvas(false);
-    window.RetroGraphics?.present(rasterCanvas, container);
-    window.WebsiteRoomReady?.shown(currentDungeon);
-    logDungeonCombatSync('render-canvas');
-  }
+  const rasterCanvas = renderDungeonViewCanvas(false);
+  window.RetroGraphics?.present(rasterCanvas, container);
+  window.WebsiteRoomReady?.shown(currentDungeon);
+  logDungeonCombatSync('render-canvas');
+}
 
 // --- Poller for the dedicated character generation task (used by the 1/2 start menu choices) ---
 // This uses $.ajax (the pattern the rest of the app uses for tasks) so we receive the

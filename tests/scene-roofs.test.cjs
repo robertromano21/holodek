@@ -426,6 +426,12 @@ test('legacy shaders retain falloff, shadows and clipping apart from explicit RG
       .replace('if (u_fullbright > 0.5) finalCol = retroTrace(finalCol, exactWorldPos, wallNormalTorch);', 'if (u_fullbright > 0.5) finalCol = tex.rgb;')
       .replace('    if (u_fullbright > 0.5) floorCol = retroTrace(floorCol, hitPos, normal);\n', '');
     if (name === 'fsSource') {
+      // Expand the standard shader's defines before checking its original lighting.
+      program = program.replace('#define WORLD_TORCH_LIMIT ${MAX_TORCH_LIGHTS}\n', '')
+        .replaceAll('WORLD_TORCH_LIMIT', '${MAX_TORCH_LIGHTS}')
+        .replace('#define WORLD_TORCH_SHADOWS 1\n', '')
+        .replace('#if WORLD_TORCH_SHADOWS\n', '')
+        .replace('#else\n    float shadowFactor = 0.0;\n#endif\n', '');
       // City surfaces only replace texture lookup, not the pinned lighting/shadow math.
       program=program.replace(/^          vec4 stepCell = currH > nextH \? currCell : nextCell;\n[\s\S]*?^          }\n/m,'')
         .replace(/^    vec4 floorCell = fetchCell\(int\(floor\(hitPos.x\)\), int\(floor\(hitPos.y\)\)\);\n[\s\S]*?^    }\n/m,'');

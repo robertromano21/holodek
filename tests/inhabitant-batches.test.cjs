@@ -102,15 +102,27 @@ for (const [name, mutate, expected] of [
   assert.deepEqual(f.counters, { levels: 0, equipment: 0 });
 });
 
-test('a name accepted in an earlier batch cannot be reused; later failure leaves caller state unchanged', async () => {
+test('unusable names in later batches are repaired without replaying any resident or changing the caller state', async () => {
   const rooms = { '1,0,0': { name: 'Ash Crossing', saved: 'unchanged' } }, before = JSON.stringify(rooms);
   const f = fixture(request => {
     const rows = allRows().filter(row => request.ids.includes(row.slot));
-    if (request.ids[0] === 4) rows[0].name = 'Resident 0'; return { inhabitants: rows };
+    if (request.ids[0] === 4) {
+      rows[0].name = 'Resident 0';
+      rows[1].name = 'Arithus the Fallen';
+      rows[2].name = null;
+      rows[3].name = 'Old Watch';
+    }
+    return { inhabitants: rows };
   });
-  await assert.rejects(f.run({ rooms }), /duplicate or reserved name: Resident 0/);
-  assert.deepEqual(f.requests.map(request => request.ids[0]), [0, 4, 4, 4, 4]); assert.equal(JSON.stringify(rooms), before);
-  assert.deepEqual(f.counters, { levels: 0, equipment: 0 });
+  const result = await f.run({ rooms });
+  const actors = Object.values(result.population.actors);
+  assert.deepEqual(f.requests.map(request => request.ids[0]), [0, 4, 8, 12]);
+  assert.equal(JSON.stringify(rooms), before);
+  assert.equal(actors.length, 16);
+  assert.deepEqual(actors.slice(0, 4).map(actor => actor.name), allRows().slice(0, 4).map(actor => actor.name));
+  assert.deepEqual(actors.slice(4, 8).map(actor => actor.history), allRows().slice(4, 8).map(actor => actor.history));
+  for (const actor of actors.slice(4, 8)) assert.ok(actor.name && !['Resident 0', 'Arithus the Fallen', 'Old Watch'].includes(actor.name));
+  assert.equal(f.counters.levels, 16);
 });
 
 test('invalid supplemental race is rejected while exact catalog and creature metadata survive', async () => {

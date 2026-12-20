@@ -35,6 +35,27 @@
       "move": "relocate-witness",
       "early": "protect-testimony",
       "late": "recover-part"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"withhold-service\",\"negotiate-access\",\"recover-part\",\"service-withheld\",\"orren sable wants the ashwake covenant to keep the exposed shelf workers safe without pretending the silent bell can still warn them. he will preserve his observations and make the work bench refuse its repair service until the dispute over whether to rely on remembered warning rhythms or pause terrace work is addressed.\"]",
+      "genre": "children-of-the-grave",
+      "move": "withhold-service",
+      "early": "negotiate-access",
+      "late": "recover-part"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"protect-testimony\",\"recover-part\",\"witness-gone\",\"veyra wants the water-carriers' route kept traversable while ensuring her eyewitness account of the turning vanes' failure is not dismissed as mere anxious memory; she means to preserve the account before the next gust erases the path marks.\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "protect-testimony",
+      "late": "recover-part"
+    },
+    {
+      "signature": "[\"sci-fi\",\"file-competing-record\",\"verify-evidence\",\"recover-part\",\"notice-posted\",\"orren wants the draw decision grounded in his independent tally, so the queue does not assign blame to crowd demand before checking the vent feed.\"]",
+      "genre": "sci-fi",
+      "move": "file-competing-record",
+      "early": "verify-evidence",
+      "late": "recover-part"
     }
   ]
 }

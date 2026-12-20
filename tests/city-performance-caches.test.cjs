@@ -265,7 +265,8 @@ test('map shutdown/destroy releases its cached RenderTextures and cache state ne
 test('the real game dispatcher and map coalesce together without replacing renderer methods or skipping live UI updates', () => {
   const h = mapHarness(), root = h.root, raf = new Map(); let ticket = 0, renders = 0, navigation = 0;
   Object.assign(root, { requestAnimationFrame: fn => { raf.set(++ticket, fn); return ticket; }, cancelAnimationFrame: id => raf.delete(id),
-    webglDungeonRenderer: { gl: {}, renderScene() { renders++; } }, combatGame: { scene: { getScene: () => h.scene } },
+    useWebGLRenderer: true, webglDungeonRenderer: { gl: {}, startupState: 'ready', renderScene() { renders++; return true; } },
+    combatGame: { scene: { getScene: () => h.scene } },
     playerDungeonX: 0, playerDungeonY: 0, playerZ: 1, PLAYER_EYE_HEIGHT: 1.5, dungeonTexturesMeta: {},
     document: { visibilityState: 'visible', getElementById: () => ({}) },
     syncDungeonExitNavigation() { navigation++; }, scheduleDungeonRenderingDiagnostic() {}, logDungeonCombatSync() {} });

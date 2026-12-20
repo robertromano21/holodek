@@ -2,7 +2,7 @@
 const fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib');
 const { createHash, randomUUID } = require('node:crypto');
 const Shape = require('./saveGameState');
-const SLOT_COUNT = 10, MAX_BYTES = 192 * 1024 * 1024;
+const SLOT_COUNT = 10;
 const error = (message, status = 400, code) => Object.assign(Error(message), { status, code });
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 function slotNumber(slot) { if (!/^(?:[1-9]|10)$/.test(String(slot))) throw error('Choose a save slot from 1 to 10.'); return Number(slot); }
@@ -32,7 +32,7 @@ function validatePayload(p) {
 }
 function pack(payload) { validatePayload(payload); return { format: 'cotg-save', version: 1, checksum: digest(payload), payload }; }
 function unpack(bytes) {
-  const json = zlib.gunzipSync(bytes, { maxOutputLength: MAX_BYTES });
+  const json = zlib.gunzipSync(bytes);
   const envelope = JSON.parse(json);
   if (envelope?.format !== 'cotg-save' || envelope.version !== 1 || envelope.checksum !== digest(envelope.payload)) throw error('Save file is damaged or unsupported.');
   validatePayload(envelope.payload); return envelope;
@@ -56,7 +56,7 @@ function createStore(directory = path.join(__dirname, '.retort-data/saves')) {
       if (!overwrite) throw error('This save slot is occupied. Confirm before replacing it.', 409, 'SLOT_OCCUPIED');
       if (expectedChecksum && read(slot).checksum !== expectedChecksum) throw error('This slot changed. Refresh before replacing it.', 409);
     }
-    const json = Buffer.from(JSON.stringify(envelope)); if (json.length > MAX_BYTES) throw error('Save exceeds the size limit.', 413);
+    const json = JSON.stringify(envelope);
     fs.mkdirSync(directory, { recursive: true });
     const temp = target + '.' + randomUUID() + '.tmp'; let fd;
     try {
@@ -68,6 +68,14 @@ function createStore(directory = path.join(__dirname, '.retort-data/saves')) {
     } finally { if (fd != null) fs.closeSync(fd); if (fs.existsSync(temp)) fs.unlinkSync(temp); }
   }
   return { read, write, list, file };
+}
+function saveRequestParser(express) {
+  const checkpoint = express.json({ limit: Infinity });
+  const control = express.json({ limit: '2mb' });
+  return (req, res, next) => {
+    const parser = req.method === 'POST' && /^\/(?:[1-9]|10)\/?$/.test(req.path) ? checkpoint : control;
+    parser(req, res, next);
+  };
 }
 function install(app, options) {
   if (app.__holodekSaves) return app.__holodekSaves;
@@ -81,7 +89,7 @@ function install(app, options) {
     if (req.headers.origin && new URL(req.headers.origin).host !== req.get('host')) return res.status(403).json({ error: 'Use Save/Load from the game window.' });
     next();
   });
-  router.use(express.json({ limit: MAX_BYTES }));
+  router.use(saveRequestParser(express));
   const busy = async () => !!Dice.active || !!(await options.isBusy?.());
   const capture = options.capture || (() => state.exportSaveState());
   async function exclusive(req, operation) {
@@ -158,4 +166,4 @@ function install(app, options) {
   app.use('/game-saves', router); const layer = app._router.stack.pop(); app._router.stack.splice(3, 0, layer);
   return app.__holodekSaves = { store, router, version: 1 };
 }
-module.exports = { SLOT_COUNT, MAX_BYTES, createStore, pack, unpack, validatePayload, slotNumber, install };
+module.exports = { SLOT_COUNT, createStore, pack, unpack, validatePayload, slotNumber, saveRequestParser, install };
