@@ -390,7 +390,7 @@ function scheduleQuestStepHandoff() {
   setImmediate(async () => {
     questStepHandoffQueued = false;
     if (!QuestStepHandoff.pending(sharedState) || pendingCommandReceipts.size) return;
-    if (inputTaskInFlight || actionDice.active || npcAutonomyTickInFlight) {
+    if (inputTaskInFlight || actionDice.active) {
       setTimeout(scheduleQuestStepHandoff, 250).unref();
       return;
     }
@@ -478,6 +478,7 @@ app.post('/action-dice/roll', (req, res) => {
 });
 const NPC_AUTONOMY_TICK_MS = Inhabitants.DIALOGUE_REFRESH_MS;
 let npcAutonomyTickInFlight = false;
+let pendingEncounterNarration = null;
 let lastAutonomyAt = 0;
 
 app.post('/game/pause', (req, res) => {
@@ -492,7 +493,7 @@ app.post('/game/pause', (req, res) => {
 
 function prepareQuestScene(req) {
   if (typeof CombatLife !== 'undefined' && CombatLife.status(sharedState).gameOver) return { error: 'This adventure has ended. Start a new game.', status: 409 };
-  if (inputTaskInFlight || actionDice.active || sharedState.getGamePaused() || npcAutonomyTickInFlight)
+  if (inputTaskInFlight || actionDice.active || sharedState.getGamePaused())
     return {error:'The current action is resolving or the game is paused.',status:409};
   return populationService.observe(req.body || {});
 }
@@ -680,6 +681,12 @@ app.post('/economy/action', async (req, res) => {
   }
   inputTaskInFlight = true;
   try {
+    if (req.body.currentRevision === true) {
+      if (!['equip', 'unequip'].includes(req.body.kind)) return res.status(400).json({ error: 'This action requires the selected transaction revision.' });
+      const update = Economy.refresh(sharedState);
+      req.body.revision = Economy.project(sharedState).revision;
+      if (update.changed) broadcast(economyStateEvent(req.body.geoKey, update));
+    }
     let itemExperience = [];
     if (req.body.kind === 'take') {
       try { itemExperience = require('./retort/itemDiscoveryXp').award(sharedState, req.body); }
@@ -704,7 +711,7 @@ app.post('/economy/action', async (req, res) => {
 });
 
 app.post('/room-population/visit', async (req, res) => {
-  if (inputTaskInFlight || actionDice.active || npcAutonomyTickInFlight) return res.status(409).json({ error: 'The current action is resolving.' });
+  if (inputTaskInFlight || actionDice.active) return res.status(409).json({ error: 'The current action is resolving.' });
   let result = populationService.visit({ ...req.body, deferIntroductions: true });
   if (result.error) return res.status(result.status).json({ error: result.error });
   let itemExperience = [];
@@ -726,18 +733,24 @@ app.post('/room-population/visit', async (req, res) => {
   inputTaskInFlight = true;
   try {
     result = await RandomEncounters.maybeGenerate({ state: sharedState, service: populationService, visit: result, player: req.body.player,
-      isCurrent: () => !actionDice.active && !npcAutonomyTickInFlight });
+      isCurrent: () => !actionDice.active });
   } catch (error) {
     console.warn('[RandomEncounter]', JSON.stringify({ status: 'not-installed', error: error.message }));
   } finally { inputTaskInFlight = false; }
-  if (result.encounters?.length) {
-    inputTaskInFlight = true;
-    try { result = await narrateEncounter({ state: sharedState, service: populationService, visit: result,
-      isCurrent: () => !actionDice.active }); }
-    catch (error) {
-      console.warn('[EncounterNarration]', error.message);
-      return res.status(503).json({ error: 'Encounter narration failed; its introduction remains available to retry.' });
-    } finally { inputTaskInFlight = false; }
+  if (result.encounters?.length && !pendingEncounterNarration && !npcAutonomyTickInFlight) {
+    const runId = sharedState.getDungeonRunId(), restore = sharedState.getRestoreRevision?.(), floor = sharedState.getCityFloorEpoch?.();
+    const isCurrent = () => !inputTaskInFlight && !actionDice.active && runId === sharedState.getDungeonRunId() &&
+      restore === sharedState.getRestoreRevision?.() && floor === sharedState.getCityFloorEpoch?.();
+    // Send the observed room state immediately. A first meeting is creative
+    // work; the verified encounter pipeline already rejects stale proposals.
+    // One outstanding introduction is enough; an unspoken one remains eligible.
+    pendingEncounterNarration = Promise.resolve().then(() => narrateEncounter({ state: sharedState, service: populationService, visit: result, isCurrent }))
+      .then(narrated => {
+        if (!narrated.story || !isCurrent()) return;
+        broadcast({ type: 'encounter_story', ...narrated.story });
+        broadcast({ type: 'campaign_memory', runId, records: CampaignMemory.exportRecords(sharedState).slice(-32) });
+      }).catch(error => console.warn('[EncounterNarration]', error.message))
+      .finally(() => { pendingEncounterNarration = null; });
   }
   if (result.dialogue.length) console.info('[RoomPopulation]', JSON.stringify({ phase: 'speech', geoKey: req.body.geoKey,
     speakers: result.dialogue.map(row => row.speaker), player: req.body.player, speech: result.speech, nearby: true }));
@@ -750,7 +763,7 @@ app.post('/room-population/visit', async (req, res) => {
 });
 
 app.post('/city/buildings/prepare',async(req,res)=>{
-  if(inputTaskInFlight||actionDice.active||npcAutonomyTickInFlight||sharedState.getGamePaused())return res.status(409).json({error:'The current action is resolving or the game is paused.'});
+  if(inputTaskInFlight||actionDice.active||sharedState.getGamePaused())return res.status(409).json({error:'The current action is resolving or the game is paused.'});
   if(CombatLife.status(sharedState).gameOver)return res.status(409).json({error:'This adventure has ended.'});
   inputTaskInFlight=true;
   try{
@@ -764,7 +777,7 @@ app.post('/city/buildings/prepare',async(req,res)=>{
 });
 
 app.post('/city/buildings/travel',async(req,res)=>{
-  if(inputTaskInFlight||actionDice.active||npcAutonomyTickInFlight||sharedState.getGamePaused())return res.status(409).json({error:'Finish the current action first.'});
+  if(inputTaskInFlight||actionDice.active||sharedState.getGamePaused())return res.status(409).json({error:'Finish the current action first.'});
   if(CombatLife.status(sharedState).gameOver)return res.status(409).json({error:'This adventure has ended.'});
   inputTaskInFlight=true;
   try{
@@ -838,7 +851,7 @@ app.post('/room-population/engage', async (req, res) => {
     if (ambushGroup) { ambushGroup.ambushSpent = true; if (typeof Surprise !== 'undefined') Surprise.arm(req.body.geoKey, ambushGroup.ambush); }
     const result = await retortWithUserInput('', broadcast, sharedState.getCombatMode(), { realtimeEncounter: record.name, surprise: ambushGroup?.ambush || null });
     const event = { type: 'realtime_combat_result', runId, geoKey: req.body.geoKey, eventId,
-      ...result, updatedGameConsole: sharedState.getUpdatedGameConsole(), population: sharedState.getRoomPopulation(req.body.geoKey),
+      ...result, liveEffects: true, updatedGameConsole: sharedState.getUpdatedGameConsole(), population: sharedState.getRoomPopulation(req.body.geoKey),
       sceneObjects: sharedState.getRoomDungeonForSimulation(sharedState.getLastCoords())?.sceneObjects };
     broadcast(event); res.json(event);
   } catch (error) { console.warn('[EncounterCombat]', error.message); res.status(503).json({ error: 'The encounter could not resolve.' }); }
@@ -849,7 +862,7 @@ app.post('/room-population/autonomy', async (req, res) => {
   if (req.body?.runId !== sharedState.getDungeonRunId()) return res.status(409).json({ error: 'That game is no longer active.' });
   const coords = sharedState.getLastCoords(), geoKey = `${coords.x},${coords.y},${coords.z}`;
   if (req.body.geoKey !== geoKey) return res.status(409).json({ error: 'That room is no longer active.' });
-  if (sharedState.getGamePaused() || inputTaskInFlight || actionDice.active || npcAutonomyTickInFlight) return res.status(409).json({ error: 'The simulation is busy or paused.' });
+  if (sharedState.getGamePaused() || inputTaskInFlight || actionDice.active || npcAutonomyTickInFlight || pendingEncounterNarration) return res.status(409).json({ error: 'The simulation is busy or paused.' });
   const live=req.body.liveWorldState,dungeon=sharedState.getRoomDungeonForSimulation(coords);
   if(Inhabitants.roomKey(live?.roomKey)!==geoKey || !Inhabitants.pointWalkable(dungeon,live?.player?.x,live?.player?.y))
     return res.status(400).json({error:'A valid current-room observer is required.'});
@@ -969,6 +982,9 @@ app.post('/processInput7', async (req, res) => {
       actionDice.end();
       inputTaskInFlight = false;
       resolvePuzzleNarration(false);
+      // The stream is a wake-up signal; the existing task receipt remains the
+      // source of the result, including recoveries and errors.
+      broadcast({ type: 'command_ready', taskId, runId: sharedState.getDungeonRunId() });
       scheduleQuestStepHandoff();
     }
   })();
@@ -1327,7 +1343,7 @@ app.post('/updateState7', async (req, res) => {
     try {
       if (updatedGameConsole !== undefined && typeof updatedGameConsole !== 'string') throw Error('The game console must be text.');
       if (updatedGameConsole !== undefined) consoleSnapshot = Economy.preserveInventory(sharedState.getUpdatedGameConsole(), updatedGameConsole, sharedState.getRoomNameDatabase());
-      if (roomSync) roomSnapshot = Economy.preserve(sharedState.getRoomNameDatabase(), roomSync.json);
+      if (roomSync?.json !== undefined) roomSnapshot = Economy.preserve(sharedState.getRoomNameDatabase(), roomSync.json);
       if (roomSnapshot !== undefined && typeof SecretDoors !== 'undefined') roomSnapshot = SecretDoors.preserve(sharedState.getRoomNameDatabase(), roomSnapshot);
   if (roomSnapshot !== undefined && typeof RoomHazards !== 'undefined') roomSnapshot = RoomHazards.preserve(sharedState.getRoomNameDatabase(), roomSnapshot);
       if (typeof SpellSystem !== 'undefined') {

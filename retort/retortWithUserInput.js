@@ -8806,7 +8806,7 @@ async function chooseDefenceTarget(combatant, targets, allowRetreat = false) {
           const all = [...combatTurnFlow.teams.friends, ...combatTurnFlow.teams.hostiles, ...combatTurnFlow.teams.spectators];
           commitCombatHealth(all.find(a => a.type === 'pc'), all.filter(a => a.type === 'npc'), all.filter(a => a.type === 'monster'));
           if (Inhabitants.state(combatant) === 'Dead') ActionFeedback.publish(broadcast, sharedState, ActionFeedback.defeat(combatant, enemy));
-          broadcast({ type: 'combat_log', log: logs.join('\n') });
+          broadcast({ type: 'combat_log', log: logs.join('\n'), liveEffects: true });
         },
         step: async tile => {
           const roster = JSON.parse(sharedState.getCombatCharactersString() || '[]');
@@ -8906,7 +8906,7 @@ async function handleCombatRound($, userInput, combatMode) {
             result = await resolveCombatRound($, userInput, combatMode);
             logs.push(`Round ${combatTurnFlow.round}\n${result.combatLog}`);
             if (logs.length > 20) logs.shift();
-            broadcast({ type: 'combat_log', log: logs.at(-1) });
+            broadcast({ type: 'combat_log', log: logs.at(-1), liveEffects: true });
             // Keep the same action lock between rounds: walking away must use the Retreat choice.
             if (combatTurnFlow.canContinue()) userInput = '__ENCOUNTER_DEFENCE__';
         } while (combatTurnFlow.canContinue());
@@ -10352,7 +10352,7 @@ async function handleInteractiveCombatRoundWithMap($, broadcast, userInput, clie
         // Broadcast updated combat log after each action
         broadcast({
             type: 'combat_log',
-            log: combatLog.slice(-3).join("\n")
+            log: combatLog.slice(-3).join("\n"), liveEffects: true
         });
 
         if (aliveMonsters.length === 0) {
@@ -13748,6 +13748,7 @@ function extractAndParseJson(text) {
 
 async function runNpcAutonomyTick(isCurrent = () => true) {
   const runId = sharedState.getDungeonRunId(), coords = sharedState.getLastCoords();
+  const restoreRevision = sharedState.getRestoreRevision?.(), floorEpoch = sharedState.getCityFloorEpoch?.();
   const geoKey = `${coords.x},${coords.y},${coords.z}`;
   if (sharedState.getGamePaused()) return { dialogue: [], summary: '' };
   const dungeon = sharedState.getRoomDungeonForSimulation(coords);
@@ -13780,6 +13781,8 @@ async function runNpcAutonomyTick(isCurrent = () => true) {
   } catch (error) { console.warn('[RoomAutonomy]', error.message); return { dialogue: [], summary: '' }; }
   const current = sharedState.getLastCoords();
   if (!isCurrent() || sharedState.getGamePaused() || sharedState.getDungeonRunId() !== runId || `${current.x},${current.y},${current.z}` !== geoKey ||
+      restoreRevision !== sharedState.getRestoreRevision?.() || floorEpoch !== sharedState.getCityFloorEpoch?.() ||
+      (sharedState.getRoomPopulation && sharedState.getRoomPopulation(geoKey) !== population) ||
       sharedState.getUpdatedGameConsole() !== consoleAtStart || (population.lastDialogueRefreshAt || 0)!==refreshAtStart) return { dialogue: [], summary: '' };
   const currentRoster = JSON.parse(sharedState.getCombatCharactersString() || '[]');
   const count = Inhabitants.applyReplies(population,parsed.replies,currentRoster,{exchanges:parsed.exchanges});

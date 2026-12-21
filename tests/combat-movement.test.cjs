@@ -171,7 +171,7 @@ test('dice UI shows attack and damage outcomes alongside avatars and offers the 
   assert.match(dock.children[0].textContent, /Roll d8 \+ 2/);
 });
 
-test('dice visibly tumble for one second and settle on the server result, not the cosmetic face', () => {
+test('combat dice visibly tumble for 300 milliseconds and settle on the server result, not the cosmetic face', () => {
   let now = 0;
   const timers = [];
   const element = () => ({ children: [], style: {}, attributes: {}, appendChild(c) { this.children.push(c); },
@@ -185,9 +185,10 @@ test('dice visibly tumble for one second and settle on the server result, not th
   context.window.renderPartyDice(dock, [{ label: 'Ally' }]);
   assert.match(slot.children.at(-1).children[0].className, /rolling/);
   assert.equal(slot.children.at(-1).children[1].textContent, '');
-  now = 500; timers.shift()();
+  assert.equal(slot.children.at(-1).children[0].style.animationDuration, '300ms');
+  now = 150; timers.shift()();
   assert.ok(Number(slot.children.at(-1).children[0].textContent) >= 1);
-  now = 1001; timers.shift()();
+  now = 301; timers.shift()();
   context.window.renderPartyDice(dock, [{ label: 'Ally' }]);
   assert.doesNotMatch(slot.children.at(-1).children[0].className, /rolling/);
   assert.equal(slot.children.at(-1).children[0].textContent, '17');

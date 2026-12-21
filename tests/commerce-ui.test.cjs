@@ -569,7 +569,8 @@ test('typed and popup-style equipment commands use verified transactions without
     assert.equal(await f.window.CommerceUi.handleCommand(command), true);
     const request = f.requests.find(r => r.path === '/economy/action').body;
     assert.equal(request.kind, kind); assert.equal(request.item, item); assert.equal(request.target, target);
-    assert.equal(request.revision, 7); assert.equal(request.magic, undefined);
+    assert.equal(request.currentRevision, true); assert.equal(request.magic, undefined);
+    assert.equal(f.requests.filter(r => r.path === '/economy/view').length, 0);
     assert.equal(JSON.stringify(f.window.latestUpdatedData), before, 'Only the acknowledged server result changes the inventory');
     assert.equal(f.applied.length, 1);
   }
@@ -581,6 +582,18 @@ test('rejected equipment commands keep the visible inventory and report the serv
   assert.equal(await f.window.CommerceUi.handleCommand('equip shadowbone spear'), true);
   assert.equal(f.applied.length, 0); assert.equal(JSON.stringify(f.window.latestUpdatedData), before);
   assert.match(f.notices.at(-1).message, /Unequip the current weapon/);
+});
+test('the real equipment route resolves current ownership in a single transaction', async () => {
+  const f = fixture(), backend = realEconomy(f), E = require('../retort/economy');
+  const item = require('../assets/equipmentRules').catalog.longsword;
+  backend.state.setUpdatedGameConsole(E.write(E.write(backend.state.getUpdatedGameConsole(), 'Inventory', item.name), 'Inventory Properties', JSON.stringify(item)));
+  assert.equal(await f.window.CommerceUi.handleCommand('equip longsword to Benedict'), true);
+  assert.equal(f.requests.filter(r => r.path === '/economy/view').length, 0);
+  assert.match(backend.state.getUpdatedGameConsole(), /Weapon: longsword/);
+  assert.match(backend.state.getUpdatedGameConsole(), /^Inventory: Empty$/m);
+  assert.equal(backend.book().receipts.filter(row => row.kind === 'equip').length, 1);
+  assert.equal(await f.window.CommerceUi.handleCommand('unequip longsword from Benedict'), true);
+  assert.match(backend.state.getUpdatedGameConsole(), /^Inventory: longsword$/m);
 });
 test('a stale room response cannot apply a purchase to a newly entered room', async () => {
   const f = fixture(); let resolve;

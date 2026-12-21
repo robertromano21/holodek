@@ -68,10 +68,12 @@ test('interaction checks leave the first approach available for encounter narrat
   actor.dialogue=['Mind the cracked arch.'];
   f.context.Economy={refresh:()=>({changed:false}),project:()=>({}),view:()=>({})};
   f.context.CampaignMemory={exportRecords:()=>[]};
-  let requests=0;
+  let requests=0, release;
+  const modelResult = new Promise(resolve => { release = resolve; });
   f.context.narrateEncounter=async({visit})=>{
     assert.deepEqual(visit.encounters,[{groupId:group.id,names:['Mason']}]);
     requests++;
+    await modelResult;
     const dialogue=[{speaker:'Mason',line:'Good to meet you.'}];
     I.noteSpoken(visit.population,dialogue,true);
     return {...visit,dialogue,story:{content:'Mason puts down her chisel.',geoKey:f.dungeon.geoKey,runId:'run'}};
@@ -87,9 +89,16 @@ test('interaction checks leave the first approach available for encounter narrat
 
   const visit=await f.request('/room-population/visit',f.body);
   assert.equal(visit.status,200);
-  assert.match(visit.body.story.content,/Mason puts down her chisel/);
+  assert.equal(visit.body.story,undefined,'The observation returns before the model.');
+  assert.equal(f.context.inputTaskInFlight,false);
+  assert.equal(group.introPlayed,false);
+  assert.equal((await f.request('/room-population/visit',f.body)).status,200);
+  assert.equal(requests,1,'Another observation must not duplicate the introduction.');
+  release();
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(group.introPlayed,true);
-  assert.equal(f.events.filter(e=>e.type==='encounter_story').length,1);
+  const stories=f.events.filter(e=>e.type==='encounter_story');
+  assert.equal(stories.length,1);assert.match(stories[0].content,/Mason puts down her chisel/);
   assert.equal((await f.request('/room-population/visit',f.body)).status,200);
   assert.equal(requests,1);
 });

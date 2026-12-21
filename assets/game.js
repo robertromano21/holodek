@@ -689,9 +689,14 @@ window.applyLivingEnvironmentDelta = function(data) {
 
 // SSE handler
 const eventSource = new EventSource('/combat-updates2');
+eventSource.onopen = () => window._commandReceiptReady?.();
 eventSource.onmessage = function(event) {
   let data;
   try { data = JSON.parse(event.data); } catch { return; }
+  if (data.type === 'command_ready') {
+    if (data.runId === window.dungeonRunId) window._commandReceiptReady?.(data.taskId);
+    return;
+  }
   if(data.type==='city_floor'){window.applyCityFloor?.(data).catch(error=>console.error('[CityFloor]',error));return;}
   if(data.type==='dungeonLoaded'&&data.geoKey===coordinatesToString(currentCoordinates))window.CityFloorScope?.receive(data);
   if(data.type!=='dungeonRun'&&data.floorToken&&window.CityFloorScope?.token()&&data.floorToken!==window.CityFloorScope.token())return;
@@ -2187,6 +2192,7 @@ function world1ApplyDatabase(text) {
   if (!text) return;
   roomNameDatabaseString = text; roomNameDatabasePlainObject = JSON.parse(text); roomNameDatabase.clear();
   for (const [key, room] of Object.entries(roomNameDatabasePlainObject)) roomNameDatabase.set(key, room);
+  if (typeof roomDatabaseSyncClient !== 'undefined') roomDatabaseSyncClient.adopt?.(text);
 }
 // True when the player is standing at this exit on foot right now; records the traversal in the save.
 function world1FootExitPass(direction) {
@@ -9429,17 +9435,21 @@ window.commitLocalPartyChange = async text => {
   window.renderPartyIconDock?.();
 };
 window.prepareEconomyState = async () => {
-  const conversationId = localStorage.getItem('conversationId');
-  const rows = conversationId ? await getPromptsAndResponsesForConversation(conversationId) : [];
-  const saved = rows.slice().reverse().find(row => typeof row.gameConsole === 'string' && row.gameConsole.includes('Coordinates:'))?.gameConsole;
   const serverText = window.lastServerGameConsole;
   const serverKey = window.DungeonInhabitants.roomKey(serverText?.match(/^Coordinates:[ \t]*(.*)$/m)?.[1]);
-  const text = currentDungeon?.cityFloorContext || serverKey === currentDungeon?.geoKey ? serverText : saved;
+  let text = serverText;
+  if (!currentDungeon?.cityFloorContext && serverKey !== currentDungeon?.geoKey) {
+    const conversationId = localStorage.getItem('conversationId');
+    const rows = conversationId ? await getPromptsAndResponsesForConversation(conversationId) : [];
+    text = rows.slice().reverse().find(row => typeof row.gameConsole === 'string' && row.gameConsole.includes('Coordinates:'))?.gameConsole;
+  }
   if (!text) throw Error('The current console is not ready.');
   if (window.DungeonInhabitants.roomKey(text.match(/^Coordinates:[ \t]*(.*)$/m)?.[1]) !== currentDungeon?.geoKey) throw Error('Wait for the current room console to finish updating.');
+  const payload = { updatedGameConsole: text, roomNameDatabaseString: JSON.stringify(Object.fromEntries(roomNameDatabase)),
+    combatCharactersString: JSON.stringify(window.combatCharacters || []) };
+  if (!window._partyChangeSyncPending && typeof roomDatabaseSyncClient !== 'undefined' && roomDatabaseSyncClient.matches(payload)) return;
   try {
-    await syncGameStateBeforeCommand({ updatedGameConsole: text, roomNameDatabaseString: JSON.stringify(Object.fromEntries(roomNameDatabase)),
-      combatCharactersString: JSON.stringify(window.combatCharacters || []) });
+    await syncGameStateBeforeCommand(payload);
   } finally { window.GameCommandGate?.end(); }
 };
 window.persistDungeonPopulation = population => {
@@ -9657,8 +9667,8 @@ window.applyRealtimeCombatResult = async event => {
     const database=JSON.parse(event.roomNameDatabaseString);
     roomNameDatabaseString=event.roomNameDatabaseString;roomNameDatabasePlainObject=database;roomNameDatabase.clear();
     for(const [key,room] of Object.entries(database))roomNameDatabase.set(key,room);
+    roomDatabaseSyncClient.adopt?.(event.roomNameDatabaseString, text, event.combatCharactersString);
   }
-  if (event.type === 'economy_result' || event.type === 'spell_result') roomDatabaseSyncClient.reset();
   window.CommerceUi?.receiveResult?.(event);
   if (Array.isArray(event.sceneObjects)) currentDungeon.sceneObjects = event.sceneObjects;
   window.lastServerGameConsole = text;
@@ -12766,16 +12776,22 @@ const taskRequest = {
     clearInterval(window.keepAliveInterval);
     const taskId = initialResponse.taskId; // Get taskId from immediate 202 response
 
-    // Start polling /poll-task/:taskId every 5 seconds
-    let pollInterval = null, pollInFlight = false, pollSettled = false;
+    // Retrieve the receipt immediately on the completion signal. An immediate
+    // first read handles completion before the POST acknowledgement; a timer
+    // covers a disconnected stream without ever replaying the action.
+    let receiptTimer = null, pollInFlight = false, pollSettled = false, wakePending = false;
+    const settleReceipt = () => {
+      pollSettled = true;
+      clearTimeout(receiptTimer);
+      if (window._commandReceiptReady === wakeReceipt) window._commandReceiptReady = null;
+    };
     const handlePollResponse = function(pollResponse) {
           if (pollSettled) return;
           if (window.DEBUG_LOGS) console.log('Poll response:', pollResponse); // Debug the raw response
           if (pollResponse.status === 'processing') {
             if (window.DEBUG_LOGS) console.log('Task still processing...');
           } else {
-            pollSettled = true;
-            clearInterval(pollInterval); // Stop polling on complete/error
+            settleReceipt();
         
             if (pollResponse.status === 'error') {
               if (pollResponse.recovery) window.applyFailedRoomEntry?.(pollResponse.recovery);
@@ -12872,6 +12888,7 @@ const taskRequest = {
         
               // Update roomNameDatabase from server
               if (serverRoomNameDatabaseString) {
+                roomDatabaseSyncClient.adopt(serverRoomNameDatabaseString, serverGameConsole, newCombatCharactersString);
                 roomNameDatabaseString = serverRoomNameDatabaseString;
                 roomNameDatabasePlainObject = JSON.parse(roomNameDatabaseString);
                 roomNameDatabase.clear();
@@ -13105,20 +13122,24 @@ const taskRequest = {
       handlePollResponse({ status: 'complete', result: initialResponse.completedStartResult });
       return;
     }
-    pollInterval = setInterval(function() {
-      // A completion receipt is consumed once; never queue another poll behind a slow response.
+    function readReceipt() {
       if (pollInFlight || pollSettled) return;
+      clearTimeout(receiptTimer);
       pollInFlight = true;
       $.ajax({
         url: `/poll-task2/${taskId}`,
         type: 'GET',
         timeout: 30000,
         success: handlePollResponse,
-        complete: function() { pollInFlight = false; },
+        complete: function() {
+          pollInFlight = false;
+          if (pollSettled) return;
+          if (wakePending) { wakePending = false; readReceipt(); }
+          else receiptTimer = setTimeout(readReceipt, eventSource.readyState === 1 ? 15000 : 1000);
+        },
         error: function(error) {
           if (pollSettled) return;
-          pollSettled = true;
-          clearInterval(pollInterval);
+          settleReceipt();
           window._combatCommandPending = false;
           window._combatRoundActiveUntil = 0;
           window.RoomEntry?.cancel?.();
@@ -13126,7 +13147,14 @@ const taskRequest = {
           updateChatLog("<br><b>Error:</b> Unable to get a response from the server.<br>");
         }
       });
-    }, window.RoomEntry?.isPending?.() ? 750 : 10000); // Entry results should not wait for the ordinary ten-second poll.
+    }
+    function wakeReceipt(readyId) {
+      if ((readyId !== undefined && readyId !== taskId) || pollSettled) return;
+      if (pollInFlight) wakePending = true;
+      else readReceipt();
+    }
+    window._commandReceiptReady = wakeReceipt;
+    readReceipt();
   },
   error: function(error) {
     clearInterval(window.keepAliveInterval);

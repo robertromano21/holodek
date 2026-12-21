@@ -30,3 +30,34 @@ test('outcome feed is bounded and rejects invalid records without publishing', (
   assert.equal(dice.snapshot().active.ledger.entries.length, 60);
   assert.equal(dice.snapshot().active.ledger.entries[0].text, 'Event 40'); dice.end();
 });
+
+test('each resolved outcome sends one ordered action cue before the final round summary', () => {
+  const dice = new ActionDice({ animationMs: 0 }), events = [];
+  dice.begin('combat', '1,1,0', event => events.push(event));
+  dice.recordCombat({ kind: 'hit', actor: 'Guard', target: 'Player', damage: 2, hp: 8 });
+  dice.recordCombat({ kind: 'miss', actor: 'Player', target: 'Guard' });
+  const cues = events.filter(event => event.type === 'combat_action');
+  assert.deepEqual(cues.map(event => event.entry.kind), ['hit', 'miss']);
+  assert.equal(cues[0].entry.id, dice.active.id + ':1');
+  assert.equal(cues[1].entry.id, dice.active.id + ':2');
+  assert.equal(cues[0].geoKey, '1,1,0');
+  assert.equal(dice.snapshot().active.ledger.entries.length, 2);
+});
+
+test('live feedback cues exact actors once and ignores a previous combat action', () => {
+  const fs = require('node:fs'), vm = require('node:vm');
+  const source = fs.readFileSync(require.resolve('../assets/sfx'), 'utf8');
+  const calls = [], active = { id: 'battle', geoKey: '1,1,0' };
+  const context = { window: { actionDiceState: { active },
+    CombatMapPoses: { cue: (...args) => calls.push(['map', ...args]) },
+    CharacterMotion3D: { cueAction: (...args) => calls.push(['pose', ...args]) } },
+    performance: { now: () => 100 }, voiceSound() {}, play: (...args) => calls.push(['sound', ...args]),
+    setTimeout() {}, combatSounds() {} };
+  vm.runInNewContext(source.slice(source.indexOf('  let effectsActionId'), source.indexOf('  function narrativeSounds')), context);
+  const hit = { actionId: 'battle', geoKey: '1,1,0', entry: { id: 'battle:1', kind: 'hit', actor: 'Guard', target: 'Guard Captain', state: 'Alive' } };
+  context.combatActionEffects(hit);
+  context.combatActionEffects(hit);
+  context.combatActionEffects({ ...hit, actionId: 'old', entry: { ...hit.entry, id: 'old:2' } });
+  assert.deepEqual(calls.slice(0, 3), [['map', 'Guard', 'Guard Captain', 100], ['pose', 'Guard', 'attack', 100], ['pose', 'Guard Captain', 'pain', 280]]);
+  assert.equal(calls.length, 4);
+});

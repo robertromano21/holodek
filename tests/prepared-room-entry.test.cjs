@@ -69,6 +69,26 @@ test('old, partial, foreign-model and mismatched-description prebuilds cannot be
   }
 });
 
+test('a settled previously visited room can be displayed immediately without a helper receipt', () => {
+  const f = fixture();
+  delete f.db()[f.key].preparedBuild;
+  f.db()[f.key].visited = true;
+  const stamp = f.dungeon._geometryStamp;
+  assert.ok(Entry.publish(f.state, f.options));
+  assert.equal(f.events.length, 1);
+  assert.equal(f.events[0].dungeon._geometryStamp, stamp);
+  assert.deepEqual(f.state.getLastCoords(), { x: 0, y: 1, z: 0 });
+});
+
+test('a visited room with an unfinished physical quest or chamber repair stays on the full entry path', () => {
+  for (const change of [f => { f.state.getCurrentTasks = () => [{ requiredElements: [{ placement: f.key }] }]; },
+    f => { f.dungeon.secretDoors = { doors: [{ id: 'secret' }] }; }]) {
+    const f = fixture(); delete f.db()[f.key].preparedBuild; f.db()[f.key].visited = true; change(f);
+    assert.equal(Entry.publish(f.state, f.options), null);
+    assert.equal(f.events.length, 0);
+  }
+});
+
 test('early display preserves deferred community activation and its existing exactly-once entry contract', () => {
   const f = fixture(), Economy = require('../retort/economy');
   Economy.seedRoom(f.db(), f.key, f.db()[f.key].inhabitants, f.runId, f.text(), { deferCommunity: true });

@@ -28,8 +28,8 @@ if ($Windows -or $Utilities) {
 $manifestPath = Join-Path $root '.retort-data\helper-updater\current.json'
 if (-not (Test-Path -LiteralPath $manifestPath)) { throw 'No verified helper update is ready. Do not restart yet.' }
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-$expectedEngine = 'f8351e4a7e8d312a4c40965f2dfe0df1e34391a77c09ba34335441a268e815ad'
-$expectedInstaller = '.retort-data/genre-fixture-release/install.cjs'
+$expectedEngine = 'be83c9dd0acff92eca902b7f8bcbdfe74441ba92270f7169b4e7b340a602e4a7'
+$expectedInstaller = '.retort-data/local-play-release/install.cjs'
 if ($manifest.engineHash -ne $expectedEngine -or $manifest.installer -cne $expectedInstaller -or -not $manifest.verificationHash) {
     throw 'The helper handoff does not match the verified Holodek release.'
 }

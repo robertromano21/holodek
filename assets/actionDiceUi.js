@@ -22,11 +22,12 @@
 
   function animateRoll(request) {
     const key = request.actor.toLowerCase();
-    animations.set(key, { id: request.id, startedAt: Date.now(), sides: request.sides || 20 });
+    const duration = state.active?.kind === 'combat' ? 300 : ROLL_ANIMATION_MS;
+    animations.set(key, { id: request.id, startedAt: Date.now(), sides: request.sides || 20, duration });
     const tick = () => {
       const animation = animations.get(key);
       if (!animation || animation.id !== request.id) return;
-      if (Date.now() - animation.startedAt >= ROLL_ANIMATION_MS) {
+      if (Date.now() - animation.startedAt >= animation.duration) {
         animations.delete(key);
         window.renderPartyIconDock?.();
         return;
@@ -128,7 +129,9 @@
     animateRoll(request);
     window.renderPartyIconDock?.();
     try {
-      await new Promise(resolve => setTimeout(resolve, ROLL_ANIMATION_MS));
+      // Combat rules resolve while the die animates; the next die remains
+      // disabled until this animation has finished.
+      if (state.active?.kind !== 'combat') await new Promise(resolve => setTimeout(resolve, ROLL_ANIMATION_MS));
       const response = await fetch('/action-dice/roll', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: request.id, actionId: request.actionId, geoKey: request.geoKey })
@@ -156,7 +159,7 @@
       slot.classList?.toggle('current-turn', !down && (!!pending || state.active?.turn?.combatant?.toLowerCase() === name || targetPrompt?.combatant.toLowerCase() === name));
       const result = state.results.filter(r => r.actor.toLowerCase() === name).at(-1);
       const animation = animations.get(name);
-      const rolling = animation && Date.now() - animation.startedAt < ROLL_ANIMATION_MS;
+      const rolling = animation && Date.now() - animation.startedAt < animation.duration;
       if (down && !(rolling && result?.id === animation.id && result.label === 'Survival Save')) {
         const wrap = document.createElement('div'); wrap.className = 'party-dice-wrap';
         const status = document.createElement('span'); status.className = 'party-roll-history';
@@ -171,6 +174,7 @@
       die.disabled = !!(rolling || !pending || submitting === pending.id || state.paused || window.gamePaused);
       if (rolling) {
         die.setAttribute('data-dice-roll', animation.id);
+        die.style.animationDuration = `${animation.duration}ms`;
         die.style.animationDelay = `-${Date.now() - animation.startedAt}ms`;
       }
       die.textContent = pending ? (submitting === pending.id ? '...' : `Roll\n${pending.label.toLowerCase()}`) : result ? String(result.natural) : 'd20';
@@ -214,7 +218,7 @@
       const feed = document.createElement('div');
       feed.className = 'party-roll-status party-enemy-rolls';
       feed.setAttribute('aria-label', 'Recent enemy rolls');
-      feed.textContent = enemyRolls.map(r => `${r.actor}: ${r.label} ${animations.get(r.actor.toLowerCase())?.id === r.id && Date.now() - animations.get(r.actor.toLowerCase()).startedAt < ROLL_ANIMATION_MS
+      feed.textContent = enemyRolls.map(r => `${r.actor}: ${r.label} ${animations.get(r.actor.toLowerCase())?.id === r.id && Date.now() - animations.get(r.actor.toLowerCase()).startedAt < animations.get(r.actor.toLowerCase()).duration
         ? 'rolling...' : rollDetail(r)}`).join('\n');
       dock.appendChild(feed);
     }

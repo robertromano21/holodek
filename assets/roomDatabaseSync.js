@@ -6,7 +6,7 @@
     return new Map(Object.entries(value).map(([key, room]) => [key, JSON.stringify(room)]));
   }
   function createClient() {
-    let token = null, baseline = null;
+    let token = null, baseline = null, confirmedConsole = null, confirmedRoster = null;
     return {
       prepare(json) {
         const next = entries(json);
@@ -19,8 +19,23 @@
       acknowledge(json, nextToken) {
         baseline = nextToken ? entries(json) : null;
         token = nextToken || null;
+        confirmedConsole = confirmedRoster = null;
       },
-      reset() { baseline = null; token = null; }
+      // A server result is already committed. Use it as the comparison base
+      // instead of uploading its own changes on the next browser action.
+      adopt(json, text, roster) {
+        if (!token) return;
+        baseline = entries(json);
+        confirmedConsole = text ?? null;
+        confirmedRoster = roster ?? null;
+      },
+      matches(payload) {
+        if (!baseline || !token || confirmedConsole === null || confirmedRoster === null ||
+            payload.updatedGameConsole !== confirmedConsole || payload.combatCharactersString !== confirmedRoster) return false;
+        const next = entries(payload.roomNameDatabaseString);
+        return next.size === baseline.size && [...next].every(([key, room]) => baseline.get(key) === room);
+      },
+      reset() { baseline = null; token = null; confirmedConsole = confirmedRoster = null; }
     };
   }
   const api = { createClient };

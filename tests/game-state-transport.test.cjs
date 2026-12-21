@@ -87,6 +87,43 @@ test('1000 visited rooms send only one changed entry; server story changes survi
   assert.deepEqual(client.prepare(JSON.stringify(rooms)).roomDatabaseSync.removed, ['500,0,0']);
 });
 
+test('authoritative server changes are adopted once and an empty patch bypasses the database', () => {
+  const client = RoomDatabaseSync.createClient(), receiver = createRoomDatabaseReceiver();
+  const original = '{"0,0,0":{"name":"Temple"}}';
+  const first = receiver.apply(client.prepare(original), '{}');
+  client.acknowledge(original, first.token);
+  const canonical = '{"0,0,0":{"name":"Temple","objects":["sword"]}}';
+  client.adopt(canonical, 'console', '[]');
+  const patch = client.prepare(canonical);
+  assert.deepEqual(patch.roomDatabaseSync.updates, {});
+  assert.deepEqual(receiver.apply(patch, 'not parsed'), { token: first.token, mode: 'patch', changedRooms: 0 });
+  assert.equal(client.matches({ roomNameDatabaseString: canonical, updatedGameConsole: 'console', combatCharactersString: '[]' }), true);
+  assert.equal(client.matches({ roomNameDatabaseString: original, updatedGameConsole: 'console', combatCharactersString: '[]' }), false);
+  assert.equal(client.matches({ roomNameDatabaseString: canonical, updatedGameConsole: 'changed', combatCharactersString: '[]' }), false);
+  client.reset();
+  assert.equal(client.matches({ roomNameDatabaseString: canonical, updatedGameConsole: 'console', combatCharactersString: '[]' }), false);
+});
+
+test('the browser collects a command receipt immediately when the server signals completion', () => {
+  const first = browser.indexOf('    function readReceipt()');
+  const last = browser.indexOf('    readReceipt();', browser.indexOf('    window._commandReceiptReady = wakeReceipt;', first)) + '    readReceipt();'.length;
+  const requests = [], timers = new Map(); let nextTimer = 0;
+  const context = { window: {}, taskId: 'command-1', receiptTimer: null, pollInFlight: false, pollSettled: false, wakePending: false,
+    clearTimeout: id => timers.delete(id), setTimeout: callback => { timers.set(++nextTimer, callback); return nextTimer; },
+    $: { ajax: request => requests.push(request) }, eventSource: { readyState: 1 }, handlePollResponse() {}, settleReceipt() {}, console: quietConsole };
+  vm.runInNewContext(browser.slice(first, last), context);
+  assert.equal(requests.length, 1);
+  requests[0].complete();
+  assert.equal(timers.size, 1);
+  context.window._commandReceiptReady('old-command');
+  assert.equal(requests.length, 1);
+  context.window._commandReceiptReady('command-1');
+  assert.equal(requests.length, 2);
+  assert.equal(timers.size, 0);
+  context.window._commandReceiptReady('command-1');
+  assert.equal(requests.length, 2, 'Only one receipt request may be in flight.');
+});
+
 test('server restart triggers one full browser resync before the command can proceed', async () => {
   const context = syncContext(); vm.runInNewContext(syncSource, context);
   let receiver = createRoomDatabaseReceiver(), stored = '{}';

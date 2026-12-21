@@ -56,6 +56,13 @@
       "move": "file-competing-record",
       "early": "verify-evidence",
       "late": "recover-part"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"withhold-service\",\"redirect-crew\",\"recover-part\",\"service-withheld\",\"orren vell wants the cistern haul crew to stop treating his independent level tallies as rumor and follow a reliable warning interval, so the western cistern is not left low again.\"]",
+      "genre": "children-of-the-grave",
+      "move": "withhold-service",
+      "early": "redirect-crew",
+      "late": "recover-part"
     }
   ]
 }

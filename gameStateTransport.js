@@ -35,6 +35,7 @@ function createRoomDatabaseReceiver() {
         if (!sync.updates || typeof sync.updates !== 'object' || Array.isArray(sync.updates) || !Array.isArray(sync.removed)) throw new Error('Invalid room database patch.');
         const keys = [...Object.keys(sync.updates), ...sync.removed];
         if (keys.some(key => typeof key !== 'string' || !/^-?\d+,-?\d+,-?\d+$/.test(key))) throw new Error('Invalid room coordinate in patch.');
+        if (!keys.length) return { token, mode: 'patch', changedRooms: 0 };
         const next = { ...JSON.parse(currentJson || '{}') };
         for (const [key, room] of Object.entries(sync.updates)) next[key] = room;
         for (const key of sync.removed) delete next[key];

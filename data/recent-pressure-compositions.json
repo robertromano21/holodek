@@ -54,6 +54,24 @@
       "genre": "children-of-the-grave",
       "subject": "job",
       "summary": "trust from community, advanced by failed-check+downtime+travel+noise, steady over 4, shown by npc-behaviour+rumour+narration, ends in soured-contact and loyalty from party, advanced by rest+downtime+failed-check+travel, stalling over 3, shown by npc-behaviour+narration, ends in lost-ally"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"open-ended\",\"ignores\",[]]",
+      "genre": "children-of-the-grave",
+      "subject": "job",
+      "summary": "no constraint"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"retrieval\",\"ignores\",[[\"evidence\",\"environment\",[\"downtime\",\"failed-check\",\"rest\",\"travel\"],[],4,\"steady\",[\"narration\",\"npc-behaviour\",\"object-change\"],\"new-obstacle\",\"none\",\"none\"]]]",
+      "genre": "children-of-the-grave",
+      "subject": "job",
+      "summary": "evidence from environment, advanced by travel+rest+downtime+failed-check, steady over 4, shown by narration+npc-behaviour+object-change, ends in new-obstacle"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"boss-agenda\",\"punishes-failure\",[[\"heat\",\"antagonist\",[\"failed-check\",\"noise\",\"travel\"],[\"downtime\",\"spending\"],4,\"accelerating\",[\"narration\",\"npc-behaviour\",\"object-change\",\"rumour\"],\"harder-terms\",\"none\",\"none\"],[\"exposure\",\"environment\",[\"downtime\",\"rest\",\"travel\"],[\"spending\"],5,\"stalling\",[\"narration\",\"object-change\"],\"new-obstacle\",\"none\",\"feeds\"]]]",
+      "genre": "children-of-the-grave",
+      "subject": "quest",
+      "summary": "heat from antagonist, advanced by failed-check+noise+travel, accelerating over 4, shown by narration+npc-behaviour+object-change+rumour, ends in harder-terms and exposure from environment, advanced by travel+rest+downtime, stalling over 5, shown by narration+object-change, ends in new-obstacle"
     }
   ]
 }

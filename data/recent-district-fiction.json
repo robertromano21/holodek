@@ -70,6 +70,13 @@
       "cue": "Condensation Runoff Trough",
       "rival": "the leaking split seam",
       "scarcity": "stored wash water"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"cinderwind bell frame\",\"the old mortuary keepers’ mute order\",\"water-hauling time\"]",
+      "genre": "children-of-the-grave",
+      "cue": "Cinderwind Bell Frame",
+      "rival": "the old mortuary keepers’ mute order",
+      "scarcity": "water-hauling time"
     }
   ]
 }

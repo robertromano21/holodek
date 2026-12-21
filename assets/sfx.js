@@ -589,6 +589,28 @@
     }
     if (out.length) sequence(out);
   }
+  // Combat outcomes arrive when the engine commits each action. Play the
+  // exact actors' existing poses and sounds once, even if the later round log
+  // repeats the same hit or miss.
+  let effectsActionId = '', effectsSequence = 0;
+  function combatActionEffects(event) {
+    const active = window.actionDiceState?.active, entry = event.entry;
+    if (active?.id !== event.actionId || active.geoKey !== event.geoKey || !entry?.id) return;
+    const sequence = Number(entry.id.slice(event.actionId.length + 1));
+    if (!entry.id.startsWith(event.actionId + ':') || !Number.isSafeInteger(sequence) || sequence <= 0) return;
+    if (effectsActionId !== event.actionId) { effectsActionId = event.actionId; effectsSequence = 0; }
+    if (sequence <= effectsSequence) return;
+    effectsSequence = sequence;
+    if (entry.kind === 'notice') { combatSounds(entry.text); return; }
+    if (entry.kind !== 'hit' && entry.kind !== 'miss') return;
+    const now = performance.now(), hit = entry.kind === 'hit', dead = hit && entry.state === 'Dead';
+    window.CombatMapPoses?.cue(entry.actor, entry.target, now);
+    window.CharacterMotion3D?.cueAction(entry.actor, 'attack', now);
+    if (hit) window.CharacterMotion3D?.cueAction(entry.target, dead ? 'death' : 'pain', now + 180);
+    voiceSound(entry.actor, 'attack');
+    if (hit) setTimeout(() => voiceSound(entry.target, dead ? 'death' : 'pain'), 180);
+    play(hit ? 'hit' : 'miss', { at: entry.target, delay: 0.18 });
+  }
   function narrativeSounds(text) {
     const t = String(text || '').slice(-1500);
     if (/\b(door|gate|portcullis|hatch|lid)\b[^.]{0,40}\b(open|opens|opened|creaks|swings|unlock)|\b(open|opens|opened|unlock|unlocks|unlocked|push|pushes)\b[^.]{0,30}\b(door|gate|portcullis|hatch|chest|lid)\b/i.test(t)) play('door', { pan: (Math.random() - 0.5) * 0.3 });
@@ -933,8 +955,12 @@
           if (d.sid || d.wav) queueRoomMusic(d);
           if (d.coords && d.ambience) { ambByRoom.set(d.coords, d.ambience); if (d.coords === currentRoomKey()) applyRoomAmbience(d.coords); }
           break;
-        case 'combat_log': combatSounds(d.log); break;
-        case 'realtime_combat_result': combatSounds(d.content || d.combatLog); break;
+        case 'combat_action': combatActionEffects(d); break;
+        case 'combat_log':
+          if (!d.liveEffects) combatSounds(d.log);
+          else if (/\ball monsters have been defeated\b/i.test(d.log) && fresh('victory:' + effectsActionId)) play('quest');
+          break;
+        case 'realtime_combat_result': if (!d.liveEffects) combatSounds(d.content || d.combatLog); break;
         case 'dice_state': {
           const id = d.active?.id || '';
           if (id && id !== lastDiceActive && d.active.kind === 'combat') { play('combat_start'); sightVoices(); }

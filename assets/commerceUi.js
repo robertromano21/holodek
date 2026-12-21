@@ -50,6 +50,14 @@
       if (sameRoom(ctx)) await root.applyRealtimeCombatResult?.(event);
       return event;
     }
+    const nonce = request.nonce || root.crypto?.randomUUID?.() || 'transaction:' + Date.now() + ':' + Math.random().toString(36).slice(2);
+    // Equipment has no displayed price or remote stock to refresh. The local
+    // engine can validate current ownership and the requested slot atomically.
+    if (request.kind === 'equip' || request.kind === 'unequip') {
+      const event = await post('/economy/action', { ...observer(), ...request, currentRevision: true, nonce });
+      if (sameRoom(ctx)) await root.applyRealtimeCombatResult?.(event);
+      return event;
+    }
     const balance = await post('/economy/view', ctx);
     if (balance.economyResult && sameRoom(ctx)) await root.applyRealtimeCombatResult?.(balance.economyResult);
     if (!sameRoom(ctx)) throw Error('The room or game changed.');
@@ -61,8 +69,7 @@
       const current = root.currentDungeon.sceneObjects?.find(item => key(item.name) === key(request.item));
       if (!current || current.x !== placement.x || current.y !== placement.y) throw Error('That object moved. Approach it again before taking it.');
     }
-    const event = await post('/economy/action', { ...(request.kind === 'take' ? ctx : observer()), ...request, revision: balance.revision,
-      nonce: request.nonce || root.crypto?.randomUUID?.() || 'transaction:' + Date.now() + ':' + Math.random().toString(36).slice(2) });
+    const event = await post('/economy/action', { ...(request.kind === 'take' ? ctx : observer()), ...request, revision: balance.revision, nonce });
     if (sameRoom(ctx) && event.itemExperience?.length) root.ObjectDiscovery?.acknowledge?.(root.currentDungeon, event.itemExperience);
     if (sameRoom(ctx)) await root.applyRealtimeCombatResult?.(event);
     return event;

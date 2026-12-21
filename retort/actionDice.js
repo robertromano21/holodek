@@ -2,10 +2,11 @@ const { randomInt, randomUUID } = require('node:crypto');
 
 // One live game is hosted by sharedState today. Keep requests scoped to its current action.
 class ActionDice {
-  constructor({ random = sides => randomInt(1, sides + 1), timeoutMs = 180000, animationMs = 1000 } = {}) {
+  constructor({ random = sides => randomInt(1, sides + 1), timeoutMs = 180000, animationMs } = {}) {
     this.random = random;
     this.timeoutMs = timeoutMs;
-    this.animationMs = animationMs;
+    this.animationMs = animationMs ?? 1000;
+    this.combatAnimationMs = animationMs ?? 300;
     this.active = null;
     this.pending = null;
     this.results = new Map();
@@ -47,6 +48,8 @@ class ActionDice {
       if (!['hit', 'miss', 'notice'].includes(entry.kind)) return false;
       ledger.entries.push({ ...entry, id: `${this.active.id}:${++ledger.sequence}`, round: this.active.round || 1 });
       if (ledger.entries.length > 60) ledger.entries.shift();
+      this.active.broadcast({ type: 'combat_action', actionId: this.active.id, geoKey: this.active.geoKey,
+        entry: ledger.entries.at(-1) });
     }
     this.publish(); return true;
   }
@@ -109,7 +112,8 @@ class ActionDice {
     if (!player) {
       const result = this.makeResult(request);
       this.publish();
-      if (this.animationMs > 0) await new Promise(resolve => setTimeout(resolve, this.animationMs));
+      const animationMs = action.kind === 'combat' ? this.combatAnimationMs : this.animationMs;
+      if (animationMs > 0) await new Promise(resolve => setTimeout(resolve, animationMs));
       await this.waitUntilResumed();
       return this.active===action ? result : null;
     }
