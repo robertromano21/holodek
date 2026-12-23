@@ -7,6 +7,15 @@ const Memory = require('../retort/dialogueMemory');
 const { generateProfiles } = require('../retort/characterProfiles');
 const { generateCharacterDialogue, describeCharacters } = require('../retort/characterDialogue');
 
+test('self-biography names are bound to the resident while real relationships and first-person memories survive',()=>{
+  const profile=P.create({name:'Nyia Dyrag'},'',{personality:'Practical.',voice:'Dry.',history:'Kaelen was a smith by trade. He learned at the old forge from Lysa.',motivation:'Keep the roof safe.'});
+  assert.equal(profile.history,'Nyia Dyrag was a smith by trade. He learned at the old forge from Lysa.');
+  const old={name:'Gieaen Rekrag',type:'monster',hp:8,originProfile:{history:"Born to the dying light, Elara's father was a high priest. She grew up learning to carve.",personality:'Quiet.',voice:'Plain.',motivation:'Preserve the memorial.'}};
+  assert.match(describeCharacters([old],null)[0].background.history,/Gieaen Rekrag's father/);
+  assert.equal(P.bindHistoryName('Lysa was a mentor to my brother. I learned to carve from her.','Nyia Dyrag'),'Lysa was a mentor to my brother. I learned to carve from her.');
+  assert.equal(P.bindSelfIntroduction('I am Kaelen. Lysa taught me to forge.','Nyia Dyrag'),'I am Nyia Dyrag. Lysa taught me to forge.');
+});
+
 test('Mortacia and Suzerain keep their established origins instead of accepting random replacement biographies', () => {
   const mortacia = P.create({ Name: 'Mortacia' }, 'run', { history: 'A farmer who already defeated Arithus.' });
   assert.equal(mortacia.canonical, true); assert.match(mortacia.history, /goddess of death/); assert.match(mortacia.history, /Sepulchra/);

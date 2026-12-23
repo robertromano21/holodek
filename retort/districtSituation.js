@@ -164,7 +164,7 @@ function check(v, ctx) {
   if (!caps.actors.some(a => a.id === v.actor)) bad(issues, '$.actor', caps.actors.map(a => a.id).join('|'), String(v.actor), 'actor must be the id of one of this district\'s residents.');
   str('objective');
   if (!caps.moves.includes(v.move)) bad(issues, '$.move', caps.moves.join('|'), String(v.move), 'move must be one of the moves this setting supports.');
-  else if (!(caps.destinations[v.move] || []).includes(v.moveTarget)) bad(issues, '$.moveTarget', (caps.destinations[v.move] || []).join('|'), String(v.moveTarget), `${v.move} goes to one of: ${(caps.destinations[v.move] || []).join(', ')}.`);
+  else if (!(caps.destinations[v.move] || []).includes(v.moveTarget)) issues.push({ path:'$.moveTarget', choices:caps.destinations[v.move] || [], message:`${v.move} goes to one of: ${(caps.destinations[v.move] || []).join(', ')}.` });
   for (const k of ['signName', 'sign', 'moveText', 'missText', 'lead', 'companionReaction']) str(k);
   named('signName'); named('leadName'); str('leadName');
   for (const [branch, val] of [['early', v.early], ['late', v.late]]) {
@@ -253,7 +253,38 @@ ${recent || '- none yet.'}`;
 async function author($, ctx, { request = require('./generationContracts').request, dir = module.exports.directory } = {}) {
   const work = async agent => {
     if (typeof agent.user === 'function') await agent.user(prompt(ctx, dir));
-    return request(agent, { component: 'district-situation', context: { genre: ctx.caps?.genre }, parameters: parameters(ctx), validate: v => validate(v, ctx, dir) });
+    const schema = parameters(ctx);
+    const local = !!require('./gameModels').profile(agent.model || 'gpt-4.1-mini').local;
+    if (local) {
+      schema.move = { ...schema.move, enum: ctx.caps.moves.flatMap(move => ctx.caps.destinations[move].map(target => move + '|' + target)),
+        description: schema.move.description + ' Choose the move and its valid destination together as one move|target choice.' };
+      delete schema.moveTarget;
+    }
+    return request(agent, { component: 'district-situation', context: { genre: ctx.caps?.genre }, parameters: schema, validate: v => {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return validate(v, ctx, dir);
+      const { typedName } = require('./districtPlan');
+      const out = { ...v, signName: typedName(v.signName), leadName: typedName(v.leadName) };
+      for (const branch of ['early', 'late']) if (v[branch] && typeof v[branch] === 'object')
+        out[branch] = { ...v[branch], verb: typedName(v[branch].verb, { article: false }) };
+      if (local) {
+        if (typeof v.move === 'string' && schema.move.enum.includes(v.move)) [out.move, out.moveTarget] = v.move.split('|');
+        // The display/command labels are new objects. Qualify a colliding label
+        // with its role before committing it so it remains uniquely addressable.
+        const taken = new Set([...(ctx.planNames || []), 'district board', 'district route marker'].map(norm));
+        for (const [record, field, role] of [[out, 'signName', 'sign'], [out, 'leadName', 'lead'],
+          [out.early, 'verb', 'early intervention'], [out.late, 'verb', 'recovery']]) {
+          if (typeof record?.[field] !== 'string' || !record[field].trim()) continue;
+          const original = record[field];
+          if (taken.has(norm(original))) {
+            record[field] = original + ' ' + role;
+            let suffix = 2;
+            while (taken.has(norm(record[field]))) record[field] = original + ' ' + role + ' ' + suffix++;
+          }
+          taken.add(norm(record[field]));
+        }
+      }
+      return validate(out, ctx, dir);
+    } });
   };
   const result = typeof $?.run === 'function' ? await $.run(work, null, { shouldSaveToLog: false }) : await work($);
   if (result?.value === null || result?.value === undefined) throw Object.assign(Error('District situation failed after retries: ' + String(result?.error?.message || 'no accepted answer')), { code: 'DISTRICT_SITUATION_FAILED', cause: result?.error });

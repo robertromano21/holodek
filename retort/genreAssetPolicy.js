@@ -140,4 +140,177 @@ async function generateTiles($, { roomDesc, puzzleDesc, requiredTypes = [] }) {
   }
   return tiles;
 }
-module.exports = { VERSION, catalog, directive, replacement, restrictScene, scopeBlueprint, enforceDungeon, generateTiles };
+
+const CLASSICAL_MODULES = Object.freeze([
+  'portico', 'colonnade', 'vaulted_bay', 'rotunda_section', 'sanctuary', 'shrine', 'courtyard', 'terrace',
+  'raised_gallery', 'staircase', 'cloister', 'apsidal_chapel', 'switchback_stair', 'split_raised_gallery',
+  'temple', 'basilica', 'rotunda', 'bathhouse', 'castle', 'catacomb', 'ruins', 'forum', 'domus', 'villa',
+  'warehouse', 'insula', 'infrastructure'
+]);
+const CLASSICAL_ROLES = Object.freeze(['hall', 'chapel', 'sanctum', 'shrine', 'rotunda', 'courtyard', 'chamber', 'gallery', 'crypt', 'keep']);
+const SCOPED_ROLES = Object.freeze(['hall', 'courtyard', 'chamber', 'gallery', 'rotunda', 'keep']);
+const RADIAL_GENRES = new Set(['sci-fi', 'steampunk', 'cosmic-horror', 'underwater', 'solarpunk', 'modern', 'dieselpunk']);
+
+function architecturalSuite(room = {}, setting = current()) {
+  const c = catalog(room, setting);
+  const styleProfile = Architecture.STYLES[c.genre] || null;
+  const Mosaics = require('../assets/mosaicDesigns');
+  const Carvings = require('../assets/stoneCarvings');
+  const DesignCatalog = require('../assets/designCatalog');
+  const FrescoDesigns = require('../assets/frescoDesigns');
+  const text = [room?.source?.roomName, room?.roomName, room?.source?.description, room?.description, room?.architecture, room?.biome, c.genre].filter(Boolean).join(' ');
+  const tradition = FrescoDesigns.tradition(text);
+  const themeKey = DesignCatalog.themeFor(text);
+  const themeOrnaments = DesignCatalog.THEMES?.[themeKey]?.ornaments || [];
+  const modules = c.classical
+    ? [...CLASSICAL_MODULES]
+    : unique([...(c.modules || []), ...(RADIAL_GENRES.has(c.genre) ? ['rotunda_section'] : [])]);
+  const roomRoles = c.classical ? [...CLASSICAL_ROLES] : [...SCOPED_ROLES];
+  const mosaicPatterns = unique([...(Mosaics.forTradition(tradition) || []), ...(Mosaics.patterns || [])]);
+  const carvingStyles = unique([...themeOrnaments, ...(DesignCatalog.ORNAMENTS || [])]);
+  return {
+    version: VERSION,
+    genre: c.genre,
+    genres: c.genres,
+    classical: c.classical,
+    strict: c.strict,
+    roofs: c.roofs,
+    columns: c.columns,
+    roomShapes: ['hall', 'round', 'irregular'],
+    roomRoles,
+    modules,
+    wallStyles: c.wallStyles,
+    floorTreatments: c.floorTreatments,
+    textures: c.textures,
+    styleProfile: styleProfile ? {
+      label: styleProfile.label,
+      wall: styleProfile.wall || null,
+      floor: styleProfile.floor || null,
+      ceiling: styleProfile.ceiling || null,
+      door: styleProfile.door || null,
+      window: styleProfile.window || null,
+      trim: styleProfile.trim || null,
+      shapes: styleProfile.shapes || [],
+      props: styleProfile.props || []
+    } : null,
+    ornamentVocabulary: {
+      tradition,
+      theme: themeKey,
+      kinds: ['mosaic', 'relief', 'fresco', 'inscription', 'molding'],
+      surfaces: ['floor', 'wall'],
+      mosaicPatterns,
+      mosaicShapes: [...(Mosaics.shapes || ['rectangle', 'circle', 'hexagon', 'octagon'])],
+      carvingStyles,
+      carvingBorders: [...(Carvings.borders || [])],
+      weaves: [...(DesignCatalog.WEAVES || ['single', 'alternating', 'interlaced', 'bordered'])],
+      pigments: ['vermilion', 'lapis', 'verdigris', 'ochre'],
+      genreProps: c.shapes.filter(s => s.startsWith('g_')).slice(0, 12)
+    }
+  };
+}
+
+
+const MONUMENTAL_ARCHITECTURES = new Set([
+  'temple', 'palace', 'castle', 'crypt', 'library', 'forum', 'basilica',
+  'rotunda', 'bathhouse', 'cathedral', 'shrine', 'sanctum', 'sanctuary', 'mausoleum'
+]);
+const ENCLOSED_BUILT_ARCHITECTURES = new Set([
+  'temple', 'palace', 'castle', 'crypt', 'library', 'dungeon', 'forum',
+  'basilica', 'rotunda', 'bathhouse', 'cathedral', 'shrine', 'sanctum', 'sanctuary', 'mausoleum'
+]);
+const GRAND_ROOM_ROLES = new Set(['hall', 'sanctum', 'rotunda', 'throne', 'nave', 'court', 'ballroom', 'sanctuary']);
+const COMPACT_ROOM_ROLES = new Set(['crypt', 'cell', 'alcove', 'service', 'storage', 'vestibule']);
+
+function classifyRoomTier(room = {}, idx = 0, anchors = null) {
+  const w = Number(room.w) || 10;
+  const h = Number(room.h) || 10;
+  const area = w * h;
+  const role = String(room.role || 'chamber').toLowerCase();
+  const isDest = Number.isInteger(anchors?.destinationIndex) && idx === anchors.destinationIndex;
+  const isApproach = Number.isInteger(anchors?.approachIndex) && idx === anchors.approachIndex;
+  const isEntrance = Number.isInteger(anchors?.entranceIndex) && idx === anchors.entranceIndex;
+  if (isDest || isApproach || area >= 220 || (GRAND_ROOM_ROLES.has(role) && area >= 120)) return 'grand';
+  if (isEntrance || (!COMPACT_ROOM_ROLES.has(role) && area >= 80)) return 'medium';
+  return 'compact';
+}
+
+function suiteAssetQuotas({ suite = null, sceneSpec = {}, rooms = [], anchors = null, indoor = true, architecture = null, biome = null, size = 'medium', naturalUnderground = false } = {}) {
+  const resolvedSuite = suite || architecturalSuite(sceneSpec);
+  const approved = catalog(sceneSpec);
+  const arch = String(architecture || sceneSpec?.architecture || biome || sceneSpec?.biome || '').toLowerCase();
+  const vocabKinds = Array.isArray(resolvedSuite?.ornamentVocabulary?.kinds) && resolvedSuite.ornamentVocabulary.kinds.length
+    ? resolvedSuite.ornamentVocabulary.kinds
+    : ['mosaic', 'relief', 'fresco', 'inscription', 'molding'];
+  const kindSet = new Set(vocabKinds);
+  const isNatural = naturalUnderground || ['cave', 'mine', 'ice_cave', 'lava_tube'].includes(arch);
+
+  const perRoom = (Array.isArray(rooms) ? rooms : []).map((r, i) => {
+    const tier = classifyRoomTier(r, i, anchors);
+    const min = tier === 'grand' ? 1 : (tier === 'medium' && i === (anchors?.entranceIndex ?? 0) ? 1 : 0);
+    const target = tier === 'grand' ? 2 : 1;
+    return { roomIndex: i, role: r.role || 'chamber', tier, area: (Number(r.w) || 10) * (Number(r.h) || 10), min, target };
+  });
+
+  const roomCount = perRoom.length;
+  const hasGrandOrMedium = perRoom.some(r => r.tier === 'grand' || r.tier === 'medium');
+  let minOrnaments = 0;
+  let maxOrnaments = 0;
+  if (!isNatural) {
+    if (indoor) {
+      if (roomCount <= 2) { minOrnaments = Math.max(2, roomCount); maxOrnaments = 4; }
+      else if (roomCount <= 4) { minOrnaments = 4; maxOrnaments = 6; }
+      else { minOrnaments = Math.min(6, Math.max(4, Math.ceil(roomCount * 0.75))); maxOrnaments = Math.min(9, Math.max(6, roomCount + 2)); }
+    } else {
+      minOrnaments = 1; maxOrnaments = 3;
+    }
+  }
+
+  const minimums = {};
+  if (!isNatural && indoor && roomCount >= 3 && minOrnaments >= 4) {
+    if (kindSet.has('mosaic')) minimums.mosaic = 1;
+    if (kindSet.has('fresco') && hasGrandOrMedium) minimums.fresco = 1;
+    if (kindSet.has('relief') || kindSet.has('molding') || kindSet.has('inscription')) minimums.stoneworkOrEpigraphic = 1;
+  } else if (!isNatural && indoor && roomCount >= 2 && minOrnaments >= 3) {
+    if (kindSet.has('mosaic')) minimums.mosaic = 1;
+  }
+
+  const requiredRooms = [];
+  if (!isNatural && indoor && roomCount >= 3) {
+    const destIdx = Number.isInteger(anchors?.destinationIndex) ? anchors.destinationIndex : null;
+    if (destIdx !== null && destIdx >= 0 && destIdx < roomCount) requiredRooms.push(destIdx);
+    const appIdx = Number.isInteger(anchors?.approachIndex) ? anchors.approachIndex : null;
+    if (appIdx !== null && appIdx >= 0 && appIdx < roomCount && appIdx !== destIdx && minOrnaments >= 4) {
+      requiredRooms.push(appIdx);
+    }
+  }
+
+  const minDistinctCategories = (!isNatural && indoor && roomCount >= 3 && minOrnaments >= 4)
+    ? (roomCount >= 5 && minOrnaments >= 5 ? 4 : 3)
+    : (roomCount >= 2 && minOrnaments >= 3 ? 2 : 1);
+
+  const statueAllowed = (!approved.strict || approved.classical) && !isNatural && MONUMENTAL_ARCHITECTURES.has(arch);
+  const sizeStr = String(size || 'medium').toLowerCase();
+  const statueMin = statueAllowed ? 1 : 0;
+  const statueTarget = statueAllowed ? (sizeStr === 'large' || roomCount >= 6 ? 2 : 1) : 0;
+
+  return {
+    genre: resolvedSuite.genre,
+    architecture: arch || null,
+    indoor: !!indoor,
+    naturalUnderground: isNatural,
+    ornaments: {
+      min: minOrnaments,
+      max: maxOrnaments,
+      minimums,
+      minDistinctCategories,
+      requiredRooms,
+      perRoom
+    },
+    landmarks: {
+      statues: { min: statueMin, target: statueTarget },
+      forbidOutdoorTrees: !!indoor && ENCLOSED_BUILT_ARCHITECTURES.has(arch)
+    }
+  };
+}
+
+module.exports = { VERSION, catalog, architecturalSuite, suiteAssetQuotas, directive, replacement, restrictScene, scopeBlueprint, enforceDungeon, generateTiles };

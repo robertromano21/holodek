@@ -38,6 +38,25 @@ test('straight quotes and explicit speaker attribution separate narration',()=>{
   assert.equal(I.spokenLine('Orvek says, "Wait here." He points to the door. "I will return."',name),'Wait here. I will return.');
   assert.equal(I.spokenLine('"Wait here," he says.',name),'Wait here,');
 });
+test('a bound speech label is removed without changing the character’s spoken introduction',()=>{
+  const words='Hello, traveler. I am Arthus.';
+  for(const raw of [`Arthus: "${words}"`,`Arthus: ${words}`,`"Arthus: "${words}""`,`\u201cArthus: ${words}\u201d`])
+    assert.equal(I.spokenLine(raw,'Arthus'),words);
+  assert.equal(I.spokenLine('Arthos: "I am Arthos."','Arthus'),'Arthos: "I am Arthos."');
+  assert.equal(I.spokenLine('I know Arthus: he is a trader.','Arthus'),'I know Arthus: he is a trader.');
+  const replies=I.sanitizeReplies([{speaker:'Arthus',lines:[`Arthus: "${words}"`]}],['Arthus']);
+  assert.deepEqual(replies,[{speaker:'Arthus',lines:[words]}]);
+});
+test('a redundant label inside tagged or attributed speech does not survive in prose or subtitles',()=>{
+  const words='The path is closed. I am Arthos.';
+  const tagged=`Arthos folds their arms. "[[SPEECH:"Arthos"]]Arthos: "${words}"[[/SPEECH]]"`;
+  const parsed=I.extractDialogue(tagged,['Arthos','Arthus']);
+  assert.equal(parsed.content,`Arthos folds their arms. "${words}"`);
+  assert.deepEqual(parsed.dialogue.map(row=>[row.speaker,row.line]),[['Arthos',words]]);
+  const attributed=I.extractDialogue(`Arthos says, "Arthos: ${words}"`,['Arthos']);
+  assert.equal(attributed.content,`Arthos says, "${words}"`);
+  assert.equal(attributed.dialogue[0].line,words);
+});
 test('nested and escaped quotations inside spoken passages survive extraction',()=>{
   const nested='\u201cShe called it \u201cthe gate\u201d yesterday.\u201d He points. \u201cI agree.\u201d';
   assert.equal(I.spokenLine(nested,name),'She called it \u201cthe gate\u201d yesterday. I agree.');
@@ -109,6 +128,13 @@ test('social actions receive only actual spoken consent while gestures stay visi
 test('correct unquoted live speech still follows the normal labelled pipeline',async()=>{
   const {result}=await generate('I can compare the next section of the wall.');
   assert.equal(I.extractDialogue(result.content,[name]).dialogue[0].line,'I can compare the next section of the wall.');
+});
+test('the normal live speech compiler removes the redundant speaker label before packaging',async()=>{
+  const {result}=await generate(`${name}: "I can help you."`);
+  const parsed=I.extractDialogue(result.content,[name]);
+  assert.equal(parsed.dialogue[0].line,'I can help you.');
+  assert.match(parsed.content,/Orvek Flintwake taps the stone\. "I can help you\."/);
+  assert.doesNotMatch(parsed.content,/Orvek Flintwake:/);
 });
 test('long authored speech is preserved without a length rejection, truncation or extra model request',async()=>{
   const long='I can help you compare the inscriptions. '.repeat(150).trim();

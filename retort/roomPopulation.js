@@ -1,4 +1,5 @@
 const Inhabitants = require('../assets/dungeonInhabitants');
+const Profiles = require('../assets/characterProfiles');
 const Memory = require('./dialogueMemory');
 const MonsterConsoleSync = require('./monsterConsoleSync');
 const Discovery = require('../assets/outdoorDiscovery');
@@ -228,13 +229,17 @@ function createPopulationService(state) {
       const speakers = group.members.map(name => population.actors[name]).filter(a => a?.status === 'present' && a.encounteredAt > 0 &&
         (!population.serviceProviders?.includes(a.name)||a.servicesAcceptedAt) &&
         Inhabitants.dialogueReach(dungeon, speakerActor(a), player).canSpeak);
-      if (!deferIntroductions || group.introPlayed) candidates.push(...speakers.filter(a=>a.dialogueIndex<a.dialogue.length));
+      const introduced=resident=>group.introPlayed&&(!Array.isArray(group.introducedNames)||group.introducedNames.includes(resident.name));
+      if (!deferIntroductions || group.introPlayed) candidates.push(...speakers.filter(a=>(!deferIntroductions||introduced(a))&&a.dialogueIndex<a.dialogue.length));
       // Seeing a resident is not a conversation. Keep its introduction unspent until approached.
       if (!speakers.length) continue;
       if (dialogue.length>=2) continue;
-      if (!group.introPlayed) {
+      if (!group.introPlayed||deferIntroductions&&speakers.some(a=>!introduced(a))) {
         if (deferIntroductions) {
-          if (encounters.length < 2) encounters.push({ groupId: group.id, names: speakers.map(a => a.name) });
+          if (encounters.length < 2) {
+            const names=speakers.filter(a=>!introduced(a)).map(a=>a.name);
+            encounters.push({ groupId: group.id, names, ...(names.length<speakers.length?{present:speakers.map(a=>a.name)}:{}) });
+          }
           continue;
         }
         const speaker = speakers[0];
@@ -261,12 +266,23 @@ function createPopulationService(state) {
         population.companions?.[a.name]?.dialogueIndex < (population.companions?.[a.name]?.dialogue?.length || 0) &&
         Inhabitants.dialogueReach(dungeon, a, player).canSpeak);
       candidates.push(...companions.map(a=>population.companions[a.name]));
-      const cache=candidates.sort((a,b)=>(a.lastSpokeAt || 0)-(b.lastSpokeAt || 0) || a.name.localeCompare(b.name))[0];
+      for (const record of candidates) {
+        const guided=record.profile?.conversationTopics?.length||record.conversationTopics?.length||Profiles.needsPersonalTopics(record);
+        const recent=Inhabitants.recentSpeech(record);
+        while (record.dialogueIndex<record.dialogue.length) {
+          const pending=population.questIntroduction?.status==='pending'&&population.questIntroduction.speaker===record.name&&record.dialogueIndex===0;
+          const line=record.dialogue[record.dialogueIndex];
+          if(pending||!Profiles.dialogueScaffold(line)&&!Inhabitants.speechRepeats(line,recent)&&(!guided||!Profiles.atmosphericRemark(line)))break;
+          record.dialogueIndex++;persistentChange=true;
+        }
+      }
+      const cache=candidates.filter(a=>a.dialogueIndex<a.dialogue.length).sort((a,b)=>(a.lastSpokeAt || 0)-(b.lastSpokeAt || 0) || a.name.localeCompare(b.name))[0];
       if (cache && !dialogue.length) {
         dialogue.push({speaker:cache.name,line:cache.dialogue[cache.dialogueIndex++],kind:'canned'});
       }
     }
     if (dialogue.length) {
+      for(const row of dialogue)row.line=Inhabitants.spokenLine(row.line,row.speaker);
       population.lastCannedSpeechAt = Date.now();
       Inhabitants.noteSpoken(population,dialogue);
       if (state.getDialogueMemory) Memory.rememberDialogue(state, population, dialogue, 'canned');

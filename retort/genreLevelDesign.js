@@ -85,4 +85,15 @@ function directive(profile) {
     'Adapt to saved room facts and available approved assets; this is architectural direction, not a compulsory room story or new quest.';
 }
 
-module.exports = { VERSION, PROFILES, select, forRoom, plan, directive };
+
+function suiteProfile(room = {}, { setting = require('./settingLayer').current(), seed = '' } = {}) {
+  const kit = require('../assets/genreKits').resolve(room, setting || null);
+  const genre = (kit && PROFILES[kit.genre]) ? kit.genre : (room?.genre && PROFILES[room.genre] ? room.genre : 'fantasy');
+  return select(genre, {
+    seed: seed || room.generation?.seed || room.seed || setting?.worldSeed || '',
+    geoKey: room.geoKey || room.roomKey || room.generation?.roomKey || '',
+    name: room.source?.roomName || room.roomName || room.name || ''
+  });
+}
+
+module.exports = { VERSION, PROFILES, select, forRoom, suiteProfile, plan, directive };

@@ -255,8 +255,19 @@
     const text = (typeof feature === 'string' ? feature :
       [feature?.type, feature?.label, feature?.name, feature?.sceneLandmark?.label].filter(Boolean).join(' '))
       .toLowerCase().replace(/_/g, ' ');
-    return /\b(dials?|buttons?|levers?|instruction plaques?|reading cabinets?)\b/.test(text) ||
-      p.controls?.some(c=>text.includes(c.label.toLowerCase())) || !!p.outputLabel && text.includes(p.outputLabel.toLowerCase());
+    const mechanismWord = /\b(dials?|buttons?|levers?|instruction plaques?|reading cabinets?)\b/.test(text);
+    if (mechanismWord) return true;
+    const isFreestandingStatue = typeof feature === 'object' && feature !== null && (
+      feature.shape === 'statue' ||
+      feature.prim?.shape === 'statue' ||
+      feature.assembly?.kit === 'statue' ||
+      feature.sceneLandmark?.prim?.shape === 'statue' ||
+      feature.sceneLandmark?.assembly?.kit === 'statue' ||
+      feature.spriteSpec?.voxelShape === 'statue' ||
+      !!feature.sculpture
+    );
+    if (isFreestandingStatue) return false;
+    return p.controls?.some(c=>text.includes(c.label.toLowerCase())) || !!p.outputLabel && text.includes(p.outputLabel.toLowerCase());
   }
   function enrichSceneSpec(spec) {
     if (!spec?.puzzleMechanism) return null;
@@ -327,6 +338,35 @@
     }
     return { cells, physicalPuzzle: { ...e, state: JSON.parse(JSON.stringify(state)) } };
   }
+  // Predict the same deterministic control transition used on the server.
+  // The authoritative geometry stamp and room database stay unchanged until acknowledgement.
+  function previewAction(dungeon, input, actor) {
+    const before = dungeon?.physicalPuzzle;
+    if (!before || before.state.status === 'complete' || !actor) return null;
+    const action = intent(input, before.definition);
+    if (!action || action.inspect || action.invalid) return null;
+    const fixture = before.fixtures.find(f => f.id === action.controlId);
+    if (!fixture || !inReach(dungeon, actor, fixture)) return null;
+    const next = step(before.definition, before.state, action.controlId, action.value);
+    const delta = applyVisualState(dungeon, next), originals = {};
+    for (const key of Object.keys(delta.cells)) originals[key] = dungeon.cells[key];
+    Motion.begin(dungeon, before, delta.physicalPuzzle);
+    Object.assign(dungeon.cells, delta.cells);
+    dungeon.physicalPuzzle = delta.physicalPuzzle;
+    delete dungeon._lodCache;
+    return {
+      delta,
+      rollback() {
+        // A server delta replaces the predicted object, even when its revision matches.
+        if (dungeon.physicalPuzzle !== delta.physicalPuzzle) return false;
+        Object.assign(dungeon.cells, originals);
+        dungeon.physicalPuzzle = before;
+        Motion.clear(dungeon);
+        delete dungeon._lodCache;
+        return true;
+      }
+    };
+  }
   function install(dungeon, spec = {}) {
     if (dungeon.physicalPuzzle) return { status: 'existing', id: dungeon.physicalPuzzle.definition.id };
     if (!spec.puzzleMechanism) return { status: 'skipped', reason: 'no-physical-design' };
@@ -337,19 +377,39 @@
     if (!validState(p, state)) throw Error('Invalid saved puzzle state.');
     const { width: w, height: h } = dungeon.layout || {};
     if (!(w > 6 && h > 6 && w <= 512 && h <= 512) || !dungeon.start) throw Error('Invalid puzzle room layout.');
+    let spatialAnchors = dungeon.spatialAnchors || null;
+    if (!spatialAnchors && typeof require === 'function') {
+      try { spatialAnchors = require('../retort/blueprintSpatialComposition').resolveSpatialAnchors(dungeon); } catch {}
+    }
+    const primaryRoute = spatialAnchors?.indoor && (spatialAnchors.approachIndex !== spatialAnchors.entranceIndex ||
+      spatialAnchors.destinationIndex !== spatialAnchors.entranceIndex);
+    const reservedRoute = new Set(primaryRoute ? spatialAnchors.sightline?.aisleCells || [] : []);
     const reach = reachable(dungeon), candidates = [], occupied = new Set((dungeon.sceneObjects || []).map(o => `${o.x},${o.y}`));
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
       const k = `${x},${y}`, c = dungeon.cells[k], d = Math.hypot(x - dungeon.start.x, y - dungeon.start.y);
-      if (d < 3 || !reach.seen[x + y * w] || c.tile !== 'floor' || c.feature || c.interactable || c.navigationReserved || c.exit || c.door || occupied.has(k)) continue;
+      if (d < 3 || !reach.seen[x + y * w] || c.tile !== 'floor' || c.feature || c.interactable || c.navigationReserved || c.exit || c.door || occupied.has(k) || reservedRoute.has(k)) continue;
       if (Number.isFinite(c.ceilHeight) && c.ceilHeight - (c.floorHeight || 0) < 1.35) continue;
       const ns = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => dungeon.cells[`${x + dx},${y + dy}`]);
       if (ns.some(n => n?.exit || n?.door) || ns.filter(floor).length < 2) continue;
       candidates.push({ x, y, key: k, d });
     }
-    candidates.sort((a, b) => a.d - b.d);
+    const threshold = spatialAnchors && spatialAnchors.threshold ? spatialAnchors.threshold : null;
+    const approachCenter = spatialAnchors && spatialAnchors.approachCenter ? spatialAnchors.approachCenter : dungeon.start;
+    const centerAisle = new Set(Array.isArray(spatialAnchors?.centerAisleKeys) ? spatialAnchors.centerAisleKeys : []);
+    if (threshold) {
+      for (const c of candidates) {
+        const dt = Math.hypot(c.x - threshold.x, c.y - threshold.y);
+        const da = Math.hypot(c.x - approachCenter.x, c.y - approachCenter.y);
+        c.thresholdScore = dt + da * 0.2 + (centerAisle.has(c.key) ? 4 : 0);
+      }
+    }
+    const byStart = candidates.slice().sort((a, b) => a.d - b.d);
+    const anchorQueue = threshold
+      ? [...candidates.slice().sort((a, b) => a.thresholdScore - b.thresholdScore).slice(0, 32), ...byStart.slice(0, 16)]
+      : byStart.slice(0, 32);
     const count = p.controls.length + 2;
     let chosen = null;
-    for (const anchor of candidates.slice(0, 32)) {
+    for (const anchor of anchorQueue) {
       const templates={row:[[-3,0],[-1,0],[1,0],[3,0],[-1,2],[1,2]],arc:[[-3,1],[-2,-1],[0,-2],[2,-1],[-1,2],[2,2]],
         opposed:[[-2,-2],[2,-2],[-2,1],[2,1],[0,-3],[0,3]],staggered:[[-2,-2],[0,-1],[2,0],[-2,1],[0,2],[2,3]]};
       const pattern=templates[p.arrangement] || templates.staggered,quarter=parseInt(hash(p.id),16)%4;
@@ -383,7 +443,7 @@
           if (keys.some(k => {
             const c = dungeon.cells[k];
             return !c || !['wall', 'floor'].includes(c.tile) || c.feature || c.architectureRole || c.exteriorRole || c.roof ||
-              c.interactable || c.navigationReserved || c.exit || c.door || c.blocked || c.obstacle || occupied.has(k) ||
+              c.interactable || c.navigationReserved || c.exit || c.door || c.blocked || c.obstacle || occupied.has(k) || reservedRoute.has(k) ||
               c.tile === 'floor' && Math.abs((c.floorHeight || 0) - z) > .75;
           })) continue;
           const saved = keys.map(k => dungeon.cells[k]);
@@ -397,9 +457,18 @@
     if (!chosen) throw Error('No connected, reachable site for every puzzle component. No incomplete puzzle was built.');
     dungeon.tiles ||= {};
     const material=p.material || 'metal',palette=dungeon.visualStyle?.palette || {};
+    let orderedChosen = chosen;
+    if (threshold && chosen.length === count) {
+      const pool = chosen.slice();
+      pool.sort((a, b) => Math.hypot(a.x - threshold.x, a.y - threshold.y) - Math.hypot(b.x - threshold.x, b.y - threshold.y));
+      const receiverCell = pool.shift();
+      pool.sort((a, b) => Math.hypot(a.x - approachCenter.x, a.y - approachCenter.y) - Math.hypot(b.x - approachCenter.x, b.y - approachCenter.y));
+      const plaqueCell = pool.shift();
+      orderedChosen = [...pool, plaqueCell, receiverCell];
+    }
     const fixtures = [...p.controls, { id: 'plaque', label: 'instruction plaque' }, { id: 'receiver', label: receiverLabel(p) }].map((c, i) => {
       const height = c.id === 'plaque' || c.id === 'receiver' ? 1 : ['channels','interlock','harmonics'].includes(p.kind) ? 1.15 : p.kind === 'alignment' ? 1.05 : .95;
-      const f = { id: c.id, label: c.label, key: chosen[i].key, width: .7, height, tiles: [] };
+      const f = { id: c.id, label: c.label, key: orderedChosen[i].key, width: .7, height, tiles: [] };
       f.palette={primary:palette.primary || '#42555d',secondary:palette.secondary || '#be955c',highlight:'#ffe2a0',shadow:palette.shadow || '#283539'};
       f.axis = fixtureAxis(dungeon, f);
       const sculpture=Sculptures.normalize(p.sculptures?.find(s=>s.deity)||{label:receiverLabel(p),pose:'offering',head:'bare',robe:'pleated',attribute:'none',form:'wraith'});
@@ -425,7 +494,13 @@
     const proof = verify(dungeon);
     if (!proof.valid) throw Error('Physical puzzle construction failed verification.');
     dungeon.physicalPuzzle.buildProof = proof;
-    return { status: 'built', id: p.id, kind: p.kind, ...proof };
+    if (threshold) dungeon.physicalPuzzle.thresholdAnchor = threshold;
+    if (typeof require === 'function') {
+      try {
+        dungeon.physicalPuzzle.thresholdProof = require('../retort/blueprintSpatialComposition').validatePuzzleThreshold(dungeon);
+      } catch {}
+    }
+    return { status: 'built', id: p.id, kind: p.kind, ...proof, ...(dungeon.physicalPuzzle.thresholdProof ? { thresholdValid: dungeon.physicalPuzzle.thresholdProof.valid } : {}) };
   }
   function inReach(dungeon, actor, fixture) {
     if (!actor || !Number.isFinite(actor.x) || !Number.isFinite(actor.y) || !fixture) return false;
@@ -471,6 +546,6 @@
   }
   const HINT_POLICY = 'PUZZLE HINT DISCIPLINE: Companions are observers, not omniscient walkthroughs. Never volunteer the solution, button order, target dial positions or a full action sequence, even from recalled private solution metadata. When explicitly asked for a hint, offer one observation about the visible clue or the mechanism\'s feedback, then let the player decide and try. Do not invent invisible ritual steps, mandatory words or philosophical intentions. Only a server-verified mechanism transition can complete a physical puzzle; narration cannot change its controls or give its reward. Ordinary use is reliable and retryable, never a limited Search attempt or a random failure roll.';
   return { VERSION, KINDS, compile, matchesDefinition, fallback, clue, prose, initialState, validState, solved, step, command, intent, install, verify, inReach,
-    applyVisualState, visualSpec, feedback, HINT_POLICY, enrichSceneSpec, isReservedScenery,findSolution,receiver,receiverLabel,toolbox:Modules.toolbox,
+    applyVisualState, previewAction, visualSpec, feedback, HINT_POLICY, enrichSceneSpec, isReservedScenery,findSolution,receiver,receiverLabel,toolbox:Modules.toolbox,
     beginMotion:Motion.begin, motionActive:Motion.active, svg };
 });

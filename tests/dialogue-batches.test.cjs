@@ -9,6 +9,7 @@ const Campaign = require('../retort/campaignMemory');
 const Memory = require('../retort/dialogueMemory');
 const Journey = require('../retort/journeyMemory');
 const Grounding = require('../retort/dialogueGrounding');
+const Profiles = require('../assets/characterProfiles');
 const edran = require('./fixtures/edran-dialogue.cjs');
 const { describeCharacters, generateCharacterDialogue } = require('../retort/characterDialogue');
 const { createPopulationService } = require('../retort/roomPopulation');
@@ -82,6 +83,32 @@ test('spoken-cache cursor is preserved while unread repeats and stale paired exc
   assert.deepEqual(f.population.companions.Noria.dialogue, [first, fresh]);
   assert.deepEqual(f.population.dialogueQueue, []);
   assert.equal(f.ledger.records.length, 0, 'Dedup history does not fabricate performed campaign events.');
+});
+
+test('personal topic work isolates sensory-led biographies and preserves exact speaker identity',async()=>{
+  const characters=[{name:'Oria Vane',job:'Herbalist',personality:'Measured and introspective.',background:{voice:'Oria Vane',motivation:'The smell of rot is returning to the crypts.'},previous:['The rot smells worse today.']},
+    {name:'Kaelen Drift',job:'Restorer',personality:'Dry and practical.',background:{voice:'Kaelen Drift',motivation:'The arch groans every time someone enters the main hall, making a sound like a heart beating in pain.'},previous:['The noise is too loud.']}];
+  assert.ok(characters.every(Profiles.needsPersonalTopics));
+  assert.ok(Profiles.atmosphericRemark('I know it should not be this loud. If I stop now, the sound might stop.'));
+  assert.ok(Profiles.atmosphericRemark("Hmm, the rot smell's coming back harder this cycle. It must be settling through the stone cracks now."));
+  assert.deepEqual(I.sanitizeReplies([{speaker:'Oria Vane',lines:['Different thought:','encounterId','My mentor was always kind.']}],['Oria Vane']),[{speaker:'Oria Vane',lines:['My mentor was always kind.']}]);
+  assert.equal(Profiles.atmosphericRemark('I miss the sound of my sister singing.'),false);
+  const a=agent({people:[{name:'Oria Vane',remarks:[{topic:'relationship',subject:'A promise to her mentor',words:'My mentor taught me to share what I know.'},{topic:'pleasure',subject:'The sound of the wind',words:'The wind is making a strange noise again.'},{topic:'opinion',subject:'Fair prices',words:'I never charge a hungry customer.'}]},
+    {name:'Kaelen Drift',remarks:[{topic:'pride',subject:'Learning patience',words:'My apprentice is more patient than I am.'},{topic:'humor',subject:'Bad advice',words:'Give me an honest mistake over a clever excuse.'},{topic:'ambition',subject:'Learning to dance',words:'I want to learn to dance before I forget how to laugh.'}]}]});
+  const replies=await Grounding.authorTopics(a,characters,{geoKey:'0,0,0'});
+  assert.equal(a.requests.length,1);assert.deepEqual(replies.map(row=>row.speaker),['Oria Vane','Kaelen Drift']);
+  assert.doesNotMatch(a.prompts.join('\n'),/smell of rot|arch groans|strange noise/);
+  assert.equal(replies[0].conversationTopics.length,2);assert.equal(replies[0].lines.length,2);
+  const f=fixture();f.actors.push({name:'Oria Vane',type:'npc',hp:10});
+  I.applyReplies(f.population,replies,f.actors);
+  assert.deepEqual(f.population.companions['Oria Vane'].profile.conversationTopics,replies[0].conversationTopics);
+  assert.ok(!Profiles.needsPersonalTopics(f.population.companions['Oria Vane']));
+});
+
+test('an idle reply cannot replay a full encounter speech with a new trailing sentence',()=>{
+  const spoken="Hmm, the rot smell's coming back harder this cycle. It must be settling through the stone cracks now.";
+  assert.ok(I.speechRepeats(spoken+" You'd be wise to check the eastern arch.",[spoken]));
+  assert.equal(I.speechRepeats('My sister and I used to argue about fair prices.',[spoken]),false);
 });
 
 test('live and queued dialogue retain individual voices without the added public-lore directive', () => {

@@ -127,10 +127,35 @@ There is no HUD and no counter in the world. Never make it unwinnable: a missed 
 Recent districts in other sessions. Avoid repeating these exactly:
 ${recent || '- none yet.'}`;
 }
+function typedName(value, { article = true } = {}) {
+  if (typeof value !== 'string') return value;
+  let text = value.trim().replace(/[\u201c\u201d"]/g, '').replace(/[^\p{L}\p{N}\s'\u2019-]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  if (article) text = text.replace(/^the\s+/i, '').trim();
+  return text;
+}
+function assembleFixedSyntax(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
+  const out = { ...v };
+  for (const k of COMMAND_NAMES) {
+    if (typeof out[k] === 'string') {
+      out[k] = typedName(out[k]);
+    }
+  }
+  if (typeof out.issue === 'string') out.issue = out.issue.trim().replace(/[.!?"“”]+$/g, '').trim();
+  if (Array.isArray(out.actions)) {
+    out.actions = out.actions.map(a => {
+      if (typeof a !== 'string') return a;
+      let s = typedName(a, { article: false });
+      if (s && !/\sto$/i.test(s)) s = s + ' to';
+      return s;
+    });
+  }
+  return out;
+}
 async function author($, ctx, { request = require('./generationContracts').request, dir = module.exports.directory } = {}) {
   const work = async agent => {
     if (typeof agent.user === 'function') await agent.user(prompt(ctx, dir));
-    return request(agent, { component: 'district-plan', context: { genre: ctx.genre }, parameters: parameters(ctx), validate: v => validate(v, ctx, dir) });
+    return request(agent, { component: 'district-plan', context: { genre: ctx.genre }, parameters: parameters(ctx), validate: v => validate(assembleFixedSyntax(v), ctx, dir) });
   };
   const result = typeof $?.run === 'function' ? await $.run(work, null, { shouldSaveToLog: false }) : await work($);
   if (result?.value === null || result?.value === undefined) throw Object.assign(Error('District plan failed after retries: ' + String(result?.error?.message || 'no accepted answer')), { code: 'DISTRICT_PLAN_FAILED', cause: result?.error });
@@ -171,4 +196,4 @@ function harvest(region, rooms) {
   if (warning) shown.warning = { text: warning };
   return { proof: LEGACY_PROOF[p.genre] || null, keep, shown };
 }
-module.exports = { PROOFS, BASE_PROOFS, TEXT, COMMAND_NAMES, RESERVED, LEGACY_PROOF, allowed, parameters, check, validate, prompt, author, normalise, harvest, signature, read, remember, FILE, KEEP, directory };
+module.exports = { PROOFS, BASE_PROOFS, TEXT, COMMAND_NAMES, RESERVED, LEGACY_PROOF, allowed, parameters, check, validate, prompt, author, normalise, harvest, signature, read, remember, FILE, KEEP, directory, typedName };

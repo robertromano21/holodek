@@ -19,6 +19,7 @@ const SculptureForms = require('../assets/sculptureForms');
 const SurfaceArt = require('../assets/surfaceArt');
 const ArtPresentation = require('../assets/artPresentation');
 const {wallFaces,mountWall,mountFloorMosaic}=require('./surfaceArtPlacement');
+const RoomPlanOrnamentPass = require('./roomPlanOrnamentPass');
 const { roofStyle } = require('./sceneRoofs');
 const { appearanceKind } = require('./undergroundEnvironments');
 
@@ -285,6 +286,45 @@ function openNeighbours(cells, x, y) {
  * must not disconnect any walkable cell. Altars / thrones / sarcophagi go to the far end of
  * the room; statues flank the altar; everything else is spread out.
  */
+
+// When the level designer authored intact supports with placement "rows", target those rows along the
+// main approach sightline inside the approach room (paired left/right of the center aisle). This only
+// positions supports the LLM asked to place in rows; it never adds supports or changes other placements.
+function approachColonnadeTarget(dungeon, lm, have, want, candidates, aisleKeys) {
+  const anchors = dungeon && dungeon.spatialAnchors;
+  const rooms = Array.isArray(dungeon && dungeon.indoorRooms) ? dungeon.indoorRooms : [];
+  if (!anchors || !anchors.indoor || !anchors.sightline || !rooms.length) return null;
+  const text = String(lm.type || '') + ' ' + String(lm.label || '');
+  const columnLike = /pillar|column/.test(String(lm.type || '')) || (lm.prim && lm.prim.shape === 'column');
+  if (!columnLike || /broken|fallen|fragment|skeletal|ruin|collapsed|drum/.test(text)) return null;
+  const { entranceIndex, approachIndex, destinationIndex } = anchors;
+  if (approachIndex === entranceIndex && destinationIndex === entranceIndex) return null;
+  const room = rooms[approachIndex];
+  if (!room) return null;
+  const from = anchors.sightline.from, to = anchors.sightline.to;
+  const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy);
+  if (!(len >= 3)) return null;
+  const ux = dx / len, uy = dy / len, px = -uy, py = ux;
+  const shortSide = Math.min(room.w, room.h);
+  const offset = Math.max(2.5, Math.min(5, Math.floor(shortSide / 2) - 1.5));
+  const pairs = Math.max(1, Math.ceil(want / 2));
+  const slot = Math.floor(have / 2), side = have % 2 ? 1 : -1;
+  const t = pairs === 1 ? 0.5 : 0.2 + 0.6 * (slot / (pairs - 1));
+  const ax = from.x + dx * t, ay = from.y + dy * t;
+  const tx = ax + px * side * offset, ty = ay + py * side * offset;
+  const inside = p => p.x >= room.x && p.y >= room.y && p.x < room.x + room.w && p.y < room.y + room.h;
+  let best = null, bestScore = Infinity;
+  for (const p of candidates) {
+    if (!inside(p) || aisleKeys.has(p.x + ',' + p.y)) continue;
+    const vx = p.x - from.x, vy = p.y - from.y;
+    const lat = vx * px + vy * py;
+    if (Math.sign(lat) !== side || Math.abs(lat) < 2) continue;
+    const score = Math.hypot(p.x - tx, p.y - ty);
+    if (score < bestScore) { bestScore = score; best = p; }
+  }
+  return bestScore <= 3.5 ? best : null;
+}
+
 function placeSceneLandmarks(dungeon, spec) {
   const placed = [];
   if (!dungeon || !spec || !dungeon.cells || !dungeon.layout) return { placed, missing: [] };
@@ -302,6 +342,7 @@ function placeSceneLandmarks(dungeon, spec) {
   let reachable = base.count;
 
   const anchors = {}; // drawer -> [{x,y}]
+  const centerAisleKeys = new Set(Array.isArray(dungeon.spatialAnchors?.centerAisleKeys) ? dungeon.spatialAnchors.centerAisleKeys : []);
   const all = [];
   const tileFor = (lm) => {
     if (lm.type === 'pillar') return 'pillar';
@@ -357,8 +398,9 @@ function placeSceneLandmarks(dungeon, spec) {
   const rubbleIdx = tiles.findIndex(t => t && t.sceneLandmark && t.sceneLandmark.prim && ['pile', 'mound'].includes(t.sceneLandmark.prim.shape));
   const rubbleTile = rubbleIdx >= 0 ? `custom_${tiles[rubbleIdx].type}_${rubbleIdx}` : null;
   const tryPlace = (p, tileName) => {
-    const c = cells[`${p.x},${p.y}`];
-    if (!c || c.tile !== 'floor' || c.navigationReserved) return false;
+    const key = `${p.x},${p.y}`;
+    const c = cells[key];
+    if (!c || c.tile !== 'floor' || c.navigationReserved || centerAisleKeys.has(key)) return false;
     const prev = { tile: c.tile, feature: c.feature };
     c.tile = tileName; c.feature = tileName;
     const after = bfsCount(cells, w, h, sx, sy);
@@ -370,12 +412,13 @@ function placeSceneLandmarks(dungeon, spec) {
 
   // order: far-end anchors first, then flanking statues, then the rest
   const order = (spec.landmarks || []).slice().sort((a, b) => rank(a) - rank(b));
+  function isStatueLandmark(lm, d) { return d === 'statue' || lm?.prim?.shape === 'statue' || lm?.assembly?.kit === 'statue' || !!lm?.sculpture; }
   function rank(lm) {
     if (lm.placement === 'far_end') return 0;
     if (lm.placement === 'rows') return 0.5;
     const d = resolveLandmarkDrawer(lm.type) || lm.type;
     if (['altar', 'throne', 'sarcophagus', 'portal', 'fountain'].includes(d)) return 0;
-    if (d === 'statue') return 1;
+    if (isStatueLandmark(lm, d)) return 1;
     return 2;
   }
 
@@ -406,6 +449,11 @@ function placeSceneLandmarks(dungeon, spec) {
       else if (lm.placement === 'rows') {
         // colonnade / arcade: two parallel rows along the room's long axis, evenly spaced (multi-cell structure)
         const horiz = w >= h;
+        // LLM asked for rows of intact supports: align those rows with the main approach sightline
+        // inside the approach room so the pairs flank the route to the threshold. Other placements are untouched.
+        const approachRows = approachColonnadeTarget(dungeon, lm, have, want, pool.concat(wallPool), centerAisleKeys);
+        if (approachRows) choice = approachRows;
+        else {
         const lineA = Math.round((horiz ? h : w) / 3), lineB = Math.round((horiz ? h : w) * 2 / 3);
         const along = (p) => (horiz ? p.x : p.y), across = (p) => (horiz ? p.y : p.x);
         const step = Math.max(2, Math.floor((horiz ? w : h) / (Math.ceil(want / 2) + 1)));
@@ -413,6 +461,7 @@ function placeSceneLandmarks(dungeon, spec) {
         const target = slot * step;
         choice = (wallPool.concat(pool)).filter(p => Math.abs(across(p) - line) <= 1 && pool.concat(wallPool).includes(p))
           .sort((a, b) => Math.abs(along(a) - target) + Math.abs(across(a) - line) * 0.5 - Math.abs(along(b) - target) - Math.abs(across(b) - line) * 0.5)[0] || null;
+        }
       } else if (lm.placement === 'walls' || lm.placement === 'corners') {
         const src = wallPool.filter(p => minDistTo(p, all) >= 2);
         if (src.length) choice = lm.placement === 'corners' ? src.sort((a, b) => wallScore(b) - wallScore(a))[0] : src[Math.floor(rnd() * src.length)];
@@ -426,7 +475,7 @@ function placeSceneLandmarks(dungeon, spec) {
         const src = band.length ? band : pool;
         choice = src.reduce((a, b) => (b.d > a.d ? b : a));
         if (have > 0) choice = src.filter(p => minDistTo(p, anchors[drawer] || []) >= 3).sort((a, b) => b.d - a.d)[0] || choice;
-      } else if (drawer === 'statue' && (anchors.altar || anchors.throne || anchors.sarcophagus)) {
+      } else if (isStatueLandmark(lm, drawer) && (anchors.altar || anchors.throne || anchors.sarcophagus)) {
         const a = (anchors.altar || anchors.throne || anchors.sarcophagus)[0];
         const side = have % 2 === 0 ? -1 : 1;
         const ring = 2 + Math.floor(have / 2);
@@ -548,7 +597,15 @@ function applySurfaceArt(dungeon,spec) {
   if(!dungeon.readables)dungeon.readables=(spec.puzzleMechanism?.readables||[]).map(r=>({...r,mechanismId:spec.puzzleMechanism.id}));
   if(!dungeon.inscriptions)dungeon.inscriptions=(spec.puzzleMechanism?.inscriptions||[]).map(r=>({...r,mechanismId:spec.puzzleMechanism.id}));
   if (dungeon.surfaceArt) return {status:'existing',count:dungeon.surfaceArt.length};
-  const art=SurfaceArt.plan(spec).sort((a,b)=>Number(!!b.puzzleClue)-Number(!!a.puzzleClue)),placed=[],{width:w,height:h}=dungeon.layout;
+  const hasAuthoredOrnamentPlan = Array.isArray(dungeon?.blueprint?.ornamentPlan?.items) && dungeon.blueprint.ornamentPlan.items.length > 0 ||
+    Array.isArray(spec?.ornamentPlan?.items) && spec.ornamentPlan.items.length > 0;
+  const rawPlanArt = SurfaceArt.plan(spec);
+  const authoredRoomArtLabels = new Set((spec?.puzzleMechanism?.roomArt || []).map(a => a?.label).filter(Boolean));
+  const art = (hasAuthoredOrnamentPlan
+    ? rawPlanArt.filter(a => a.puzzleClue || authoredRoomArtLabels.has(a.label))
+    : rawPlanArt
+  ).sort((a,b)=>Number(!!b.puzzleClue)-Number(!!a.puzzleClue));
+  const placed=[],{width:w,height:h}=dungeon.layout;
   const reach=bfsCount(dungeon.cells,w,h,dungeon.start.x,dungeon.start.y),used=new Set();
   const anchor=dungeon.physicalPuzzle?.fixtures.find(f=>f.id==='plaque')?.key.split(',').map(Number) || [dungeon.start.x,dungeon.start.y];
   const candidates=[];
@@ -606,21 +663,52 @@ function applySurfaceArt(dungeon,spec) {
     placed.push({...row,...mount,tile,description:row.puzzleClue?require('../assets/physicalPuzzles').clue(spec.puzzleMechanism):row.description});
     for(const key of mount.keys||[mount.key])used.add(key);
   }
+  const ornamentReport = RoomPlanOrnamentPass.apply(dungeon, spec, {
+    createCanvas, librarySprite, hash, candidates, walls, used, groups, centers
+  });
+  for (const item of ornamentReport.items) placed.push(item);
   dungeon.surfaceArt=placed;
   dungeon.floorMosaicScaleVersion=1;
   dungeon.artLamps=placed.flatMap(art=>ArtPresentation.plan(art,dungeon));
   // world1 MOLDINGS: mounted after (never instead of) the authored art, with the same wall-safety rules.
   const moldings=[];
-  for(const row of SurfaceArt.moldings?.(art,{room:spec.roomName||spec.source?.roomName||''})||[]){
+  for(const row of SurfaceArt.moldings?.(placed,{room:spec.roomName||spec.source?.roomName||''})||[]){
     const mount=mountWall(walls,row,used,groups,centers);if(!mount)continue;
     const palette=dungeon.visualStyle?.palette||spec.palette||{};mount.size[mount.axis]=.08;
     const r=librarySprite({kind:'surface-art',artVersion:9,art:row,palette,glyphs:[]},'scene_art',ctx=>SurfaceArt.paint(ctx,createCanvas,row,palette,[]));
     const tile=`surface_art_${hash(r.url)}`;dungeon.tiles[tile]={url:r.url};
     moldings.push({...row,...mount,tile});for(const key of mount.keys||[mount.key])used.add(key);
   }
+  const authoredMoldings = placed.filter(a => a.molding || a.ornamentKind === 'molding');
   if(moldings.length)dungeon.moldingArt=moldings;
-  return {status:'built',count:placed.length,requested:art.length,frescoes:placed.filter(a=>a.kind==='fresco').length,
-    murals:placed.filter(a=>a.kind==='fresco'&&Math.max(a.size.x,a.size.y)>1).length};
+  const report = {
+    status:'built',
+    count:placed.length,
+    requested:art.length + ornamentReport.requested,
+    frescoes:placed.filter(a=>a.kind==='fresco').length,
+    murals:placed.filter(a=>a.kind==='fresco'&&Math.max(a.size.x,a.size.y)>1).length,
+    mosaics:placed.filter(a=>a.kind==='mosaic').length,
+    floorMosaics:placed.filter(a=>a.kind==='mosaic'&&a.surface==='floor').length,
+    wallMosaics:placed.filter(a=>a.kind==='mosaic'&&a.surface==='wall').length,
+    reliefs:placed.filter(a=>a.kind==='relief'&&!a.molding&&a.ornamentKind!=='molding').length,
+    inscriptions:placed.filter(a=>a.kind==='inscription').length,
+    moldings:moldings.length + authoredMoldings.length,
+    ornamentPass: {
+      status: ornamentReport.status,
+      requested: ornamentReport.requested,
+      placed: ornamentReport.placed,
+      mosaics: ornamentReport.mosaics,
+      floorMosaics: ornamentReport.floorMosaics,
+      wallMosaics: ornamentReport.wallMosaics,
+      reliefs: ornamentReport.reliefs,
+      frescoes: ornamentReport.frescoes,
+      inscriptions: ornamentReport.inscriptions,
+      moldings: ornamentReport.moldings,
+      byRoom: ornamentReport.byRoom
+    }
+  };
+  console.info('[SurfaceArt]', JSON.stringify(report));
+  return report;
 }
 function rebuildSceneGraphics(dungeon, geoKey) {
   const spec = dungeon.sceneSpec;

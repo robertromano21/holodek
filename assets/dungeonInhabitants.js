@@ -7,6 +7,7 @@
   const COMPANION_DIALOGUE_RANGE = 8;
   const collision = typeof module !== 'undefined' && module.exports ? require('./voxelCollision') : root.VoxelCollision;
   const Profiles = typeof module !== 'undefined' && module.exports ? require('./characterProfiles') : root.CharacterProfiles;
+  const namedSpeech = (value,speaker) => speaker && Profiles?.bindSelfIntroduction ? Profiles.bindSelfIntroduction(value,speaker) : value;
   const SpellRules = typeof module !== 'undefined' && module.exports ? require('./spellRules') : root.SpellRules;
   const Audience = typeof module !== 'undefined' && module.exports ? require('./dialogueAudience') : root.DialogueAudience;
   const ALLEGIANCES = ['Friendly', 'Neutral', 'Hostile'];
@@ -199,10 +200,10 @@
         job: text(row.job, 70) || (state === 'Hostile' ? 'sentinel' : 'pilgrim'),
         activity: text(row.activity, 140) || (state === 'Hostile' ? 'watching the approach' : 'studying the ruins'),
         personality: text(row.personality, 220), voice: text(row.voice, 140), motivation: text(row.motivation, Infinity),
-        history: text(row.history, Infinity), profile: (row.profile || race.description) && Profiles ? Profiles.create({ ...row, name }, '', {
+        history: text(Profiles?.bindHistoryName?Profiles.bindHistoryName(row.history,name):row.history, Infinity), profile: (row.profile || race.description) && Profiles ? Profiles.create({ ...row, name }, '', {
           ...row.profile, raceDescription: row.profile?.raceDescription || race.description }) : undefined,
         routine: ROUTINES.includes(row.routine) ? row.routine : state === 'Hostile' ? 'patrol' : 'work',
-        dialogue: (Array.isArray(row.dialogue) ? row.dialogue : []).map(line => text(line)).filter(Boolean).slice(0, 3) }];
+        dialogue: (Array.isArray(row.dialogue) ? row.dialogue : []).map(line => text(spokenLine(line,name))).filter(Boolean).slice(0, 3) }];
     });
   }
   function raceParts(value) {
@@ -730,6 +731,20 @@
     }
     return {content:content.trim(),parsed,warnings:[...warnings]};
   }
+  // In a field whose speaker is already bound, a leading copy of that exact
+  // name followed by a colon is a formatting label, not part of the speech.
+  function stripSpeakerLabel(raw,speaker){
+    if(typeof raw!=='string'||!speaker)return raw;
+    const escaped=speaker.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const label=new RegExp('^\\s*'+escaped+'\\s*[:\uFF1A]\\s*','iu');
+    if(label.test(raw))return raw.replace(label,'');
+    const trimmed=raw.trim(),opening=trimmed[0],closing=trimmed.at(-1);
+    if((opening==='"'&&closing==='"')||(opening==='\u201c'&&closing==='\u201d')){
+      const body=trimmed.slice(1,-1);
+      if(label.test(body))return body.replace(label,'');
+    }
+    return raw;
+  }
   function speechPassages(raw, speaker = '') {
     const source = typeof raw === 'string' ? raw : '', whole = () => [{ start: 0, end: source.length, line: source.trim(), quoted: false }];
     const quotes = [], stack = [];
@@ -767,7 +782,8 @@
     if ((outside[0] && !attribution.test(outside[0])) || outside.some(part => /[\p{L}\p{N}]/u.test(part) && !narration.test(part))) return whole();
     return quotes;
   }
-  const spokenLine = (raw, speaker) => speechPassages(raw, speaker).map(passage => passage.line).join(' ');
+  const spokenLine = (raw, speaker) => speechPassages(stripSpeakerLabel(raw,speaker), speaker).map(passage => namedSpeech(passage.line,speaker)).join(' ');
+  const spokenMemory = value => typeof value==='string'&&!/^(?:none|null|nothing|n\s*\/\s*a|no[ _-]+new[ _-]+(?:facts?|details?|information|memories))\.?$/i.test(value.trim())?text(value,180):'';
   function extractDialogue(raw, names, options = {}) {
     const allowed = new Map(names.map(name => [keyOf(name), name]));
     const audible = Array.isArray(options.audibleNames) ? new Set(options.audibleNames.map(keyOf)) : null;
@@ -775,7 +791,8 @@
     const rows = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.spoken) ? parsed.spoken : [];
     let dialogue = rows.slice(0, 32).flatMap(row => {
       const speaker = allowed.get(keyOf(row?.speaker)), line = text(spokenLine(row?.line, speaker));
-      return speaker && (!audible || audible.has(keyOf(speaker))) && line ? [{ speaker, line, ...(typeof row.remember === 'string' && row.remember.trim() ? { remember: text(row.remember, 180) } : {}) }] : [];
+      const remember=spokenMemory(row?.remember);
+      return speaker && (!audible || audible.has(keyOf(speaker))) && line ? [{ speaker, line, ...(remember ? { remember } : {}) }] : [];
     });
     let prose=packaging.content;
     if (audible) prose = filterInaudibleSpeech(prose, names, options.audibleNames);
@@ -783,10 +800,26 @@
     if (spans.length) dialogue = dialogue.filter(row => !spans.some(span => span.line &&
       (span.line.includes(row.line) || row.line.includes(span.line))));
     const decisions = [], policy = options.responsePolicy || Audience?.currentPolicy?.();
+    const addressedPC=new Set(rows.filter(row=>/^PC$/i.test(row?.recipient||'')).map(row=>allowed.get(keyOf(row.speaker))));
+    const directedSpeech=(line,speaker)=>Profiles?.bindPlayerAddress && (addressedPC.has(speaker)||policy?.directed&&policy.responders.includes(speaker))?
+      Profiles.bindPlayerAddress(line,speaker):line;
     const gate = Audience && policy?.directed ? Audience.gate(policy, rows) : null;
-    const attributed = extractAttributedSpeech(content, names, dialogue, spans, gate ? { accept(passage) {
-      const accepted = gate(passage); decisions.push({ ...passage, accepted }); return accepted;
-    } } : {});
+    const attributed = extractAttributedSpeech(content, names, dialogue, spans, { accept(passage) {
+      const accepted = !gate || gate(passage); decisions.push({ ...passage, accepted }); return accepted;
+    } });
+    // Correct explicit self-introductions inside the same accepted quote that
+    // supplies the subtitle. Keep the surrounding narrator's prose intact.
+    for(let i=decisions.length-1;i>=0;i--){
+      const row=decisions[i];if(!row.accepted)continue;
+      const segment=content.slice(row.start,row.end);
+      let clean=stripSpeakerLabel(segment,row.speaker);
+      if(clean!==segment&&/^["\u201c]/.test(segment)&&/["\u201d]$/.test(segment))clean=segment[0]+spokenLine(clean,row.speaker)+segment.at(-1);
+      const corrected=directedSpeech(namedSpeech(clean,row.speaker),row.speaker);
+      if(corrected===segment)continue;
+      content=content.slice(0,row.start)+corrected+content.slice(row.end);
+      const delta=corrected.length-segment.length;row.end+=delta;
+      for(let j=i+1;j<decisions.length;j++){decisions[j].start+=delta;decisions[j].end+=delta;}
+    }
     if (gate) {
       dialogue = dialogue.filter(row => policy.responders.includes(row.speaker));
       content = removeRejectedPassages(content, decisions);
@@ -794,7 +827,8 @@
     dialogue = mergeAttributedSpeech(dialogue, attributed).filter(row => !audible || audible.has(keyOf(row.speaker)));
     const memories = new Map(rows.slice(0, 32).flatMap(row => {
       const speaker = allowed.get(keyOf(row?.speaker));
-      return speaker && typeof row.remember === 'string' && row.remember.trim() ? [[speaker, text(row.remember, 180)]] : [];
+      const remember=spokenMemory(row?.remember);
+      return speaker && remember ? [[speaker, remember]] : [];
     }));
     const recipients = new Map(rows.flatMap(row => {
       const speaker = allowed.get(keyOf(row?.speaker)), target = row?.recipient;
@@ -805,7 +839,7 @@
       const speaker = allowed.get(keyOf(row?.speaker));
       return speaker && ['passing','addressing','question'].includes(row?.attention) ? [[speaker,row.attention]] : [];
     }));
-    dialogue = dialogue.map(row => ({ ...row, ...(memories.has(row.speaker) ? { remember: memories.get(row.speaker) } : {}),
+    dialogue = dialogue.map(row => ({ ...row, line:directedSpeech(row.line,row.speaker), ...(memories.has(row.speaker) ? { remember: memories.get(row.speaker) } : {}),
       ...(recipients.has(row.speaker) ? { recipient: recipients.get(row.speaker) } : {}),
       ...(attentions.has(row.speaker) ? { attention: attentions.get(row.speaker) } : {}) }));
     return { content, dialogue, ...(packaging.warnings.length?{dialogueProtocolWarnings:packaging.warnings}:{}),
@@ -819,8 +853,16 @@
       content += strip(prose.slice(cursor, match.index));
       let name;
       try { name = JSON.parse(match[1]); } catch { /* Malformed labels cannot identify a speaker. */ }
-      const nested = /\[\[\/?SPEECH\b/i.test(match[2]), body = strip(match[2]);
+      const nested = /\[\[\/?SPEECH\b/i.test(match[2]), originalBody = strip(match[2]);
       const speaker = !nested && typeof name === 'string' ? allowed.get(keyOf(name)) || null : null;
+      let body=speaker?stripSpeakerLabel(originalBody,speaker):originalBody;
+      const following = prose.slice(match.index + match[0].length);
+      const outsideQuotes = /"\s*$/.test(content) && /^\s*"/.test(following) ||
+        /\u201c\s*$/.test(content) && /^\s*\u201d/.test(following);
+      if(body!==originalBody&&outsideQuotes){
+        const quoted=speechPassages(body,speaker);
+        if(quoted.length===1&&quoted[0].quoted&&body.trim()===body.slice(quoted[0].start,quoted[0].end))body=quoted[0].line;
+      }
       const passages = speaker && speechPassages(body, speaker);
       if (passages?.[0]?.quoted) {
         const offset = content.length;
@@ -840,9 +882,7 @@
         cursor = match.index + match[0].length;
         continue;
       }
-      const start = content.length, following = prose.slice(match.index + match[0].length);
-      const outsideQuotes = /"\s*$/.test(content) && /^\s*"/.test(following) ||
-        /\u201c\s*$/.test(content) && /^\s*\u201d/.test(following);
+      const start = content.length;
       const insideQuotes = /^\s*(?:"[\s\S]*"|\u201c[\s\S]*\u201d)\s*$/.test(body);
       if (speaker && body.trim() && !outsideQuotes && !insideQuotes) {
         // Labels identify speech even when the model forgets visible dialogue formatting.
@@ -988,6 +1028,9 @@
       .filter(quote => !spans.some(span => quote.index < span.end && quote.index + quote[0].length > span.start))
       .map(quote => ({ index: quote.index, end: quote.index + quote[0].length, line: quote[1] ?? quote[2] }));
     const append = (speaker, line, labelled = false) => {
+      const clean=stripSpeakerLabel(line,speaker);
+      line=clean===line?namedSpeech(line,speaker):spokenLine(clean,speaker);
+      if(!line)return;
       const previous = dialogue.at(-1);
       if (previous?.speaker === speaker) {
         previous.line += ' ' + line;
@@ -1035,12 +1078,13 @@
     const allowed = new Map(names.map(name => [keyOf(name), name])), seen = new Set();
     const valid = (Array.isArray(rows) ? rows : []).slice(0, 32).flatMap(row => {
       const speaker = allowed.get(keyOf(row?.speaker));
-      const lines = [...new Set((Array.isArray(row?.lines) ? row.lines : []).filter(line=>typeof line==='string').map(line => text(spokenLine(line, speaker), 220)).filter(Boolean))].slice(0, 8);
+      const lines = [...new Set((Array.isArray(row?.lines) ? row.lines : []).filter(line=>typeof line==='string').map(line => text(spokenLine(line, speaker), 220)).filter(line=>line&&!Profiles?.dialogueScaffold?.(line)))].slice(0, 8);
       if (!speaker || !lines.length || seen.has(speaker)) return [];
-      seen.add(speaker); return [{ speaker, lines }];
+      const topics=Profiles?.conversationTopics?.(row.conversationTopics)||[];
+      seen.add(speaker); return [{ speaker, lines,...(topics.length?{conversationTopics:topics}:{}) }];
     });
     if (valid.reduce((sum, row) => sum + row.lines.length, 0) <= 64) return valid;
-    const bounded = valid.map(row => ({ speaker: row.speaker, lines: row.lines.slice(0, 2) }));
+    const bounded = valid.map(row => ({ ...row, lines: row.lines.slice(0, 2) }));
     let remaining = 64 - bounded.reduce((sum, row) => sum + row.lines.length, 0);
     while (remaining > 0 && bounded.some((row, i) => row.lines.length < valid[i].lines.length)) {
       for (const [i, row] of bounded.entries()) if (remaining > 0 && row.lines.length < valid[i].lines.length) {
@@ -1116,6 +1160,9 @@
     return passages.some(raw => {
       const reference = speechWords(raw), referenceWords = reference.replace(/\?/g, '').trim();
       if (candidate === reference) return true;
+      // The entire previously delivered sentence plus a new trailing sentence
+      // is still a replay of that speech, even if the candidate is longer.
+      if(referenceWords.split(' ').length>=7&&` ${words} `.includes(` ${referenceWords} `))return true;
       if (candidate.includes('?') && !reference.includes('?')) return false;
       if (words.split(' ').length >= 4 && ` ${referenceWords} `.includes(` ${words} `)) return true;
       if (tokens.size < 5 || /\b(?:not|no|never)\b/.test(candidate) !== /\b(?:not|no|never)\b/.test(reference)) return false;
@@ -1143,7 +1190,7 @@
     if (!population) return 0;
     population.companions ||= {};
     let count = 0;
-    for (const {speaker, lines} of sanitizeReplies(rows, roster.filter(a => a.type !== 'pc' && (a.hp ?? 1)>0 && state(a)!=='Dead').map(a=>a.name))) {
+    for (const {speaker, lines, conversationTopics} of sanitizeReplies(rows, roster.filter(a => a.type !== 'pc' && (a.hp ?? 1)>0 && state(a)!=='Dead').map(a=>a.name))) {
       const actor = roster.find(a=>a.name===speaker);
       if (actor.type==='npc' && !Object.hasOwn(population.companions,speaker)) {
         const source=population.actors[speaker] || actor;
@@ -1154,7 +1201,15 @@
       }
       const record = actor.type==='npc' ? population.companions[speaker] : population.actors[speaker];
       if (!record || actor.type==='monster' && record.status!=='present') continue;
-      record.dialogue = lines.filter(line => !speechRepeats(line, recentSpeech(record)));
+      if(conversationTopics?.length&&Profiles){
+        record.conversationTopics=conversationTopics;
+        record.profile=Profiles.create({...record,name:speaker},'',{...record.profile,conversationTopics});
+        record.memory={...record.memory,profile:record.profile};
+      }
+      const pending=population.questIntroduction?.speaker===speaker&&population.questIntroduction?.status==='pending';
+      const personal=record.conversationTopics?.length||record.profile?.conversationTopics?.length||Profiles?.needsPersonalTopics?.(record);
+      const recent=recentSpeech(record);
+      record.dialogue = lines.filter((line,index) => !speechRepeats(line,recent)&&(pending&&index===0||!personal||!Profiles?.atmosphericRemark?.(line)));
       record.dialogueIndex = 0; count++;
     }
     const exchanges = sanitizeExchanges(options.exchanges, roster.filter(a => a.type === 'npc' && (a.hp ?? 1)>0 && state(a)!=='Dead').map(a=>a.name))
@@ -1189,6 +1244,12 @@
       if (record?.status === 'present' && row.speaker === population.questIntroduction?.speaker) population.questIntroduction.status = 'introduced';
       const group=record && population.groups.find(g=>g.id===record.encounterId);
       if (entry && record?.status==='present' && group) {
+        // A group encounter can expose only a subset of its members. Record
+        // actual introductions without consuming an unseen member's meeting.
+        if(!group.introPlayed||Array.isArray(group.introducedNames)){
+          group.introducedNames ||= [];
+          if(!group.introducedNames.includes(row.speaker))group.introducedNames.push(row.speaker);
+        }
         group.introPlayed=true;
       }
       const cache=population.companions?.[row.speaker] || record;
@@ -1320,7 +1381,7 @@
   const api = { VERSION, DIALOGUE_REFRESH_MS, MONSTER_DIALOGUE_RANGE, RESIDENT_CONVERSATION_RANGE, COMPANION_DIALOGUE_RANGE, dialoguePoint, dialogueReach, residentBodyRadius, residentSight, dialogueRecipient, dialogueRefreshDelay, isDown, isAlive, canAct,
     STATES, ROUTINES, EQUIPMENT_SLOTS, equipmentName, parseEquipment, parseEquipmentProperties,
     roomKey, allegiance, state, isPresent, hasEncountered, sectionPattern, parseBlocks, parseSheets, withStates, raceParts, normalizeDescriptors, createPopulation,
-    attach, pursuitPolicy, ceilingHeight, walkable, pointWalkable, canTraverse, reachable, lineClear, hearingClear, place, sync, residentSheets, teams, speechPassages, spokenLine, extractDialogue, extractAttributedSpeech, mergeAttributedSpeech, splitSpeech, sanitizeReplies, sanitizeExchanges, speechRepeats, recentSpeech, rememberSpeech, applyReplies, noteSpoken, perceive, noticeConversationResidents, nearbyMonsterNames, hostileEncounterNames, perceivedConsole, consoleView, hash };
+    attach, pursuitPolicy, ceilingHeight, walkable, pointWalkable, canTraverse, reachable, lineClear, hearingClear, place, sync, residentSheets, teams, speechPassages, stripSpeakerLabel, spokenLine, extractDialogue, extractAttributedSpeech, mergeAttributedSpeech, splitSpeech, sanitizeReplies, sanitizeExchanges, speechRepeats, recentSpeech, rememberSpeech, applyReplies, noteSpoken, perceive, noticeConversationResidents, nearbyMonsterNames, hostileEncounterNames, perceivedConsole, consoleView, hash };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DungeonInhabitants = api;
 })(typeof window === 'undefined' ? globalThis : window);

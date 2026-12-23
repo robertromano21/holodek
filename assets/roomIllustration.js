@@ -16,14 +16,14 @@
   const kinds = ['ridge', 'wall', 'pillar', 'arch', 'portico', 'stairs', 'door', 'building', 'bridge',
     'tree', 'roots', 'pool', 'river', 'crystal', 'stalactite', 'statue', 'grave', 'obelisk', 'brazier',
     'fresco', 'mosaic', 'rubble', 'grass', 'mist', 'sun', 'moon', 'cloud', 'mountain', 'dunes', 'tower', 'citadel', 'road', 'stars'];
-  const framedKinds = ['smoke', 'floor', 'channel', 'light_rays', 'window', 'table', 'ceiling'];
-  const contourKinds = new Set(['ridge', 'mountain', 'dunes', 'cliff', 'cloud', 'smoke', 'ceiling']);
+  const framedKinds = ['smoke', 'floor', 'channel', 'light_rays', 'window', 'table', 'ceiling', 'flame'];
+  const contourKinds = new Set(['ridge', 'mountain', 'dunes', 'cliff', 'cloud', 'smoke', 'ceiling', 'pool', 'river', 'lava', 'flame']);
   const skylineKinds = new Set(['building', 'tower', 'citadel']);
   const maxCustomInk = 6;
   const patterns = ['plain', 'stone', 'sand', 'tiles', 'cracked', 'ripples', 'stipple'];
   // Legacy catalog pictures keep their larger pixel blocks. Retro color mapping is separate.
   const catalogOn = !!Catalog && flag('ART_CATALOG'), pixelOn = !!Catalog && flag('ROOM_PIXEL');
-  const rasterVersion = plan => plan?.framing ? 11 : 2;
+  const rasterVersion = plan => plan?.framing?.density === 'fine' ? 12 : plan?.framing ? 11 : 2;
   const catalogKinds = catalogOn ? Catalog.ILLUSTRATION_KINDS.filter(k => !kinds.includes(k)) : [], allKinds = [...new Set([...kinds, ...framedKinds, ...catalogKinds,
     ...(Expansion && flag('ARCHITECTURE_EXPANSION') ? Object.keys(Expansion.SHAPES) : [])])];
   const color = c => /^#[0-9a-f]{6}$/i.test(c) || Number.isInteger(c) && c >= 0 && c < palette.length;
@@ -180,9 +180,9 @@
   function optionalPlan(raw) {
     const extra = {};
     if (raw.framing !== undefined) {
-      const { emphasis, distance } = raw.framing || {};
+      const { emphasis, distance, density } = raw.framing || {};
       if (!framingEmphases.includes(emphasis) || !subjectDistances.includes(distance)) throw Error('Invalid room art framing.');
-      extra.framing = { emphasis, distance };
+      extra.framing = { emphasis, distance, ...(density==='fine'?{density}:{}) };
     }
     if (raw.projection !== undefined) {
       if (!projections.includes(raw.projection)) throw Error('Invalid room art projection.');
@@ -382,8 +382,46 @@
     }
     ctx.putImageData(image, 0, 0);
   }
+  function finePortraitValues(ctx) {
+    if (!ctx.getImageData || !ctx.putImageData) return;
+    const image=ctx.getImageData(0,0,width,height),data=image.data,histogram=new Uint32Array(256);
+    const luma=(r,g,b)=>(r*54+g*183+b*19)>>8;
+    for(let i=0;i<data.length;i+=4)histogram[luma(data[i],data[i+1],data[i+2])]++;
+    // Set value anchors from this portrait's own tonal masses. Soft shoulders
+    // retain detail inside highlight and shadow instead of clipping them flat.
+    let sum=0,lower=0,upper=255;
+    for(let i=0;i<256;i++){
+      sum+=histogram[i];
+      if(sum<=width*height*.12)lower=i;
+      if(sum>=width*height*.91){upper=i;break;}
+    }
+    lower=Math.max(8,Math.min(82,lower));upper=Math.max(lower+64,Math.min(245,upper));
+    const value=new Float32Array(256);
+    for(let i=0;i<256;i++){
+      let mapped;
+      if(i<lower)mapped=10+20*i/lower;
+      else if(i>upper)mapped=218+33*(i-upper)/Math.max(1,255-upper);
+      else{
+        const t=(i-lower)/(upper-lower),curve=t<.5?.5*(2*t)**1.18:1-.5*(2*(1-t))**1.18;
+        mapped=30+188*curve;
+      }
+      value[i]=i*.32+mapped*.68;
+    }
+    for(let i=0;i<data.length;i+=4){
+      const old=luma(data[i],data[i+1],data[i+2]),next=value[old];
+      // Keep each pigment's hue while widening its chroma around the new
+      // luminance. Fit the whole color into gamut together, without whitening
+      // bright colors or clipping individual RGB channels.
+      const r=data[i]-old,g=data[i+1]-old,b=data[i+2]-old;
+      const high=Math.max(r,g,b),low=Math.min(r,g,b);
+      const saturation=Math.min(1.45,high>0?(255-next)/high:1.45,low<0?next/-low:1.45);
+      data[i]=next+r*saturation;data[i+1]=next+g*saturation;data[i+2]=next+b*saturation;
+    }
+    ctx.putImageData(image,0,0);
+  }
   function paint(ctx, raw, seed = 1) {
     const plan = Grammar.applyLayout(validate(raw));
+    const fine=plan.framing?.density==='fine';
     const enclosed = plan.framing && ['interior', 'cavern'].includes(plan.view);
     const projection = plan.projection || 'one_point';
     const cornerView = projection === 'two_point' || projection === 'three_point';
@@ -479,7 +517,7 @@
       const foreground = distance === 'foreground';
       const pressure = size * (foreground ? 1.28 + 2.50 * base : .66 + .92 * base);
       return { centerX, centerY, side: centerX >= lightX ? 1 : -1, pressure, fade: foreground ? .035 : .20, brush,
-        pixel: foreground ? 3 : 2 };
+        pixel: fine ? foreground?2:1 : foreground ? 3 : 2 };
     }
     function pencilGrain(x, y, pixel) {
       return (BAYER4[Math.floor(y / pixel) & 3][Math.floor(x / pixel) & 3] + .5) / 16 - .5;
@@ -512,8 +550,8 @@
       } else if (plan.framing) {
         if (activeInk?.brush === 'solid') return;
         const far = activeInk?.pressure === 0 && activeInk.fade > .40;
-        const rate = far ? 98 : 48, maxWidth = far ? 4 : 9;
-        for (let i = 0, n = Math.min(250, w * h / rate); i < n; i++) {
+        const rate = fine?far?74:24:far?98:48, maxWidth = fine?far?3:6:far?4:9;
+        for (let i = 0, n = Math.min(fine?500:250, w * h / rate); i < n; i++) {
           const xx = x + random() * Math.max(0, w - maxWidth), yy = y + random() * h;
           const length = Math.min(w, 2 + random() * (pattern === 'ripples' ? maxWidth * 1.7 : maxWidth));
           const color = i % 4 ? c : d;
@@ -852,6 +890,10 @@
         s = mix(s, plan.shadow, .52);
         d = mix(d, plan.light, .68);
       }
+      if(fine&&depth!=='far'&&p.role!=='sky'&&!['flame','light_rays'].includes(p.kind)){
+        s=mix(s,plan.shadow,.33);
+        d=mix(d,plan.light,.20);
+      }
       if (!plan.framing && (['dunes', 'road', 'sandstorm'].includes(p.kind) || raw === 'sand')) {
         c = lockHue(c, p.color); s = lockHue(s, p.shade); d = lockHue(d, p.detail);
       }
@@ -1015,6 +1057,15 @@
         }
       }
       if (p.ink.texture === 'solid') { poly(points, c, s); return; }
+      if (p.kind === 'flame') {
+        const hot=mix(d,'#fff5a5',.65),ember=mix(c,'#e9581b',.45);
+        poly(points,c,undefined,(x,y,left,right)=>{
+          const down=(y-p.y)/p.h,edge=Math.min(x-left,right-x)/Math.max(1,right-left);
+          const grain=pencilGrain(x,y,activeInk.pixel),heat=down*.55+edge*1.3+grain*.24;
+          return heat>.76?hot:heat>.48?d:heat>.22?c:ember;
+        });
+        return;
+      }
       const isSky = p.role === 'sky', fromBelow = isSky && plan.lighting === 'backlit_silhouette';
       const fromLeft = litLeft(p.x + p.w / 2), mid = mix(c, s, .48), rim = mix(c, d, .68);
       const strokePigment = mix(s, c, activeInk.fade);
@@ -1450,6 +1501,21 @@
       if (plan.framing && (p.kind === 'floor' || p.kind === 'light_rays')) return false;
       if (plan.framing && (p.kind === 'cloud' || p.kind === 'smoke')) { billows(p, c, s, d); return; }
       if (plan.framing && p.ink) { drawInkShape(p, c, s, d); return; }
+      if (p.kind === 'flame') {
+        const hot=mix(d,'#fff5a5',.65),ember=mix(c,'#d54b13',.52),base=y+h;
+        // Interleaving flame tongues form a bright core and broken ember edges.
+        // A supplied contour takes precedence and uses the same pigment treatment.
+        for(let i=0;i<5;i++){
+          const center=x+w*(.12+i*.19),tw=w*(.28+(i%3)*.055),th=h*[.46,.78,1,.64,.86][i],lean=(i%2?1:-1)*tw*.37;
+          const points=[[center-tw*.62,base],[center-tw*.55,base-th*.36],[center-tw*.25,base-th*.56],
+            [center+lean,base-th],[center+tw*.17,base-th*.68],[center+tw*.38,base-th*.46],[center+tw*.62,base]];
+          poly(points,c,undefined,(xx,yy,left,right)=>{
+            const inset=Math.min(xx-left,right-xx)/Math.max(1,right-left),heat=(yy-(base-th))/th*.52+inset*1.26+pencilGrain(xx,yy,activeInk?.pixel||1)*.27;
+            return heat>.78?hot:heat>.51?d:heat>.24?c:ember;
+          });
+        }
+        return;
+      }
       if (plan.framing && p.kind === 'window') { paintWindow(p, c, s, d); return; }
       if (plan.framing && (['table', 'workbench', 'banquet_table', 'bookshelf'].includes(p.kind) ||
           (cornerView || iso || plan.projection && (p.role === 'skyline' || plan.composition === 'corridor_depth')) &&
@@ -1701,8 +1767,9 @@
           if (pass >= PAINT_PASS.atmosphere) paintFramedLayer(p);
         }
       }
-      // C64 multicolor proportions use double-width pixels. Copy the painted RGB values unchanged.
-      pixelate(ctx, 1, 1);
+      // Fine portraits retain every native pixel; older framed art keeps its
+      // original multicolor proportions when re-rendered from saved plans.
+      if(fine)finePortraitValues(ctx);else pixelate(ctx, 1, 1);
       return ctx.canvas;
     }
     const ordered = orderLayers(plan.layers);

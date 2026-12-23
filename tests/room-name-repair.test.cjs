@@ -70,3 +70,16 @@ test('the existing helper isolates naming and rejects unstructured room prose be
   assert.match(prompts[0],/NAME AUTHORING ONLY/);assert.match(prompts[0],/No sentences/);
   assert.match(prompts[0],/1,0,1/);assert.doesNotMatch(prompts.join('\n'),/PARENT DESCRIPTION MUST NOT LEAK/);
 });
+
+test('legacy prompt leakage is removed from room names and adjacent console entries without changing saved rooms',()=>{
+  const Names=require('../retort/generatedNames');
+  const prompt='\n\n[CHILDREN-OF-THE-GRAVE]\nLore with commas.\n[/CHILDREN-OF-THE-GRAVE]\n[CAMPAIGN-SETTING] data [/CAMPAIGN-SETTING]\n[ENVIRONMENT-INTENT] crypt guidance [/ENVIRONMENT-INTENT]';
+  const db={'0,0,0':{name:'Ruined Temple Entrance',exits:{north:{targetCoordinates:'0,1,0',status:'locked'}}},'0,1,0':{name:'Ruined Temple Gate Chamber'+prompt,description:'A vaulted room.',objects:['stone']}};
+  const cleaned=JSON.parse(Names.repairRoomDatabase(JSON.stringify(db)));
+  assert.deepEqual(cleaned['0,0,0'],db['0,0,0']);
+  assert.deepEqual(cleaned['0,1,0'],{...db['0,1,0'],name:'Ruined Temple Gate Chamber'});
+  assert.equal(Names.repairRoomConsole('Room Name: Ruined Temple Entrance\nAdjacent Rooms: north: Ruined Temple Gate Chamber'+prompt+' (locked), east: East Corridor'),
+    'Room Name: Ruined Temple Entrance\nAdjacent Rooms: north: Ruined Temple Gate Chamber (locked), east: East Corridor');
+  const localNaming=source.slice(source.indexOf('const localNaming ='),source.indexOf('// Direction map (unchanged)'));
+  assert.match(localNaming,/StoryPrompts\.isLocalPlay/);
+});

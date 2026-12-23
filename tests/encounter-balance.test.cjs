@@ -35,9 +35,11 @@ test('safe openings, existing citizen identity and scripted cast are not routine
   assert.match(body,/partyNames: party\.map\(a => a\.Name\), party,/);
 });
 
-async function generate({size=6,local=true,settled=false,encounter=null,starting=false,genre=false,corrupt=false}={}) {
+async function generate({size=6,local=true,settled=false,encounter=null,starting=false,genre=false,corrupt=false,model=null}={}) {
   const prompts=[],calls=[],original=Story.isHolodek1,Setting=require('../retort/settingLayer');
   Story.isHolodek1=()=>local;
+  const Models = require('../retort/gameModels'), originalSnapshot = Models.snapshot;
+  if (model) Models.snapshot = () => ({ id: model });
   if(genre)Setting.setActive(Setting.validateBible(Setting.localBible('The Offline World',['cyberpunk'])));
   try {
     const count=starting?2:encounter?encounter.count:settled?8:Math.max(8,Math.min(16,size+4));
@@ -52,7 +54,7 @@ async function generate({size=6,local=true,settled=false,encounter=null,starting
       ...(settled?{campaignSetting:{inhabited:true,city:{population:{civilianMajority:true}}}}:{}),encounter},
       {random:min=>min,level:()=>4,sex:()=>'Female',xp:()=>0,equipment:async()=>null});
     return{...result,prompts,calls,count};
-  } finally {Story.isHolodek1=original;if(genre)Setting.setActive(null);}
+  } finally {Story.isHolodek1=original;Models.snapshot=originalSnapshot;if(genre)Setting.setActive(null);}
 }
 
 for(const local of [true,false]) test(`coherent party-sized dungeon groups survive ${local?'single-slot':'multi-slot'} requests with unique names and authored profiles`,async()=>{
@@ -107,4 +109,13 @@ test('starting residents remain friendly and do not grow to combat-party size',a
   const f=await generate({starting:true,genre:true});
   assert.equal(Object.keys(f.population.actors).length,2);
   assert.ok(Object.values(f.population.actors).every(a=>a.allegiance==='Friendly'));
+});
+
+test('Qwen preserves the engine-assigned hostile cohort without retrying a contradictory disposition', async () => {
+  for (const model of ['qwen3.5-9b','qwen3.5-4b','qwen3.5-2b','qwen3.5-hybrid']) {
+    const f = await generate({local:false,corrupt:true,model});
+    assert.equal(f.calls.length, Math.ceil(f.count / 4));
+    assert.ok(f.population.groups.some(group => group.members.length > 1 &&
+      group.members.every(name => f.population.actors[name].allegiance === 'Hostile')));
+  }
 });

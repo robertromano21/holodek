@@ -706,6 +706,7 @@ eventSource.onmessage = function(event) {
     window.CityFloorScope?.receive(data);
     if (window.dungeonRunId !== data.runId) {
       window.dungeonRunId = data.runId;
+      window._localPuzzlePreview = null;
       window.CombatLifeUi?.beginRun(data.runId);
       window.DungeonCampaignMemory?.begin(data.runId);
       ++dungeonSwitchRequest;
@@ -2192,6 +2193,10 @@ function world1ApplyDatabase(text) {
   if (!text) return;
   roomNameDatabaseString = text; roomNameDatabasePlainObject = JSON.parse(text); roomNameDatabase.clear();
   for (const [key, room] of Object.entries(roomNameDatabasePlainObject)) roomNameDatabase.set(key, room);
+  if (window.LocalExitSync?.overlay(roomNameDatabase, window.dungeonRunId)) {
+    roomNameDatabaseString = JSON.stringify(roomNameDatabasePlainObject);
+    refreshConsoleExitStatus();
+  }
   if (typeof roomDatabaseSyncClient !== 'undefined') roomDatabaseSyncClient.adopt?.(text);
 }
 // True when the player is standing at this exit on foot right now; records the traversal in the save.
@@ -7411,7 +7416,7 @@ function consoleAdjacentRooms(database, coordinates, fallback = 'None') {
 }
 function refreshConsoleExitStatus() {
   const adjacent = consoleAdjacentRooms(roomNameDatabase, coordinatesToString(currentCoordinates), window.latestUpdatedData?.adjacentRooms);
-  updatedGameConsole = String(updatedGameConsole).replace(/^Adjacent Rooms:[^\r\n]*/m, () => 'Adjacent Rooms: ' + adjacent);
+  // updatedGameConsole is only a local of the turn handlers; the rendered Adjacent Rooms label and latestUpdatedData below carry the change.
   if (window.latestUpdatedData) window.latestUpdatedData.adjacentRooms = adjacent;
   const container = document.getElementById('phaser-container');
   if (container?.dataset.consoleGeoKey === window.DungeonInhabitants.roomKey(coordinatesToString(currentCoordinates))) {
@@ -9667,6 +9672,8 @@ window.applyRealtimeCombatResult = async event => {
     const database=JSON.parse(event.roomNameDatabaseString);
     roomNameDatabaseString=event.roomNameDatabaseString;roomNameDatabasePlainObject=database;roomNameDatabase.clear();
     for(const [key,room] of Object.entries(database))roomNameDatabase.set(key,room);
+    if (window.LocalExitSync?.overlay(roomNameDatabase, window.dungeonRunId))
+      roomNameDatabaseString = JSON.stringify(database);
     roomDatabaseSyncClient.adopt?.(event.roomNameDatabaseString, text, event.combatCharactersString);
   }
   window.CommerceUi?.receiveResult?.(event);
@@ -10176,6 +10183,37 @@ function startKeepAliveInterval(chatLog) {
 }
 
 const roomDatabaseSyncClient = window.RoomDatabaseSync.createClient();
+window.LocalExitSync = window.RoomDatabaseSync.createLocalExitSync({
+  async send(event) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const response = await fetch('/updateState7', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ localExitUnlock: event })
+        });
+        const detail = await response.json();
+        if (response.ok) return detail.localExitUnlock;
+        throw Object.assign(Error(detail.error || 'Exit synchronization failed.'), { retryable: detail.retryable });
+      } catch (error) {
+        if (error.retryable === false || attempt >= 3) throw error;
+        await new Promise(resolve => setTimeout(resolve, 200 * (attempt + 1)));
+      }
+    }
+  },
+  onRejected(event, error) {
+    if (event.runId !== window.dungeonRunId) return;
+    const exit = roomNameDatabase.get(event.roomKey)?.exits?.[event.direction];
+    if (exit?.status === 'open' && !exit.key && (exit.targetCoordinates || null) === event.targetCoordinates) {
+      exit.status = event.previousStatus; exit.key = event.keyName;
+      Object.assign(exit, event.previousFlags);
+      roomNameDatabasePlainObject = mapToPlainObject(roomNameDatabase);
+      roomNameDatabaseString = JSON.stringify(roomNameDatabasePlainObject);
+      refreshConsoleExitStatus();
+    }
+    updateChatLog('<br>Exit unlock could not be synchronized. Please check the key and try again.<br>');
+    console.warn('[LocalStateSync]', error.message);
+  }
+});
 
 window.startReviewedGame = async function(payload) {
   if (window._characterStartupPending) return;
@@ -10205,6 +10243,7 @@ window.startReviewedGame = async function(payload) {
 async function syncGameStateBeforeCommand(payload, transport = fetch, resyncAttempt = false) {
   window.GameCommandGate?.begin();
   try {
+  if (!await window.LocalExitSync.flush(window.dungeonRunId)) throw Error('Exit unlock synchronization is pending.');
   const wirePayload = { ...payload, ...roomDatabaseSyncClient.prepare(payload.roomNameDatabaseString) };
   if (wirePayload.roomDatabaseSync.mode === 'patch') delete wirePayload.roomNameDatabaseString;
   const response = await transport('/updateState7', {
@@ -10255,7 +10294,7 @@ async function chatbotprocessinput(textin) {
   const cityPassage = textin?.cityPassage;
   if (cityPassage && (cityPassage.runId !== window.dungeonRunId || cityPassage.geoKey !== coordinatesToString(currentCoordinates) ||
       !/^-?\d+,-?\d+,-?\d+$/.test(cityPassage.targetKey))) throw Error('The building passage is stale.');
-  if (window.actionDiceState?.active || window._combatCommandPending) {
+  if (window.actionDiceState?.active || window._combatCommandPending || window._localPuzzlePreview) {
     updateChatLog('<br>Finish the current action and any pending d20 roll first.<br>');
     return;
   }
@@ -10275,6 +10314,18 @@ async function chatbotprocessinput(textin) {
   if (!completedStartResult && userInput && await window.CommerceUi?.handleCommand(userInput)) return;
   if (!completedStartResult && userInput && await window.SpellUi?.handleCommand(userInput)) return;
   if (!completedStartResult && userInput && await window.CommandAssist?.intercept(userInput)) return;
+  // The animation starts before the ordinary command-state synchronization.
+  const puzzlePreview = !completedStartResult && typeof currentDungeon !== 'undefined' && !window._localPuzzlePreview &&
+    window.PhysicalPuzzles?.previewAction(currentDungeon, userInput, { x: playerPosX, y: playerPosY });
+  const settlePuzzlePreview = () => {
+    if (!puzzlePreview) return;
+    if (window._localPuzzlePreview === puzzlePreview) window._localPuzzlePreview = null;
+    if (puzzlePreview.rollback()) renderDungeonView();
+  };
+  if (puzzlePreview) {
+    window._localPuzzlePreview = puzzlePreview;
+    renderDungeonView();
+  }
   
   if (!userInput) {
     if (window._skipStartMenu) {
@@ -10503,13 +10554,15 @@ if (currentRoom && currentRoom.exits && isUnlockIntent) {
 
       if (invSet.has(norm(keyName))) {
         if (norm(keyName) === norm(exit.key)) {
-  //        const TIMEOUT_DURATION2 = 25000; 
-          // Compute before changing
           const prevStatus = exit.status;
+          const event = { runId: window.dungeonRunId, roomKey: coordinatesToString(currentCoordinates),
+            direction, keyName: exit.key, targetCoordinates: exit.targetCoordinates || null, previousStatus: prevStatus,
+            previousFlags: Object.fromEntries(['locked', 'isLocked', 'blocked'].filter(flag => flag in exit).map(flag => [flag, exit[flag]])) };
 
-          // Open and persist locally
+          // Open immediately and queue the authoritative state change.
           currentRoom.exits[direction].status = "open";
           currentRoom.exits[direction].key = null;
+          for (const flag of ['locked', 'isLocked', 'blocked']) if (exit[flag]) exit[flag] = false;
           roomNameDatabase.set(coordinatesToString(currentCoordinates), currentRoom);
 
           // Rebuild strings from the Map
@@ -10520,16 +10573,7 @@ if (currentRoom && currentRoom.exits && isUnlockIntent) {
           // Debug log to verify contents
           if (window.DEBUG_LOGS) console.log("Updated roomNameDatabaseString:", roomNameDatabaseString);
 
-          // Push to server (don't call sharedState here; it's server-side)
-   /*       try {
-            fetchWithTimeout2('/updateState7', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ roomNameDatabaseString })
-            }).catch(err => console.error('updateState7 failed:', err));
-          } catch (e) {
-            console.error('updateState7 exception:', e);
-          }*/
+          window.LocalExitSync.queue(event);
 
           const statusMessage = (prevStatus === "sealed" ? "unsealed" : "unlocked");
           const msg = `The ${direction} exit has been ${statusMessage} using the ${keyName}.`;
@@ -10559,6 +10603,10 @@ if (currentRoom && currentRoom.exits && isUnlockIntent) {
 }
 
   if (validDirection) {
+  if (!await window.LocalExitSync.flush(window.dungeonRunId)) {
+    displayLocalCommandResult(chatLog, chatHistory, userInput, 'The exit unlock is still synchronizing. Please try again.');
+    return;
+  }
   // world1 ARRIVAL_EDGES: remember how the party left, so the next room places them at the facing gate.
   window._world1Arrival = { direction: validDirection, fromKey: coordinatesToString(currentCoordinates), at: Date.now() };
   if (window.dungeonTestingMode) {
@@ -12750,6 +12798,7 @@ try {
 } catch (error) {
   currentCoordinates = coordinatesBeforeCommand;
   clearInterval(window.keepAliveInterval);
+  settlePuzzlePreview();
   console.error('[StateSyncFailed] Command withheld:', error);
   window.RoomEntry?.cancel?.();
   window._combatCommandPending = false;
@@ -12794,6 +12843,7 @@ const taskRequest = {
             settleReceipt();
         
             if (pollResponse.status === 'error') {
+              settlePuzzlePreview();
               if (pollResponse.recovery) window.applyFailedRoomEntry?.(pollResponse.recovery);
               window.RoomEntry?.cancel?.();
               window._combatCommandPending = false;
@@ -12806,6 +12856,9 @@ const taskRequest = {
             // Task complete: Process the response with error handling
             try {
               const result = pollResponse.result || {};
+              if (result.puzzleDelta && currentDungeon?._geometryStamp !== result.puzzleDelta.geometryStamp)
+                window.applyLivingEnvironmentDelta(result.puzzleDelta);
+              settlePuzzlePreview();
               window.CurrentTasksUi?.schedule?.();
               if (result.population) window.DungeonLife?.receivePopulation({ population: result.population, runId: window.dungeonRunId });
               if (result.characterGenerationPhase) {
@@ -12905,6 +12958,7 @@ const taskRequest = {
                     needsUpdate = true;
                   }
                 }
+                if (window.LocalExitSync.overlay(roomNameDatabase, window.dungeonRunId)) needsUpdate = true;
                 if (needsUpdate) {
                   roomNameDatabasePlainObject = mapToPlainObject(roomNameDatabase);
                   roomNameDatabaseString = JSON.stringify(roomNameDatabasePlainObject);
@@ -13143,6 +13197,7 @@ const taskRequest = {
           window._combatCommandPending = false;
           window._combatRoundActiveUntil = 0;
           window.RoomEntry?.cancel?.();
+          settlePuzzlePreview();
           console.log('Polling error:', error);
           updateChatLog("<br><b>Error:</b> Unable to get a response from the server.<br>");
         }
@@ -13161,6 +13216,7 @@ const taskRequest = {
     window._combatCommandPending = false;
     window._combatRoundActiveUntil = 0;
     window.RoomEntry?.cancel?.();
+    settlePuzzlePreview();
     console.log('Initial request error:', error);
     updateChatLog("<br><b>Error:</b> Unable to start the task.<br>");
   }

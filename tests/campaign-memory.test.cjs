@@ -194,7 +194,7 @@ test('chatbotprocessinput preserves its baseline including server-adjudicated re
   // This baseline includes Add-to-Party normalization and removal of the legacy recruit shortcut.
   assert.equal((source.slice(start,end).match(/await window\.commitLocalPartyChange\(updatedGameConsole\)/g)||[]).length,1);
   assert.equal(require('node:crypto').createHash('sha256').update(body.replace(/if \(window\.DEBUG_LOGS\) (?=console\.log\()/g, '').replace(/\r\n/g, '\n')).digest('hex'),
-    '632ffa0f3e002c7fdb8ab642e0f21aac2809254716dcea8348bfd6b7da7a54fb');
+    '35bfdf14ee925c4e5e240606e624704fc027c21f6b6d34441e2f2a4388c476e6');
 });
 
 test('unconscious and death-scene guards reject commands before the normal command path', async () => {

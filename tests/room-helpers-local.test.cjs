@@ -38,3 +38,12 @@ test('local worker bypasses SSH without replacing the selected model or changing
   assert.doesNotMatch(source, /ensureConnected|\.disable\(/);
   assert.match(source, /models\.restore\(workerData\.job\.model\)/); assert.match(source, /useForGameModels = \(\) => false/);
 });
+
+test('quest preparation and speculative room builds share a single local model slot', async t => {
+  const s = fixture(t), jobs = [s.service.local({ id: 'quest', stage: 'quest', model: 'qwen3.5-2b' }, {}),
+    s.service.local({ id: 'room', model: 'qwen3.5-hybrid' }, {}),
+    s.service.local({ id: 'other', model: 'qwen3.5-9b' }, {})];
+  await tick(); assert.equal(s.workers.length, 1); assert.equal(s.service.view().queued, 2);
+  s.workers[0].emit('exit', 0); await tick(); assert.equal(s.workers.length, 2);
+  assert.equal(s.service.view().active, 1); await jobs[2].terminate(); await jobs[1].terminate();
+});

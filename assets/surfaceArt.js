@@ -46,7 +46,8 @@
     const Cat=typeof module==='object'&&module.exports?require('./designCatalog'):globalThis.DesignCatalog;
     const wf=name=>typeof module==='object'&&module.exports?require('../retort/worldFlags').on(name):globalThis.HolodekFlags?.[name]===true;
     if(!Cat||!wf('MOLDINGS'))return[];
-    const band=art.find(a=>a.kind==='relief'&&/stonework band/.test(a.label||''));if(!band)return[];
+    if(art.some(a=>a.molding||a.kind==='molding'))return[];
+    const band=art.find(a=>a.kind==='relief'&&/stonework band/.test(a.label||''))||art.find(a=>a.kind==='relief'&&a.surface==='wall'&&a.carvingStyle);if(!band)return[];
     return['cornice','baseboard'].filter(role=>band.stoneworkRole!==role).map(role=>({kind:'relief',surface:'wall',format:'mural',molding:true,
       label:'The '+(patron||'Ancestors')+' '+role,description:'A carved '+role+' course repeating the room\'s '+String(band.carvingStyle).replace(/_/g,' ')+' at a smaller scale.',
       motifs:[patron||'Dragon'],text:'',moldingStyle:band.carvingStyle,...(band.ornamentSecond?{ornamentSecond:band.ornamentSecond,ornamentWeave:band.ornamentWeave}:{}),stoneworkRole:role,carvingDepth:'incised'}));

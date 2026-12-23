@@ -9,6 +9,28 @@ const prose = 'Nyssara\u2019s ethereal gaze sharpens, her voice a low murmur, \u
 const expected = [{ speaker: 'Nyssara', line: 'The path ahead is fraught with shadows.' },
   { speaker: 'Voranyx', line: 'Each step we take risks stirring old betrayals.' }];
 
+test('wrong explicit self-introductions are corrected in visible speech, subtitles and future alternatives',()=>{
+  const names=['Nyia Dyrag','Gieaen Rekrag'];
+  const raw='Nyia Dyrag says, "[[SPEECH:"Nyia Dyrag"]]My name is Kaelen. I learned from Lysa.[[/SPEECH]]"\n\nGieaen Rekrag says, "I am Elara. My brother is Tirion."';
+  const metadata={spoken:names.map(speaker=>({speaker})),replies:[{speaker:names[0],lines:['My name is Kaelen.','My sister is Elara.']}]};
+  const result=I.extractDialogue(raw+'[[CHARACTER_DIALOGUE]]'+JSON.stringify(metadata)+'[[/CHARACTER_DIALOGUE]]',names,{audibleNames:names});
+  assert.match(result.content,/My name is Nyia Dyrag\. I learned from Lysa/);
+  assert.match(result.content,/I am Gieaen Rekrag\. My brother is Tirion/);
+  assert.deepEqual(result.dialogue.map(({speaker,line})=>[speaker,line]),[[names[0],'My name is Nyia Dyrag. I learned from Lysa.'],[names[1],'I am Gieaen Rekrag. My brother is Tirion.']]);
+  assert.deepEqual(result.replies[0].lines,['My name is Nyia Dyrag.','My sister is Elara.']);
+});
+
+test('a routing name used as a self-vocative is removed from the directed reply, not from another speaker’s address',()=>{
+  const names=['Nyia Dyrag','Gieaen Rekrag'];
+  const raw='Nyia Dyrag says, "The roof is holding, Nyia. I promised my mentor I would finish it."';
+  const metadata={spoken:[{speaker:names[0],recipient:'PC'}],replies:[]};
+  const parsed=I.extractDialogue(raw+'[[CHARACTER_DIALOGUE]]'+JSON.stringify(metadata)+'[[/CHARACTER_DIALOGUE]]',names,{audibleNames:names});
+  assert.equal(parsed.dialogue[0].line,'The roof is holding. I promised my mentor I would finish it.');
+  assert.match(parsed.content,/The roof is holding\. I promised/);
+  const aside=I.extractDialogue('Gieaen Rekrag says, "The roof is holding, Nyia."',names,{audibleNames:names});
+  assert.equal(aside.dialogue[0].line,'The roof is holding, Nyia.');
+});
+
 test('the logged Calthokael refusal survives short-name possessive activity attribution without speech labels',()=>{
   const line='I won’t promise myself to a road I haven’t heard. But I’ll keep listening. A song can carry a name farther than a vow can carry a body.';
   const prose='Mortacia’s tale has been told to the nearby listeners. Calthokael Qyas heard it; Veyr Ashkettle, Dorga Flintlaugh, and Oruun of the Still Pool were close enough to hear and react.\n\nCalthokael’s shell-tapping falters for a beat. “'+line+'”\n\nVyth Aerir had said he would consider joining, but he is not among those close enough to answer now.';

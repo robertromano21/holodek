@@ -494,9 +494,9 @@ test('real Retort JSON-schema transport carries dialogue enums and accepts unuse
     const body=JSON.parse(init.body);requests.push(body);assert.ok(Budget.tally(body.messages,[{response_format:body.response_format}]).total<=Budget.CEILING);
     const fields=body.response_format.json_schema.schema.properties;
     const raw=fields.prose?{prose:'The observer listens to your invitation.',interaction:'recruitment',speakers:['Vyth Aerir']}:
-      fields.line?{action:'nods.',line:'Yes. I accept your invitation and will travel with you.',remember:'I agreed to travel with the party.',recipient:'PC',attention:'addressing',
+      fields.line?{action:'nods.',focus:null,line:'Yes. I accept your invitation and will travel with you.',remember:'I agreed to travel with the party.',recipient:'PC',attention:'addressing',
         socialAction:'accept-invitation',playerInvited:true,taskPlan:Object.fromEntries(Object.keys(fields.taskPlan.properties).map(kind=>[kind,[]])),favorTitle:'',joinTiming:'after-task',departureLine:''}:
-      {lines:Array(fields.lines.minItems).fill('I will keep watching the hollow wind as we travel.')};
+      {angles:null,lines:Array(fields.lines.minItems).fill('I will keep watching the hollow wind as we travel.')};
     return{ok:true,text:async()=>JSON.stringify({model:'holodek-1',choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(raw)}}]})};
   }});
   const app=Runtime.createRuntime({models:{...Models,getLocalClient:()=>Host.modelClient(host)},log(){}});Models.restore('holodek-1');

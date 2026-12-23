@@ -12,7 +12,7 @@ function fixture() {
   const profile = { personality: 'Patient and curious.', voice: 'Warm practical observations.', history: 'Carved the old bridge with her sister.', motivation: 'Repair the memorial.' };
   const p = I.createPopulation(d.geoKey, [{ name: 'Mason', allegiance: 'Neutral', dialogue: ['Old stored greeting.'], ...profile }]);
   I.place(p, d);
-  // Exercise the original story-only branch; recruitable encounters use the enum transport tested separately.
+  // Ordinary meetings are creative exchanges; actual recruitment uses its own verified mechanics.
   p.actors.Mason.recruitable = false;
   const spot = p.actors.Mason.position;
   const body = { geoKey: d.geoKey, runId: 'run', player: { x: spot.x + .5, y: spot.y + 1.5 } };
@@ -42,22 +42,24 @@ function transport(content, after = () => {}) {
   } }) }) };
 }
 const line = 'The keeper entrusted you with the bell. What will you do about the crossing?';
-const prose = 'Mason puts down her chisel. "[[SPEECH:"Mason"]]' + line + '[[/SPEECH]]"';
+const prose = JSON.stringify({scene:'Mason puts down her chisel.',turns:[{speaker:'Mason',recipient:'PC',action:'looks toward you.',line,attention:'question'}]});
 
-test('first approach replays the original lore, story and full bottom prompt without building a room', async () => {
+test('first approach uses the contextual scene and private witnessed context without building a room', async () => {
   const f = fixture(), runtime = transport(prose), before = JSON.stringify(f.d);
   const visit = f.service.visit({ ...f.body, deferIntroductions: true });
   assert.equal(visit.dialogue.length, 0); assert.equal(visit.encounters.length, 1); assert.equal(f.p.groups[0].introPlayed, false);
   const result = await narrateEncounter({ state: f.state, service: f.service, visit, runtime });
   assert.equal(runtime.requests.length, 1);
-  assert.ok(runtime.prompts.some(text => text.startsWith('Instructions for the Grave Master:') && text.includes('Tome of the Twelve')));
+  assert.ok(runtime.prompts.some(text => text.includes('player has just come within speaking distance') && text.includes('Mason')));
   assert.ok(runtime.prompts.some(text => text.includes('The ferry keeper entrusted you with the old bell.')));
-  assert.ok(runtime.prompts.some(text => text.includes('Write an interactive fiction adventure') && text.trim().endsWith('Improvise!')));
+  assert.ok(runtime.prompts.some(text => text.includes('past story context for the narrator only')));
   assert.ok(!runtime.prompts.some(text => text.includes('Generate a unique description') || text.includes('TURN 0')));
   assert.match(result.story.content, /Mason puts down her chisel/); assert.equal(result.dialogue[0].line, line);
   assert.equal(JSON.stringify(f.d), before); assert.equal(f.p.groups[0].introPlayed, true);
   assert.ok(f.memory.characters.Mason.recent.includes(line));
-  assert.ok(Campaign.exportRecords(f.state).some(row => row.kind === 'dialogue' && row.speaker === 'Mason' && row.text.includes('crossing')));
+  assert.ok(f.memory.recent.some(row=>row.speaker==='Mason'&&row.recipient==='PC'));
+  assert.ok(Campaign.exportRecords(f.state).some(row => row.kind === 'dialogue' && row.speaker === 'Mason' && row.recipient==='PC' && row.text.includes('crossing')));
+  assert.ok(Campaign.dialogueContext(f.state,[{name:'Mason'}],'crossing').flatMap(row=>row.memories).some(row=>row.speaker==='Mason'&&row.recipient==='PC'));
   assert.ok(Campaign.exportRecords(f.state).some(row => row.kind === 'room-history'));
   assert.equal(f.service.visit({ ...f.body, deferIntroductions: true }).encounters.length, 0);
 });
@@ -69,10 +71,39 @@ test('a late encounter result cannot spend an introduction or create memories af
   assert.equal(f.p.groups[0].introPlayed, false); assert.deepEqual(f.memory.recent, []);
 });
 
+test('introducing one reachable resident does not spend an unseen group member’s introduction',()=>{
+  const f=fixture(),group=f.p.groups[0],record=f.p.actors.Mason;
+  f.service.visit({...f.body,deferIntroductions:true});
+  I.noteSpoken(f.p,[{speaker:'Mason',line:'Hello, traveler.'}],true);
+  assert.deepEqual(group.introducedNames,['Mason']);
+  const spot={x:record.position.x+1,y:record.position.y};
+  f.p.actors.Restorer={...record,name:'Restorer',position:spot,encounteredAt:0,dialogue:['Hello.'],dialogueIndex:0};
+  group.members.push('Restorer');
+  const roster=JSON.parse(f.state.getCombatCharactersString());
+  roster.push({name:'Restorer',type:'monster',hp:20,mazeX:spot.x,mazeY:spot.y,mazeRoomKey:f.d.geoKey});
+  f.state.setCombatCharactersString(JSON.stringify(roster));
+  const visit=f.service.visit({...f.body,deferIntroductions:true});
+  assert.deepEqual(visit.encounters[0].names,['Restorer']);
+  assert.deepEqual(visit.encounters[0].present,['Mason','Restorer']);
+});
+
 test('failed story generation leaves the introduction unspent instead of substituting a canned greeting', async () => {
   const f = fixture(), visit = f.service.visit({ ...f.body, deferIntroductions: true });
-  await assert.rejects(narrateEncounter({ state: f.state, service: f.service, visit, runtime: transport('') }), /no narrative/);
+  await assert.rejects(narrateEncounter({ state: f.state, service: f.service, visit, runtime: transport('') }), /JSON|Unexpected end|accepted result/);
   assert.equal(f.p.groups[0].introPlayed, false); assert.deepEqual(f.memory.recent, []);
+});
+
+test('every model takes the same contextual first-meeting route',async t=>{
+  const Models=require('../retort/gameModels'),prior=Models.current().id;
+  t.after(()=>Models.restore(prior));
+  for(const model of ['gpt-6-luna','grok-4.20-0309-non-reasoning','qwen3.5-2b','qwen3.5-4b','qwen3.5-9b','qwen3.5-hybrid','holodek-1']){
+    Models.restore(model);
+    const f=fixture(),runtime=transport(prose),visit=f.service.visit({...f.body,deferIntroductions:true});
+    const result=await narrateEncounter({state:f.state,service:f.service,visit,runtime});
+    assert.equal(runtime.requests.length,1,model);
+    assert.ok(runtime.prompts.some(text=>text.includes('actual named people')&&text.includes('Mason')),model);
+    assert.equal(result.dialogue[0].line,line,model);
+  }
 });
 
 test('history replay preserves multiline conversation roles without truncating to the old cache excerpt', () => {

@@ -8,7 +8,7 @@ module.exports = function inhabitants(count = 8, overrides = []) {
       combatRole: row.combatArchetype && row.combatArchetype !== 'Fighter' ? 'Spellcaster' : 'Warrior',
       combatArchetype: 'Fighter', spellPreferences: [], job: 'grave mason', activity: 'repairing a lintel',
       personality: 'Patient and curious.', voice: 'Warm, practical observations.',
-      history: `Restored the bridge at crossing ${slot}. Taught apprentices to carve memorials.`,
+      history: `Restored the bridge at crossing ${slot}. Taught apprentices to carve memorials.`, concern:null,
       motivation: 'Finish the memorial bridge.', routine: 'work',
       ...row, dialogue: [...dialogue, 'The bridge needs repairs.', 'I taught the apprentices.'].slice(0, 3) };
   });

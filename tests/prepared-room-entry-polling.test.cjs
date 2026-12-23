@@ -4,7 +4,7 @@ function fixture(){
   const source=fs.readFileSync(require.resolve('../assets/game'),'utf8'),start=source.indexOf('const taskRequest = {'),end=source.indexOf('\nif (completedStartResult) taskRequest.success',start);
   assert.ok(start>=0&&end>start);
   const requests=[],messages=[],timers=[],cancelled=[],root={RoomEntry:{isPending:()=>true,cancel:()=>cancelled.push(true)}};
-  const context={window:root,userInput:'north',completedStartResult:false,console:{log(){},warn(){},error(){}},
+  const context={window:root,userInput:'north',completedStartResult:false,settlePuzzlePreview(){},console:{log(){},warn(){},error(){}},
     $:{ajax:request=>requests.push(request)},clearInterval:id=>{if(id)id.cancelled=true;},
     clearTimeout:id=>{if(id)id.cancelled=true;},eventSource:{readyState:1},
     setTimeout:(callback,ms)=>{const timer={callback,ms};timers.push(timer);return timer;},updateChatLog:message=>messages.push(message)};

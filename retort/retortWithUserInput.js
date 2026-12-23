@@ -168,6 +168,12 @@ function finalizeRoomDungeon(geoKey, dungeon, customTiles = []) {
     require('./genreAssetPolicy').enforceDungeon(dungeon);
     require('./genreLayer').fixtures(dungeon);
     require('./roomVisualAssets').stamp(dungeon);
+    if(dungeon.indoorLayout?.strictDistinct)IndoorBlueprint.assertDistinctLayout(dungeon);
+    require('./indoorRoofPlan').assertRoofCoverage(dungeon);
+    try { const sc = require('./blueprintSpatialComposition').validateFinalGrid(dungeon); dungeon.spatialCompositionCheck = sc; console.info('[SpatialComposition]', JSON.stringify({ geoKey, valid: sc.valid, issues: sc.issues.map(i => i.code), metrics: sc.postRepack?.metrics, puzzleThresholdValid: sc.puzzleThreshold?.valid })); } catch (e) { console.warn('[SpatialComposition] check failed:', e.message); }
+    if(dungeon.indoorLayout?.strictDistinct&&dungeon.sceneArchitecture?.reason!=='disabled'&&dungeon.sceneSpec?.architecture==='temple'&&dungeon.blueprint?.indoorPlan?.modules?.length&&
+      (dungeon.sceneArchitecture?.modules||[]).filter(module=>module.status==='built').length!==dungeon.blueprint.indoorPlan.modules.length)
+      throw Error('Temple blueprint contains an architecture module that was not built.');
   }
   const geometryStamp = computeDungeonGeometryStamp(dungeon, geoKey);
   dungeon._geometryStamp = geometryStamp;
@@ -1216,7 +1222,7 @@ async function generateKey($, coordinates, direction) {
     ...Object.fromEntries(['attack_modifier', 'damage_modifier', 'ac', 'magic'].map(key => [key, { type: Number, enum: [0, 1, 2, 3] }])) };
   let keyResult;
   try {
-    keyResult = typeof StoryPrompts !== 'undefined' && StoryPrompts.isHolodek1() ? await require('./holodekAdjudication').json($,
+    keyResult = typeof StoryPrompts !== 'undefined' && (StoryPrompts.isHolodek1() || StoryPrompts.isLocalPlay?.()) ? await require('./holodekAdjudication').json($,
       'ordinary-key', { ...parameters, name: { type: String, maxLength: 40 } }, { coordinates, direction },
       'Name one ordinary key for this engine-locked door, not a reserved quest seal; 1-4 lower-case words.') :
       await $.assistant.generation({ maxTokens: 80, parameters });
@@ -1386,7 +1392,7 @@ async function selectExitStatus($) {
   $.model = "gpt-4.1-mini";
   $.temperature = 1.0;
   await $.user`Choose one of the following exit statuses: locked, blocked, barricaded, sealed. Respond with ONLY the JSON object in the format: {"status": "chosen_status"} where "chosen_status" is one of the options. Do not include any other text, explanations, or comments before or after the JSON.`;
-  const statusResult = typeof StoryPrompts !== 'undefined' && StoryPrompts.isHolodek1() ? await require('./holodekAdjudication').json($,
+  const statusResult = typeof StoryPrompts !== 'undefined' && (StoryPrompts.isHolodek1() || StoryPrompts.isLocalPlay?.()) ? await require('./holodekAdjudication').json($,
     'exit-status', { status: { type: String, enum: ['locked', 'blocked', 'barricaded', 'sealed'] } }, {},
     'Choose only one initial exit status from the enum. Do not change any existing bound exit.') : await $.assistant.generation({ maxTokens: 50,
     parameters: {
@@ -3568,7 +3574,7 @@ async function generateDungeonBlueprint($, roomDescription, puzzleDesc, classifi
     return DungeonGeneration.seedBlueprint({base:{floor:0,ceil:plan.clearance},indoorPlan:{rooms:[],corridors:[],modules:[]},
       props:[],designContract:{version:1,source:'saved-city-building-plan',added:[],rejected:[]}},generation);
   }
-  if ((typeof StoryPrompts !== 'undefined' && StoryPrompts.isHolodek1()) ||
+  if ((typeof StoryPrompts !== 'undefined' && (StoryPrompts.isHolodek1() || StoryPrompts.isLocalPlay?.())) ||
       (typeof require === 'function' && require('./genreAssetPolicy').catalog(sceneSpec || {}).strict)) {
     const parsed = await require('./holodekBlueprint').generate($, { roomDescription, puzzleDesc, classification, size, customTiles, generation, sceneSpec });
     return BlueprintDesign.enrich(DungeonGeneration.seedBlueprint(parsed, generation), { classification, size, generation, sceneSpec, description: roomDescription });
@@ -3849,7 +3855,7 @@ function buildDungeonFromBlueprint(dungeon, classification, blueprint, customTil
         const key = `${x},${y}`;
         const cell = cells[key];
         if (!cell) continue;
-        if (cell.exteriorFoundation || cell.exteriorRole) continue;
+        if (cell.exteriorFoundation || cell.exteriorRole || cell.architectureModuleReserved) continue;
         if (terrain && tile !== 'floor' && cell.navigationReserved) continue;
         cell.tile = tile;
         if (Number.isFinite(floor)) cell.floorHeight = floor;
@@ -3899,7 +3905,7 @@ function buildDungeonFromBlueprint(dungeon, classification, blueprint, customTil
           const key = `${x + ox},${y + oy}`;
           const cell = cells[key];
           if (!cell) continue;
-          if (cell.exteriorFoundation || cell.exteriorRole) continue;
+          if (cell.exteriorFoundation || cell.exteriorRole || cell.architectureModuleReserved) continue;
           cell.tile = 'floor';
           if (terrain && (path.flatten || doRamp)) {
             // Grade a narrow trail at local elevation, not a broad trench at global zero.
@@ -3937,7 +3943,8 @@ function buildDungeonFromBlueprint(dungeon, classification, blueprint, customTil
   function addPillar(x, y, height) {
     const key = `${x},${y}`;
     const cell = cells[key];
-    if (!cell || cell.tile !== 'floor' || cell.navigationReserved || cell.exit || cell.door || cell.interactable) return;
+    if (!cell || cell.tile !== 'floor' || cell.navigationReserved || cell.architectureModuleReserved || cell.exit || cell.door || cell.interactable ||
+        dungeon.spatialAnchors?.centerAisleKeys?.includes(key)) return;
     cell.tile = 'pillar';
     cell.ceilHeight = (Number.isFinite(cell.floorHeight) ? cell.floorHeight : baseFloor) + (Number.isFinite(height) ? height : baseCeil);
   }
@@ -4088,7 +4095,7 @@ function buildDungeonFromBlueprint(dungeon, classification, blueprint, customTil
         const y = toGridY(p.y || 0.5);
         const key = `${x},${y}`;
         const cell = cells[key];
-        if (!cell || cell.tile !== 'floor' || cell.navigationReserved || cell.exit || cell.door || cell.interactable) return;
+        if (!cell || cell.tile !== 'floor' || cell.navigationReserved || cell.architectureModuleReserved || cell.exit || cell.door || cell.interactable) return;
         cell.tile = tileName;
         cell.feature = tileName;
       });
@@ -4107,7 +4114,7 @@ function buildDungeonFromBlueprint(dungeon, classification, blueprint, customTil
         for (let x = 1; x < w - 1; x++) {
           const key = `${x},${y}`;
           const cell = cells[key];
-          if (!cell || cell.tile !== 'floor') continue;
+          if (!cell || cell.tile !== 'floor' || cell.architectureModuleReserved || dungeon.spatialAnchors?.centerAisleKeys?.includes(key)) continue;
           if (Math.abs(x - sx) <= 1 && Math.abs(y - sy) <= 1) continue;
           const north = cells[`${x},${y - 1}`];
           const south = cells[`${x},${y + 1}`];
@@ -4375,7 +4382,7 @@ async function runDungeonTestingMode($, updatedGameConsole, roomNameDatabaseStri
   console.log('[SceneSpec]', geoKey, describeSceneSpec(sceneSpec));
   attachSceneWorldContext(sceneSpec, roomNameDbString, sharedState, updatedGameConsole);
   try {
-    const levelSpec = await getLevelSpec(sceneSpec.source || {});
+    const levelSpec = await getLevelSpec({ ...sceneSpec.source, ...(sceneSpec.indoor&&sceneSpec.biome==='temple'?{architectureHint:'temple'}:{}) });
     applyLevelSpecToScene(sceneSpec, levelSpec);
     console.log('[LevelSpec]', geoKey, levelSpec.source, levelSpec.architecture, levelSpec.structures.map(x => `${x.count}x ${x.name} (${x.shape}/${x.placement})`).join(', '));
   } catch (e) { console.warn('[LevelSpec] failed', e.message); }
@@ -5619,7 +5626,7 @@ try {
   console.log('[SceneSpec]', geoKey, describeSceneSpec(sceneSpec));
   attachSceneWorldContext(sceneSpec, roomNameDatabaseString, sharedState, updatedGameConsole);
   try {
-    const levelSpec = await getLevelSpec(sceneSpec.source || {});
+    const levelSpec = await getLevelSpec({ ...sceneSpec.source, ...(sceneSpec.indoor&&sceneSpec.biome==='temple'?{architectureHint:'temple'}:{}) });
     applyLevelSpecToScene(sceneSpec, levelSpec);
     console.log('[LevelSpec]', geoKey, levelSpec.source, levelSpec.architecture, levelSpec.structures.map(x => `${x.count}x ${x.name} (${x.shape}/${x.placement})`).join(', '));
   } catch (e) { console.warn('[LevelSpec] failed', e.message); }
@@ -6554,10 +6561,10 @@ Use only known facts here, not an invented list of exits. If outdoors, describe 
       completedQuests: Number(updatedGameConsole.match(/^Quests Achieved:\s*(\d+)/m)?.[1]) || 0 });
     console.info('[EnvironmentIntent]', coordKey, JSON.stringify(frontierIntent));
     let newAdjacentRooms = {};
-    const localNaming = !!WorldSetting.current() || (typeof StoryPrompts !== 'undefined' && StoryPrompts.isHolodek1());
+    const localNaming = typeof $.run === 'function' || !!WorldSetting.current() || (typeof StoryPrompts !== 'undefined' && (StoryPrompts.isHolodek1() || StoryPrompts.isLocalPlay?.()));
     if (localNaming) {
       newAdjacentRooms = await require('./holodekRoomWork').adjacentNames($, { database: roomNameDatabasePlain,
-        sourceKey: coordKey, sourceName: roomName, directions: namingDirections,
+        sourceKey: coordKey, sourceName: roomName, directions: namingDirections, batch: true,
         intents: frontierIntent.intents, outdoorDirection: !WorldSetting.current() && coordKey === startKey && roomExitsArray.length > 1 ? roomExitsArray[0] : null });
     } else if (roomName === 'Ruined Temple Entrance' && roomExitsArray.length > 1 && !existingAdjacentRooms.includes(roomExitsArray[0])) {
       console.log("Generating a room name for the first exit leading to the Wastelands of Tartarus.");
@@ -6568,7 +6575,7 @@ Use only known facts here, not an invented list of exits. If outdoors, describe 
       if (typeof StoryPrompts !== 'undefined' && StoryPrompts.isHolodek1()) await $.assistant`Name the room connected to the Ruined Temple Entrance to the ${roomExitsArray[0]}, an outdoor area of the wastelands outside the temple. Reply with the name only: no punctuation, no description. It must be unique, fit what lies that way (temple halls deeper inside or the outdoor wastes) and must not reuse a name or theme from earlier rooms.`; // holodek-1 only
       else await $.assistant`Generate a unique name and nothing else with no punctuation or description, just the name, for the room connected to the Ruined Temple Entrance to the ${roomExitsArray[0]} leading to the wastelands of Tartarus. This room is an outdoor area away from the Ruined Temple in the underworld plane, Tartarus, a vast wasteland with a yellowish sky and vast mountains, consumed by hellish sandstorms and other winds, dark magics, ferocious monsters, dragons (celestial and otherwise) high magical beings and other entities of pure energy and form, angels, powerful demons, with the ultimate goal of finding the gateway to Hades, the city of the dead and realm of the damned. Avoid repeating themes from history,choose a new one: madness, rebirth, betrayal, etc. Vary from prior: Subvert last motif with a contrasting element.`;
       const generationResultName = await $.assistant.generation({ maxTokens: 40 });
-      newAdjacentRooms[roomExitsArray[0]] = generationResultName.content.trim();
+      newAdjacentRooms[roomExitsArray[0]] = require('./generatedNames').roomName(generationResultName.content).trim();
     } else if (roomName === 'Ruined Temple Entrance' && roomExitsArray.length === 1 && !existingAdjacentRooms.includes(roomExitsArray[0])) {
       const guidance = describeEnvironmentIntent(frontierIntent.intents[roomExitsArray[0]]);
       if (guidance) await $.assistant`${guidance}`;
@@ -6577,7 +6584,7 @@ Use only known facts here, not an invented list of exits. If outdoors, describe 
       if (typeof StoryPrompts !== 'undefined' && StoryPrompts.isHolodek1()) await $.assistant`Name the room connected to the Ruined Temple Entrance to the ${roomExitsArray[0]}. Reply with the name only: no punctuation, no description. It must be unique, fit what lies that way (temple halls deeper inside or the outdoor wastes) and must not reuse a name or theme from earlier rooms.`; // holodek-1 only
       else await $.assistant`Generate a unique name and nothing else with no punctuation or description, just the name, for a room connected to the Ruined Temple Entrance to the ${roomExitsArray[0]} taking into account the conversation history, the current location and coordinates in the game console, the previous locations in the maze including whether the character was inside or outside to ensure that rooms are connected in a manner that tells the story of underworld, its characteristics and the game's lore, using the current game console as a guide, including the room's features, history and purpose in the functioning of the underworld, but don't mention any exits, portable objects or NPCs. When the game begins and there is more than one exit in the first room, one of the exits must always lead outside into the wastelands of Tartarus, and the other exits must always lead further into the temple's many rooms, sites, cities, markets, communities, etc. Elsewhere in the temple, further exits again lead deeper into the temple and the subterranean parts of the underworld, while others may yet lead outdoors into the wastelands of Tartarus. In the wastelands, exits lead further into the plane of Tartarus including any sites, ruins, cities, markets, communities, etc. that populate the outdoor parts of the underworld. Overall, many sites in the temple and in Tartarus were dedicated to or once used by Mortacia or other individual deities named in the pantheon before Tartarus fell into disorder, or were created as a consequence and as a reflection of actions taken by mortals in the world of Danae. The game takes place in both the Ruined Temple's many rooms which are situated in the underworld plane, Tartarus, and outdoors in Tartarus itself, a vast wasteland with a yellowish sky and vast mountains, consumed by hellish sandstorms and other winds, dark magics, ferocious monsters, dragons (celestial and otherwise) high magical beings and other entities of pure energy and form, angels, powerful demons, with the ultimate goal of finding the gateway to Hades, the city of the dead and realm of the damned. Avoid repeating themes from history,choose a new one: madness, rebirth, betrayal, etc. Vary from prior: Subvert last motif with a contrasting element.`;
       const generationResultName = await $.assistant.generation({ maxTokens: 40 });
-      newAdjacentRooms[roomExitsArray[0]] = generationResultName.content.trim();
+      newAdjacentRooms[roomExitsArray[0]] = require('./generatedNames').roomName(generationResultName.content).trim();
     }
     for (const exit of roomExitsArray.slice(1)) {
       if (!localNaming && namingDirections.includes(exit)) {
@@ -6588,10 +6595,11 @@ Use only known facts here, not an invented list of exits. If outdoors, describe 
         if (typeof StoryPrompts !== 'undefined' && StoryPrompts.isHolodek1()) await $.assistant`Name the room connected to the ${roomName} to the ${exit}. Reply with the name only: no punctuation, no description. It must be unique, fit what lies that way (temple halls deeper inside or the outdoor wastes) and must not reuse a name or theme from earlier rooms.`; // holodek-1 only
         else await $.assistant`Generate a unique name and nothing else with no punctuation or description, just the name, for a room connected to the ${roomName} to the ${exit} taking into account the conversation history, the current location and coordinates in the game console, the previous locations in the maze including whether the character was inside or outside to ensure that rooms are connected in a manner that tells the story of underworld, its characteristics and the game's lore, using the current game console as a guide, including the room's features, history and purpose in the functioning of the underworld, but don't mention any exits, portable objects or NPCs. When the game begins and there is more than one exit in the first room, one of the exits must always lead outside into the wastelands of Tartarus, and the other exits must always lead further into the temple's many rooms, sites, cities, markets, communities, etc. Elsewhere in the temple, further exits again lead deeper into the temple and the subterranean parts of the underworld, while others may yet lead outdoors into the wastelands of Tartarus. In the wastelands, exits lead further into the plane of Tartarus including any sites, ruins, cities, markets, communities, etc. that populate the outdoor parts of the underworld. Overall, many sites in the temple and in Tartarus were dedicated to or once used by Mortacia or other individual deities named in the pantheon before Tartarus fell into disorder, or were created as a consequence and as a reflection of actions taken by mortals in the world of Danae. The game takes place in both the Ruined Temple's many rooms which are situated in the underworld plane, Tartarus, and outdoors in Tartarus itself, a vast wasteland with a yellowish sky and vast mountains, consumed by hellish sandstorms and other winds, dark magics, ferocious monsters, dragons (celestial and otherwise) high magical beings and other entities of pure energy and form, angels, powerful demons, with the ultimate goal of finding the gateway to Hades, the city of the dead and realm of the damned. Avoid repeating themes from history,choose a new one: madness, rebirth, betrayal, etc. Vary from prior: Subvert last motif with a contrasting element.`;
         const generationResultName = await $.assistant.generation({ maxTokens: 40 });
-        newAdjacentRooms[exit] = generationResultName.content.trim();
+        newAdjacentRooms[exit] = require('./generatedNames').roomName(generationResultName.content).trim();
       }
     }
 
+    if (!localNaming) for (const name of Object.values(newAdjacentRooms)) if (!require('./generatedNames').validRoomName(name)) throw Error('Room naming returned an invalid destination name.');
     // Direction map (unchanged)
     const directionMap = {
       north: { x: 0, y: 1, z: 0 },
@@ -7241,7 +7249,8 @@ function writeMonstersDbFromConsole(roomKey, consoleText, db) {
 // ===== end helpers =====
 
 async function seedAndManageQuest($, updatedGameConsole, userInput, sceneBroadcast, preparation = false, preparationJob = null) {
-  const localQuestWork = !!preparation || typeof StoryPrompts !== 'undefined' && StoryPrompts.isHolodek1();
+  const localQuestWork = !!preparation || typeof StoryPrompts !== 'undefined' &&
+    (StoryPrompts.isHolodek1() || StoryPrompts.isLocalPlay?.());
   const questLink = (component, parameters, data, instruction) => require('./holodekRoomWork').questReply($, component, parameters,
     { quest: sharedState.getCurrentQuest(),...(['quest-task-kind','quest-task-description'].includes(component)?{
       bookInspiration:require('./bookResearch').seeds(JSON.parse(sharedState.getRoomNameDatabase()||'{}'),data.elements?.map(e=>e.name),1)}:{}), ...data }, instruction);
@@ -8105,7 +8114,8 @@ Output ONLY JSON: {"updatedStatus":"Pending/In Progress/Completed","progressNote
 
 async function generateQuest($, preparation = null) {
     const questWorld = typeof WorldSetting !== 'undefined' ? WorldSetting.current() : null;
-    const localQuestWork = !!preparation || !!questWorld || (typeof StoryPrompts !== 'undefined' && StoryPrompts.isHolodek1());
+    const localQuestWork = !!preparation || !!questWorld ||
+      (typeof StoryPrompts !== 'undefined' && (StoryPrompts.isHolodek1() || StoryPrompts.isLocalPlay?.()));
     // The visited counter can advance while still at the entrance; location is authoritative.
     const questRoomCoordinates = updatedGameConsole.match(/^Coordinates:[ \t]*X:\s*(-?\d+),\s*Y:\s*(-?\d+),\s*Z:\s*(-?\d+)/m);
     if (!questRoomCoordinates || !preparation && questRoomCoordinates.slice(1).every(value => Number(value) === 0)) return;
@@ -8143,7 +8153,8 @@ async function generateQuest($, preparation = null) {
         if (roll < 1.00) {
             console.log("Next artifact missing, generating new details.");
             if (!localQuestWork) {
-            await $.user`${require('./underworldLore').GUIDANCE}`;
+            await $.user`${require('./underworldLore').GUIDANCE}
+${require('./holodekRoomWork').creativeGuidance('quest')}`;
             await CampaignMemory.appendPlanning($, sharedState, 'campaign quest planning: prior choices, unresolved threads, relationships and completed troubles',
               { consoleText: updatedGameConsole });
             $.model = "gpt-4.1-mini";
@@ -13274,7 +13285,7 @@ After the prose append [[CHARACTER_DIALOGUE]] {"spoken":[{"speaker":"exact nearb
   // Social mechanics are model-independent; all live resident replies use the same enum contract.
   const socialInteractions = typeof ResidentFavors !== 'undefined' && !enteringRoom && userInput?.trim() && !isAutoSimAdvance ?
     ResidentFavors.dialogueOptions(sharedState,audibleNames.filter(name=>!responseAudience?.directed || responseAudience.responders.includes(name)),{invitation:ResidentFavors.invitationIntent(userInput),userInput}) : [];
-  const result = isHolodek1 || socialInteractions.length ? await require('./holodekNarration').generate($, {
+  const result = isHolodek1 || (typeof StoryPrompts !== 'undefined' && StoryPrompts.isLocalPlay?.()) || socialInteractions.length ? await require('./holodekNarration').generate($, {
     consoleText: perceivedGameConsole, userInput, currentSituation, characters: describeCharacters(dialogueRoster, population),
     audibleNames, responseAudience, initialArrival, enteringRoom, quest: sharedState.getCurrentQuest(), task: activeTask,
     localFavors: residentFavorContext, requiredSpeakers: residentFavorOffers.map(m=>m.recipient),

@@ -144,7 +144,7 @@ function install(app, { setting = require('./settingLayer'), localRequest = requ
     res.once('close', disconnected);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(launch ? 45000 : 30000)]);
     try {
-      const runtime = createRuntime({ signal, log() {} });
+      const runtime = createRuntime({ signal, background: true, log() {} });
       const plan = await runtime.run(runtime.retort($ => author($, { kind, seed, context, recent: launch ? recent.slice() : [] })),
         null, { shouldSaveToLog: false });
       signal.throwIfAborted();

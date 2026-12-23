@@ -4,7 +4,7 @@ const DEFAULTS = { weapon: 'iron shortsword', armor: 'leather jerkin', shield: '
 function validate(raw) {
   const name = Names.clean(raw?.name).toLowerCase();
   if (!name || !/^[a-z][a-z ']*$/.test(name) ||
-      /\b(?:you|your|generate|object type|room description|portable object|lower case|punctuation|final task|ready|roleplaying)\b/.test(name))
+      /\b(?:you|your|generate|object type|room description|portable object|lower case|punctuation|final task|ready|roleplaying|adjudication|work order|output schema|json|system prompt|response format|assistant directive)\b/.test(name))
     throw Error('name: return one portable item noun in lowercase; no instructions or field syntax.');
   return name;
 }

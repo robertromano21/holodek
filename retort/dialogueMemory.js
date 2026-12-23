@@ -29,7 +29,7 @@ function rememberDialogue(state, population, rows, kind = 'ambient') {
     }
     const record = population?.actors?.[row.speaker] || population?.companions?.[row.speaker];
     if (record) record.memory = entry;
-    ledger.recent = [...ledger.recent, { speaker: row.speaker, line: trim(line), kind }].slice(-6);
+    ledger.recent = [...ledger.recent, { speaker: row.speaker, line: trim(line), kind, ...(row.recipient?{recipient:row.recipient}:{}) }].slice(-6);
   }
 }
 function rememberPlayerInput(state, input, names, population) {

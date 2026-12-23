@@ -64,3 +64,54 @@ test('generation retries cannot reroll equipment slots or silently accept an all
   await assert.rejects(Items.generate(agent,{count:1,random:()=>{rolls++;return 0;}}),/engine-selected/);
   assert.ok(calls>1);assert.equal(rolls,1);
 });
+
+for (const model of ['qwen3.5-9b','qwen3.5-4b','qwen3.5-2b','qwen3.5-hybrid','minicpm5-2b']) test(`${model} equipment uses per-slot mechanics so incompatible healing labels cannot invalidate room loot`, async () => {
+  const Models = require('../retort/gameModels'), previous = Models.current().id;
+  Models.restore(model);
+  try {
+    const calls = [];
+    const agent = { user() {}, assistant: { generation: async options => {
+      calls.push(options.parameters);
+      return { content: JSON.stringify({
+        item_0_shield: { name:'oak shield', description:'A worn oaken shield.', attack_modifier:0, damage_modifier:0, ac:1, magic:2 },
+        item_1_armor: { name:'leather greave', description:'A leather greave.', attack_modifier:0, damage_modifier:0, ac:2, magic:0 },
+        item_2_other: { name:'healing salve', description:'A jar of herb salve.', attack_modifier:3, damage_modifier:4, ac:1, magic:2, healing_hp:7 }
+      }) };
+    } } };
+    const result = await Items.generate(agent, { count:3,typePlan:['shield','armor','other'] });
+    assert.equal(calls.length,1);
+    assert.equal(calls[0].item_0_shield.type.healing_hp,undefined);
+    assert.deepEqual(result.map(i=>i.type),['shield','armor','other']);
+    assert.equal(result[0].magic,2);assert.equal(result[0].consumable_kind,undefined);
+    assert.deepEqual([result[2].attack_modifier,result[2].damage_modifier,result[2].ac,result[2].magic,result[2].consumable_kind],[0,0,0,7,'healing']);
+  } finally { Models.restore(previous); }
+});
+
+test('local duplicate secret chamber loot repairs only its name and retains the original slots', async () => {
+  const Models = require('../retort/gameModels'), previous = Models.current().id;
+  Models.restore('qwen3.5-4b');
+  try {
+    const calls=[];
+    const row = name => ({name,description:'A bronze disk.',attack_modifier:0,damage_modifier:0,ac:0,magic:1,healing_hp:0});
+    const agent={user(){},assistant:{generation:async options=>{calls.push(options.parameters);return{content:JSON.stringify(calls.length===1?
+      {item_0_other:row('bronze disk'),item_1_other:row('bronze disk')}:{fix_0:'moon disk'})};}}};
+    const value=await Items.generate(agent,{count:2,typePlan:['other','other'],distinctNames:true});
+    assert.deepEqual(Object.keys(calls[1]),['fix_0']);
+    assert.deepEqual(value.map(i=>i.name),['bronze disk','moon disk']);
+    assert.ok(value.every(i=>i.magic===1));
+  }finally{Models.restore(previous);}
+});
+
+test('hosted healing items apply engine-owned zero equipment modifiers on the first answer',async()=>{
+  const Models=require('../retort/gameModels'),previous=Models.current().id;Models.restore('gpt-6-luna');
+  try{
+    let calls=0;
+    const agent={user(){},assistant:{generation:async()=>{calls++;return{content:JSON.stringify({items:[item({
+      name:'sealed breath vial',type:'other',consumable_kind:'healing',magic:7,attack_modifier:3,damage_modifier:4,ac:1,
+      description:'A sealed glass vial of pale vapor.'
+    })]})};}}};
+    const [result]=await Items.generate(agent,{count:1,typePlan:['other']});
+    assert.equal(calls,1);assert.deepEqual([result.attack_modifier,result.damage_modifier,result.ac,result.magic],[0,0,0,7]);
+    assert.throws(()=>Items.validate({items:[item({name:'adjudication_work_order'})]},{count:1}),/portable item noun/);
+  }finally{Models.restore(previous);}
+});

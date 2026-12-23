@@ -162,9 +162,9 @@ test('real Retort JSON-schema transport authors a typed conversational task with
     else if(fields.line){
       const taskPlan=Object.fromEntries(Object.keys(fields.taskPlan.properties).map(kind=>[kind,[]]));
       taskPlan.conversation=[{target:'conversation',instruction:'Tell me what you hope to find on your journey.',exchange:'explain',successCriteria:'The player states one personal hope for their journey.'}];
-      raw={action:'turns toward you.',line:'Tell me what you hope to find on your journey. Then I will come with you.',remember:'',recipient:'PC',attention:'question',
+      raw={action:'turns toward you.',focus:null,line:'Tell me what you hope to find on your journey. Then I will come with you.',remember:'',recipient:'PC',attention:'question',
         socialAction:'offer-favor',playerInvited:true,favorTitle:'A Shared Direction',taskPlan};
-    }else raw={lines:Array(fields.lines.minItems).fill('The way ahead is still open.')};
+    }else raw={angles:null,lines:Array(fields.lines.minItems).fill('The way ahead is still open.')};
     return {ok:true,text:async()=>JSON.stringify({model:'holodek-1',choices:[{finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(raw)}}]})};
   }});
   const runtime=Runtime.createRuntime({models:{...Models,getLocalClient:()=>Host.modelClient(host)},log(){}});Models.restore('holodek-1');

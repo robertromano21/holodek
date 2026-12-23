@@ -8,6 +8,42 @@ function guide(file) { // compact Grave Master guide for small/local models (pro
   return GUIDES.get(file);
 }
 // gpt-oss (harmony format): keep only the final channel if raw channel markers leak into content.
+// All Qwen3.5 sizes (9B, 4B, 2B, 0.8B) share the same GB-31 transport fixes.
+const QWEN35_IDS = new Set(['qwen3.5-9b', 'qwen3.5-4b', 'qwen3.5-2b', 'qwen3.5-0.8b', 'qwen3.5-hybrid']);
+function resolveCallRoute(profile, options = {}) {
+  const policy = require('./generationPolicy');
+  const component = options.component || policy.currentOwner() || null;
+  const resolver = options.models?.resolveHybridModel || Models.resolveHybridModel;
+  // Keep the selected hybrid pair. An unsuccessful smaller-model structured
+  // request gets its remaining bounded repairs from the stronger local model.
+  return resolver(profile, { component, tier: options.tier || (profile.hybridRoutes && policy.currentAttempt() > 1 ? 'heavy' : null) });
+}
+// Qwen3.5 runs with thinking off; if a <think>...</think> block ever leaks into the answer, drop it (no other change).
+function stripThink(text) {
+  const s = String(text ?? ''); if (!/<\/?think>/i.test(s)) return s;
+  return s.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<\/?think>/gi, '').trim();
+}
+function thinkStreamFilter() { // streaming: hold back text inside <think>...</think>, even when tags are split across chunks
+  let buf = '', inside = false;
+  const OPEN = '<think>', CLOSE = '</think>';
+  const partialTail = (s, tag) => { for (let n = Math.min(tag.length - 1, s.length); n > 0; n--) if (s.slice(-n).toLowerCase() === tag.slice(0, n)) return n; return 0; };
+  return {
+    push(delta) {
+      buf += delta; let out = '';
+      for (;;) {
+        if (!inside) {
+          const at = buf.toLowerCase().indexOf(OPEN);
+          if (at >= 0) { out += buf.slice(0, at); buf = buf.slice(at + OPEN.length); inside = true; continue; }
+          const keep = partialTail(buf, OPEN); out += buf.slice(0, buf.length - keep); buf = buf.slice(buf.length - keep); return out;
+        }
+        const at = buf.toLowerCase().indexOf(CLOSE);
+        if (at >= 0) { buf = buf.slice(at + CLOSE.length); inside = false; continue; }
+        buf = buf.slice(buf.length - partialTail(buf, CLOSE)); return out;
+      }
+    },
+    flush() { const out = inside ? '' : buf.replace(/<\/?think>/gi, ''); buf = ''; return out; }
+  };
+}
 function finalOnly(text) {
   const s = String(text ?? ''); if (!s.includes('<|')) return s;
   const at = s.lastIndexOf('<|channel|>final<|message|>');
@@ -21,6 +57,7 @@ function clientFor(profile, client, models) {
 }
 function localError(profile, error) {
   if (!profile.local) return error;
+  if (/peg-native format/i.test(String(error?.message || ''))) return Failure.failure('MODEL_SCHEMA', 'The local provider could not decode this structured answer.', { cause: error });
   if (String(error?.code || '').startsWith('PC_MODEL_')) return error;
   const down = /ECONNREFUSED|fetch failed|Connection error|connect/i.test(String(error?.message || error) + String(error?.cause?.code || ''));
   if (down && profile.id === 'holodek-1') return new Error('PC Ollama holodek-1 is unavailable. Check Ollama on this PC; no other model was substituted.');
@@ -35,14 +72,82 @@ function emptyAnswer(profile) {
 // "400 Cannot have 2 or more assistant messages at the end of the list." Retort code that writes
 // instructions as $.assistant`...` inside a loop produces exactly that tail. For local models only,
 // re-role the last message of such a tail as a user turn (it is the newest instruction). Cloud unchanged.
+// Qwen3.5's Jinja chat template in llama-server raises HTTP 500 if any role:'system' message
+// appears after index 0. Merge all system messages into one leading system message at index 0,
+// preserving instruction priority and exact user/assistant conversation order.
+function normalizeQwenMessages(messages) {
+  if (!Array.isArray(messages) || messages.length === 0) return messages;
+  const systemParts = [];
+  const rest = [];
+  let needsChange = false;
+  let seenNonSystem = false;
+  let systemCount = 0;
+  for (const msg of messages) {
+    if (msg && msg.role === 'system') {
+      systemCount++;
+      if (seenNonSystem || systemCount > 1) needsChange = true;
+      const text = typeof msg.content === 'string' ? msg.content.trim() : '';
+      if (text) systemParts.push(text);
+    } else {
+      seenNonSystem = true;
+      rest.push(msg);
+    }
+  }
+  if (!needsChange) return messages;
+  if (!systemParts.length) return rest;
+  return [{ role: 'system', content: systemParts.join('\n\n') }, ...rest];
+}
+// Local GPU priority gate: foreground turns never wait behind queued background work, and
+// background requests yield whenever a foreground request is active or waiting.
+const localGate = (() => {
+  let fgActive = 0, bgActive = 0;
+  const bgWaiters = [];
+  function pump() {
+    while (fgActive === 0 && bgActive < 1 && bgWaiters.length) {
+      const next = bgWaiters.shift();
+      if (next.cancelled) continue;
+      bgActive++;
+      next.resolve();
+    }
+  }
+  return {
+    async acquire(isLocal, background, signal) {
+      if (!isLocal) return () => {};
+      signal?.throwIfAborted();
+      if (!background) {
+        fgActive++;
+        let released = false;
+        return () => { if (!released) { released = true; fgActive--; pump(); } };
+      }
+      if (fgActive === 0 && bgActive < 1) {
+        bgActive++;
+        let released = false;
+        return () => { if (!released) { released = true; bgActive--; pump(); } };
+      }
+      await new Promise((resolve, reject) => {
+        const entry = { resolve: null, cancelled: false };
+        const onAbort = () => { entry.cancelled = true; reject(signal.reason); };
+        if (signal) signal.addEventListener('abort', onAbort, { once: true });
+        entry.resolve = () => { if (signal) signal.removeEventListener('abort', onAbort); resolve(); };
+        bgWaiters.push(entry);
+      });
+      let released = false;
+      return () => { if (!released) { released = true; bgActive--; pump(); } };
+    }
+  };
+})();
 function normalizeLocalTail(messages) {
   if (!Array.isArray(messages) || messages.length < 2) return messages;
   const n = messages.length;
   if (messages[n - 1]?.role !== 'assistant' || messages[n - 2]?.role !== 'assistant') return messages;
   return [...messages.slice(0, -1), { ...messages[n - 1], role: 'user' }];
 }
-function requestBody(input, { models = Models } = {}) {
-  const profile = models.profile(input.model), body = { ...input, model: profile.apiModel || profile.id };
+function requestBody(input, options = {}) {
+  const { models = Models } = options;
+  const profile = models.profile(input.model);
+  const route = resolveCallRoute(profile, { models, component: options.component || input.component, tier: options.tier || input.tier });
+  const body = { ...input, model: route.model || profile.apiModel || profile.id };
+  delete body.component; delete body.tier;
   // Preserve the game's original uncapped Retort behavior. Old budget hints
   // were never enforced and can be too small for full room-generation JSON.
   delete body.maxTokens; delete body.max_tokens; delete body.max_completion_tokens; delete body.max_output_tokens;
@@ -52,6 +157,7 @@ function requestBody(input, { models = Models } = {}) {
   if (profile.reasoningEffort) body.reasoning_effort = profile.reasoningEffort;
   if (profile.guide && guide(profile.guide) && Array.isArray(body.messages)) body.messages = [{ role: 'system', content: guide(profile.guide) }, ...body.messages];
   // PC host checks the final wire body after schema and setting instructions are added.
+  if (profile.singleLeadingSystem && Array.isArray(body.messages)) body.messages = normalizeQwenMessages(body.messages);
   if (profile.local && Array.isArray(body.messages)) body.messages = normalizeLocalTail(body.messages);
   if (body.tools?.length) body.parallel_tool_calls = false;
   return body;
@@ -205,31 +311,67 @@ function issues(value, schema, path = '$') {
   }
   return rows.length ? rows : [{ path, message: mismatch(value, schema, path).replace(/^.*?: /, '') }];
 }
+// Only explicitly marked visual geometry uses this projection. Fit finite
+// coordinates/sizes to the renderer's existing bounds; enums, types, content,
+// array counts and semantic validation still require an exact authored answer.
+function fitVisualBounds(value, schema) {
+  if (schema.anyOf) {
+    for (const branch of schema.anyOf) {
+      const fitted = fitVisualBounds(value, branch);
+      if (matches(fitted, branch)) return fitted;
+    }
+    return value;
+  }
+  if (typeof value === 'number' && Number.isFinite(value) && !schema.enum && schema.const === undefined) {
+    let fitted = value;
+    if (schema.minimum !== undefined) fitted = Math.max(fitted, schema.minimum);
+    if (schema.maximum !== undefined) fitted = Math.min(fitted, schema.maximum);
+    if (schema.multipleOf === 1) fitted = Math.round(fitted);
+    return fitted;
+  }
+  if (Array.isArray(value) && schema.items) return value.map(item => fitVisualBounds(item, schema.items));
+  if (value && typeof value === 'object' && !Array.isArray(value) && schema.properties)
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, schema.properties[key] ? fitVisualBounds(child, schema.properties[key]) : child]));
+  return value;
+}
 async function completeOnce(c, input, options = {}) {
   const body = requestBody(input, options), profile = (options.models || Models).profile(input.model), clock = deadline(callTimeout(profile, options.timeoutMs));
+  if (profile.hybridRoutes) {
+    const route = resolveCallRoute(profile, { ...options, component: options.component || input.component, tier: options.tier || input.tier });
+    console.info('[HybridModel]', JSON.stringify({ selected: profile.id, resolvedModel: body.model, tier: route.tier, component: route.component || 'default', phase: 'completion' }));
+  }
   if (profile.local || ['xai','groq'].includes(profile.provider) || process.env.HOLODEK_REMOTE_ENGINE === '1') c = clientFor(profile, c, options.models || Models);
+  const releaseLocal = await localGate.acquire(!!profile.local, options.background === true, clock.signal);
   try {
+    require('./generationDiagnostics').workerProgress({ component: options.component || input.component || 'default', status: 'requesting', model: body.model, phase: 'completion' });
     const result = await clock.wait(c.chat.completions.create(require('./settingLayer').applyBody(body), { signal: clock.signal, background: options.background === true,
       timeout: profile.local ? 600000 : 60000, maxRetries: 0 }).catch(e => { throw localError(profile, e); }));
     if (profile.local && result.choices?.[0]?.message?.content) result.choices[0].message.content = finalOnly(result.choices[0].message.content);
+    if (profile.stripThink && result.choices?.[0]?.message?.content) result.choices[0].message.content = stripThink(result.choices[0].message.content);
     verifyChoice(result.choices?.[0], false);
     if (!result.choices[0].message?.content?.trim()) throw emptyAnswer(profile);
     return result;
   } catch (error) {
     require('./generationDiagnostics').report('model-transport', { status: 'rejected', model: body.model, phase: 'completion', reason: error });
     throw error;
-  } finally { clock.close(); }
+  } finally { releaseLocal(); clock.close(); }
 }
-async function* streamOnce(settings, messages, { models = Models, client, timeoutMs, background = false, signal } = {}) {
+async function* streamOnce(settings, messages, { models = Models, client, timeoutMs, background = false, signal, component, tier } = {}) {
   signal?.throwIfAborted();
+  const routeOpts = { models, component: component || settings.component, tier: tier || settings.tier };
   const body = requestBody({ model: settings.model, messages, temperature: settings.temperature,
     top_p: settings.topP, stream: true, stream_options: { include_usage: true }, ...(settings.parameters ? {
       tools: [{ type: 'function', function: { name: settings.name || 'answer', description: settings.description,
         ...(settings.strictParameters ? { strict: true } : {}),
         parameters: (settings.strictParameters ? strictSchema : value => value)(require('./structuredSchema').toJSON(settings.parameters)) } }],
       tool_choice: { type: 'function', function: { name: settings.name || 'answer' } }
-    } : {}) }, { models });
+    } : {}) }, routeOpts);
   const profile = models.profile(settings.model), c = clientFor(profile, client, models);
+  if (profile.hybridRoutes) {
+    const route = resolveCallRoute(profile, routeOpts);
+    console.info('[HybridModel]', JSON.stringify({ selected: profile.id, resolvedModel: body.model, tier: route.tier, component: route.component || 'default', phase: 'stream', structured: !!settings.parameters }));
+  }
+  const thinkFilter = profile.stripThink ? thinkStreamFilter() : null;
   const answerSchema = body.tools?.[0]?.function?.parameters;
   if(profile.provider==='groq'&&answerSchema){
     const originalSchema=require('./structuredSchema').toJSON(settings.parameters);
@@ -250,22 +392,25 @@ async function* streamOnce(settings, messages, { models = Models, client, timeou
   if (answerSchema && !profile.local && profile.provider !== 'xai')
     body.tools[0].function.parameters = require('./providerSchema').compact(answerSchema);
   // Legacy local callers retain compatibility repairs; critical authoring opts into raw final JSON.
-  const hk = profile.id === 'holodek-1' && !!settings.parameters, H = hk ? require('./holodekStructured') : null; let hkText = '', hkReason = '';
-  const strictAnswer = hk && settings.strictAnswer === true;
+  const grammarJson = QWEN35_IDS.has(profile.id) || profile.id === 'minicpm5-2b';
+  const hk = (profile.id === 'holodek-1' || grammarJson) && !!settings.parameters, H = hk ? require('./holodekStructured') : null; let hkText = '', hkReason = '';
+  const strictAnswer = hk && (settings.strictAnswer === true || grammarJson);
   // Use Ollama's response grammar instead of its unreliable gpt-oss tool-call path.
   const hkSchema = hk ? body.tools[0].function.parameters : null;
   if (hk) {
     body.response_format = { type: 'json_schema', json_schema: { name: settings.name || 'answer', strict: true, schema: hkSchema } };
     delete body.tools; delete body.tool_choice; delete body.parallel_tool_calls;
   }
-  if (hk && Array.isArray(body.messages)) { const at = body.messages.findIndex(m => m.role !== 'system');
+  if (hk && !grammarJson && Array.isArray(body.messages)) { const at = body.messages.findIndex(m => m.role !== 'system');
     body.messages.splice(at < 0 ? body.messages.length : at, 0, { role: 'system', content: H.instruction(hkSchema) }); }
   if (!c) throw new Error('The server has no OpenAI API key configured.');
   timeoutMs = callTimeout(profile, timeoutMs);
   if (profile.local) timeoutMs = Math.max(timeoutMs, 600000); // local generation is slower than the API
   const clock = deadline(timeoutMs, signal); let harmony = profile.local ? '' : null;
   let response, content = '', finished = false, toolName = '', toolId = null, responseEvidence = {};
+  const releaseLocal = await localGate.acquire(!!profile.local, background === true, clock.signal);
   try {
+    require('./generationDiagnostics').workerProgress({ component: routeOpts.component || 'default', status: 'requesting', model: body.model, phase: 'stream' });
     response = await clock.wait(c.chat.completions.create(require('./settingLayer').applyBody(body), { signal: clock.signal, background: background === true,
       timeout: profile.local ? 600000 : 60000, maxRetries: 0 }).catch(e => { throw localError(profile, e); }));
     const iterator = response[Symbol.asyncIterator]();
@@ -280,6 +425,7 @@ async function* streamOnce(settings, messages, { models = Models, client, timeou
       }
       if (choice?.finish_reason) { verifyChoice(choice, !!settings.parameters && !hk); finished = true; }
       let contentDelta = delta.content || '';
+      if (thinkFilter && contentDelta) contentDelta = thinkFilter.push(contentDelta);
       if (harmony !== null && contentDelta) { // raw harmony markers: hold text until the final channel starts
         if (harmony || contentDelta.startsWith('<|')) { harmony += contentDelta; const at = harmony.lastIndexOf('<|channel|>final<|message|>');
           if (at < 0) contentDelta = ''; else { contentDelta = harmony.slice(at + 27).replace(/<\|(start|end|return|call|message|channel)\|>/g, ''); harmony = null; } } else harmony = null; }
@@ -300,6 +446,7 @@ async function* streamOnce(settings, messages, { models = Models, client, timeou
         totalTokens: raw.usage?.total_tokens };
     }
     if (!finished) throw new Error('The game model stream ended before its answer was complete.');
+    if (thinkFilter) { const tail = thinkFilter.flush(); if (tail) { if (hk) hkText += tail; else { content += tail; if (!settings.parameters) yield { contentDelta: tail }; } } }
     if (hk) {
       const schema = hkSchema;
       if (strictAnswer) {
@@ -325,6 +472,13 @@ async function* streamOnce(settings, messages, { models = Models, client, timeou
       let parsed;
       try { parsed = JSON.parse(content); } catch { throw new Error('The game model returned invalid structured JSON.'); }
       const checkSchema = hk ? strictAnswer ? hkSchema : H.relaxed(hkSchema) : answerSchema;
+      if (hk && settings.visualBounds && !matches(parsed, checkSchema)) {
+        const fitted = fitVisualBounds(parsed, checkSchema);
+        if (matches(fitted, checkSchema)) {
+          parsed = fitted; content = JSON.stringify(fitted);
+          console.info('[VisualBounds]', JSON.stringify({ model: body.model, component: require('./generationPolicy').currentOwner() || component || 'visual' }));
+        }
+      }
       if (!matches(parsed, checkSchema)) throw Failure.failure('MODEL_SCHEMA',
         'The game model returned JSON that does not match the requested answer schema: ' + mismatch(parsed, checkSchema),
         { rejectedAnswer: parsed, issues: issues(parsed, checkSchema) });
@@ -337,7 +491,7 @@ async function* streamOnce(settings, messages, { models = Models, client, timeou
     require('./generationDiagnostics').report('model-transport', { status: 'rejected', model: body.model, phase: 'stream',
       structured: !!settings.parameters, reason: error, response: content });
     throw error;
-  } finally { response?.controller?.abort(); clock.close(); }
+  } finally { response?.controller?.abort(); releaseLocal(); clock.close(); }
 }
 async function complete(c, input, options = {}) {
   const Policy = require('./generationPolicy'), limit = Policy.ownsTransport() ? 1 : Policy.ATTEMPTS;
@@ -351,13 +505,21 @@ async function complete(c, input, options = {}) {
 }
 async function* stream(settings, messages, options = {}) {
   const Policy = require('./generationPolicy'), limit = Policy.ownsTransport() ? 1 : Policy.ATTEMPTS;
+  const profile = (options.models || Models).profile(settings.model);
   for (let attempt = 1; attempt <= limit; attempt++) {
     let published = false;
     try { for await (const chunk of streamOnce(settings, messages, options)) { if (chunk.contentDelta) published = true; yield chunk; } return; }
-    catch (error) { if (published || attempt === limit || !Policy.providerRetry(error)) throw error;
+    catch (error) {
+      const providerRetry = Policy.providerRetry(error);
+      const structuredRetry = profile.local && settings.parameters && Policy.recoverable(error, 'transport');
+      if (published || attempt === limit || (!providerRetry && !structuredRetry)) throw error;
       require('./generationDiagnostics').report('model-transport', { status:'retrying', attempt:attempt+1, phase:'stream', reason:error });
-      await Policy.backoff(attempt);
+      if (providerRetry) await Policy.backoff(attempt);
+      else {
+        messages = [...messages, { role: 'user', content: 'The previous structured response was incomplete or invalid: ' + String(error.message).slice(0, 400) + '. Return one complete JSON answer with the exact requested fields and choices. Use concise values and stop after the closing brace.' }];
+        if (profile.hybridRoutes) options = { ...options, tier: 'heavy' };
+      }
     }
   }
 }
-module.exports = { requestBody, normalizeLocalTail, complete, stream, strictSchema, finalOnly, callTimeout, matches, issues };
+module.exports = { requestBody, normalizeLocalTail, normalizeQwenMessages, complete, stream, strictSchema, finalOnly, callTimeout, matches, issues };

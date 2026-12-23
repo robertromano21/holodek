@@ -1,6 +1,16 @@
 'use strict';
 const Mosaics=require('../assets/mosaicDesigns');
 
+function insideRoom(room,x,y){
+  return !!room&&x>=room.x&&y>=room.y&&x<room.x+room.w&&y<room.y+room.h;
+}
+
+function roomCenter(room){
+  if(!room)return null;
+  if(room.walkableCenter)return room.walkableCenter;
+  return{x:room.x+Math.floor(room.w/2),y:room.y+Math.floor(room.h/2)};
+}
+
 function wallFaces(dungeon,candidates){
   const faces=[],map=new Map();
   for(const c of candidates)for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){
@@ -10,10 +20,20 @@ function wallFaces(dungeon,candidates){
     const top=Math.min(base+(wall.structureHeight??Math.max(0,(wall.ceilHeight??base+2)-base)),floor.roof?.height??Infinity,floor.ceilHeight??Infinity);
     if(base>z+.25||top<z+1.3)continue;
     const axis=dx?'x':'y',sign=dx?-dx:-dy,plane=axis==='x'?c.x+dx:c.y+dy,along=axis==='x'?c.y:c.x;
-    const group=`${axis}:${plane}:${sign}`,face={key,axis,sign,plane,along,group,z,base,top,d:c.d};
+    const group=`${axis}:${plane}:${sign}`,face={key,axis,sign,plane,along,group,z,base,top,d:c.d,floorX:c.x,floorY:c.y};
     map.set(`${group}:${along}`,face);faces.push(face);
   }
   return{faces,map,dungeon,viewKeys:new Set(candidates.map(c=>c.key))};
+}
+
+function roomWallFaces(walls,room,targetPoint=null){
+  if(!walls||!room)return walls;
+  const faces=walls.faces
+    .filter(f=>insideRoom(room,f.floorX,f.floorY))
+    .map(f=>targetPoint?{...f,d:Math.hypot(f.floorX-targetPoint.x,f.floorY-targetPoint.y)}:f);
+  const map=new Map();
+  for(const f of faces)map.set(`${f.group}:${f.along}`,f);
+  return{...walls,faces,map};
 }
 
 function visible(dungeon,a,b){
@@ -83,20 +103,73 @@ function mountWall({faces,map,dungeon,viewKeys},row,used,groups=new Map(),center
   return mount;
 }
 
-function mountFloorMosaic(dungeon,row,candidates,used=new Set()){
-  if(row.kind!=='mosaic'||row.surface!=='floor'||row.puzzleClue||row.format!=='mural')return null;
-  const options=candidates.filter(c=>Math.hypot(c.x-dungeon.start.x,c.y-dungeon.start.y)<=12);
-  // Search every large placement before accepting a smaller one near a pillar or doorway.
-  for(let span=6;span>=2;span--)for(const c of options){
+function mountWallInRoom(walls,row,used,groups=new Map(),centers=[],room=null,targetPoint=null){
+  if(room){
+    const scoped=roomWallFaces(walls,room,targetPoint);
+    if(scoped.faces.length){
+      const hit=mountWall(scoped,row,used,groups,centers);
+      if(hit)return hit;
+    }
+  }
+  return mountWall(walls,row,used,groups,centers);
+}
+
+function tryFloorMosaicInOptions(dungeon,options,used,maxSpan=6,minSpan=2,room=null){
+  for(let span=maxSpan;span>=minSpan;span--)for(const c of options){
     const z=dungeon.cells[c.key]?.floorHeight||0,keys=[];
-    for(let dy=0;dy<span;dy++)for(let dx=0;dx<span;dx++){
-      const key=`${c.x+dx},${c.y+dy}`,cell=dungeon.cells[key];
+    let ok=true;
+    for(let dy=0;dy<span&&ok;dy++)for(let dx=0;dx<span&&ok;dx++){
+      const x=c.x+dx,y=c.y+dy;
+      if(room&&!insideRoom(room,x,y)){ok=false;break;}
+      const key=`${x},${y}`,cell=dungeon.cells[key];
       if(cell?.tile!=='floor'||used.has(key)||cell.feature||cell.exit||cell.complexExit||cell.interactable||cell.navigationReserved||
-        cell.blocked||cell.obstacle||cell.secretChamber||Math.abs((cell.floorHeight||0)-z)>.01)continue;
+        cell.blocked||cell.obstacle||cell.secretChamber||Math.abs((cell.floorHeight||0)-z)>.01){ok=false;break;}
       keys.push(key);
     }
-    if(keys.length===span*span)return{key:c.key,keys,axis:'y',sign:-1,surface:'floor',
+    if(ok&&keys.length===span*span)return{key:c.key,keys,axis:'y',sign:-1,surface:'floor',
       position:{x:c.x+.05,y:c.y+.05,z:z+.01},size:{x:span-.1,y:span-.1,z:.02}};
+  }
+  return null;
+}
+
+function mountFloorMosaic(dungeon,row,candidates,used=new Set(),options={}){
+  if(row.kind!=='mosaic'||row.surface!=='floor'||row.puzzleClue||row.format!=='mural')return null;
+  const maxSpan=Math.max(2,Math.min(6,options.maxSpan||6));
+  const minSpan=Math.max(2,Math.min(maxSpan,options.minSpan||2));
+
+  // Room-scoped placement: place inside the authored room near targetPoint (or room center).
+  if(options.room){
+    const target=options.targetPoint||roomCenter(options.room)||dungeon.start;
+    const roomMax=Math.max(minSpan,Math.min(maxSpan,Math.min(options.room.w||maxSpan,options.room.h||maxSpan)-1));
+    const roomOpts=candidates
+      .filter(c=>insideRoom(options.room,c.x,c.y))
+      .slice()
+      .sort((a,b)=>Math.hypot(a.x+1-target.x,a.y+1-target.y)-Math.hypot(b.x+1-target.x,b.y+1-target.y));
+    const mounted=tryFloorMosaicInOptions(dungeon,roomOpts,used,roomMax,minSpan,options.room);
+    if(mounted)return mounted;
+    if(options.strictRoom)return null;
+  }
+
+  // Default behavior: prefer within 12 tiles of start first (preserves legacy behavior & tests).
+  const nearStart=candidates.filter(c=>Math.hypot(c.x-dungeon.start.x,c.y-dungeon.start.y)<=12);
+  const nearHit=tryFloorMosaicInOptions(dungeon,nearStart,used,maxSpan,minSpan,null);
+  if(nearHit)return nearHit;
+
+  // Cross-room search: if the entrance chamber is too crowded, search the remaining repacked rooms
+  // so authored floor mosaics are not silently dropped.
+  const rooms=Array.isArray(dungeon.indoorRooms)?dungeon.indoorRooms:[];
+  if(rooms.length){
+    const roleRank={hall:0,sanctum:1,rotunda:2,shrine:3,entrance:4,chapel:5,gallery:6,chamber:7,crypt:8};
+    const ordered=rooms.slice().sort((a,b)=>(roleRank[a.role]??9)-(roleRank[b.role]??9)||((b.w*b.h)-(a.w*a.h)));
+    for(const room of ordered){
+      const center=roomCenter(room)||dungeon.start;
+      const roomOpts=candidates
+        .filter(c=>insideRoom(room,c.x,c.y))
+        .slice()
+        .sort((a,b)=>Math.hypot(a.x+1-center.x,a.y+1-center.y)-Math.hypot(b.x+1-center.x,b.y+1-center.y));
+      const hit=tryFloorMosaicInOptions(dungeon,roomOpts,used,maxSpan,minSpan,room);
+      if(hit)return hit;
+    }
   }
   return null;
 }
@@ -121,4 +194,4 @@ function restoreFloorMosaics(dungeon){
   });
   dungeon.floorMosaicScaleVersion=1;return changed;
 }
-module.exports={wallFaces,mountWall,viewingPoint,visible,mountFloorMosaic,restoreFloorMosaics};
+module.exports={wallFaces,roomWallFaces,mountWall,mountWallInRoom,viewingPoint,visible,mountFloorMosaic,restoreFloorMosaics,insideRoom,roomCenter};

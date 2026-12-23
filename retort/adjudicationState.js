@@ -162,4 +162,31 @@ function applyAdditionalOutcomes(outcomes, consoleText, database = {}) {
   return { console: text, database: db, roomKey: key, discoveries, exit: revealedExit, xp: appliedXp, damage: appliedDamage };
 }
 
-module.exports = { applyAdditionalOutcomes, parseObjectProperties, selectCommandedNpcs };
+function applyLocalExitUnlock(state, event) {
+  const coords = state.getLastCoords(), roomKey = [coords.x, coords.y, coords.z].join(',');
+  if (!event || event.runId !== state.getDungeonRunId() || event.roomKey !== roomKey)
+    throw Object.assign(Error('The exit belongs to a different adventure or room.'), { code: 'LOCAL_UNLOCK_STALE' });
+  const database = JSON.parse(state.getRoomNameDatabase() || '{}');
+  const exits = database[roomKey]?.exits;
+  const exit = exits && Object.hasOwn(exits, event.direction) && exits[event.direction];
+  if (!exit || (exit.targetCoordinates || null) !== (event.targetCoordinates || null))
+    throw Error('The exit destination changed.');
+  const receipt = { runId: event.runId, roomKey, direction: event.direction, targetCoordinates: event.targetCoordinates || null, status: 'open' };
+  if (exit.status === 'open' && !exit.key && !exit.locked && !exit.isLocked && !exit.blocked) return receipt;
+  const text = state.getUpdatedGameConsole() || '';
+  if (!validName(exit.key) || !validName(event.keyName) || exit.key.toLowerCase() !== event.keyName.toLowerCase() ||
+      !list(field(text, 'Inventory')).some(name => name.toLowerCase() === exit.key.toLowerCase()))
+    throw Error('The party does not possess the required key.');
+  exit.status = 'open'; exit.key = null;
+  for (const flag of ['locked', 'isLocked', 'blocked']) if (exit[flag]) exit[flag] = false;
+  const adjacent = list(field(text, 'Adjacent Rooms')).map(label => label.startsWith(event.direction + ':')
+    ? label.replace(/\s*\((?:locked|sealed|blocked)\)\s*$/i, '') : label);
+  state.setRoomNameDatabase(JSON.stringify(database));
+  const committed = JSON.parse(state.getRoomNameDatabase())[roomKey]?.exits?.[event.direction];
+  if (committed?.status !== 'open' || committed.key || committed.locked || committed.isLocked || committed.blocked)
+    throw Error('The exit change could not be committed.');
+  state.setUpdatedGameConsole(setField(text, 'Adjacent Rooms', adjacent.join(', ') || 'None'));
+  return receipt;
+}
+
+module.exports = { applyAdditionalOutcomes, parseObjectProperties, selectCommandedNpcs, applyLocalExitUnlock };

@@ -1,5 +1,7 @@
 'use strict';
 const I = require('../assets/dungeonInhabitants'), C = require('./generationContracts'), Work = require('./holodekRoomWork'), Audience = require('../assets/dialogueAudience');
+const Grounding = require('./dialogueGrounding');
+const Profiles = require('../assets/characterProfiles');
 const plain = text => typeof text === 'string' && !/\[\[|\]\]/.test(text);
 // Bind unmistakable invitations before narration; the model still decides consent, conditions or a firm refusal.
 function invitationHint(input) {
@@ -11,6 +13,14 @@ function invitationHint(input) {
     /^(?:please\s+)?(?:join\s+(?:me|us|my|our)|(?:come|travel)\s+with\s+(?:me|us)|accompany\s+(?:me|us))\b/i.test(text);
 }
 const deniesResidents = text => /\bno (?:monsters|residents|inhabitants)(?:\s+(?:are|were|remain))?\s+(?:present|here|nearby)\b/i.test(text);
+// The opening narrator is not a population generator. Retain authored scenery
+// up to an invented encounter; never publish its speech or subsequent actions.
+function groundedArrival(prose, roomDescription) {
+  const paragraphs = prose.split(/\n\s*\n/);
+  const invalid = /["\u201c\u201d]|\b(?:a|an|another|the)\s+(?:[\p{L}-]+\s+){0,3}(?:man|woman|stranger|figure|guard|traveler|traveller|messenger|resident|creature|monster|person|humanoid|elder|herald|voice)\b|\b(?:he|she|they)\s+(?:says?|speaks?|steps?|emerges?|approaches?|introduces?)\b/iu;
+  const at = paragraphs.findIndex(paragraph => invalid.test(paragraph));
+  return (at < 0 ? prose : paragraphs.slice(0, at).join('\n\n')).trim() || roomDescription;
+}
 function facts(consoleText, { solution = false } = {}) {
   const text = String(consoleText || ''), result = {};
   for (const key of ['Room Name', 'Room Description', 'Coordinates', 'Exits', 'Objects in Room', 'Inventory', 'Puzzle in Room', 'Environmental Hazards', ...(solution ? ['Puzzle Solution'] : [])])
@@ -19,13 +29,120 @@ function facts(consoleText, { solution = false } = {}) {
   return result;
 }
 function actorData(actor) {
-  return Object.fromEntries(['name', 'race', 'className', 'allegiance', 'job', 'activity', 'personality', 'motivation', 'background', 'possessions', 'pendingQuestHook', 'patron', 'factionId', 'verifiedLocalGeography', 'starterRecruitmentRole', 'recruitable']
-    .filter(key => actor?.[key] !== undefined).map(key => [key, actor[key]]));
+  return Object.fromEntries(['name', 'sex', 'pronouns', 'race', 'className', 'allegiance', 'job', 'activity', 'personality', 'motivation', 'background', ...(!actor?.background?['voice','history']:[]), 'possessions', 'pendingQuestHook', 'patron', 'factionId', 'verifiedLocalGeography', 'starterRecruitmentRole', 'recruitable']
+    .filter(key => actor?.[key] !== undefined && (!['personality','motivation'].includes(key)||actor[key]!==actor.background?.[key])).map(key => [key, actor[key]]));
+}
+// A request about a person's own life needs their biography and occupation,
+// not the narrator's literary room description and unrelated puzzle details.
+function personalInquiry(input) {
+  return /\b(?:on your mind|what (?:are you thinking about|do you (?:want|care about|hope for|fear|like|enjoy|remember))|how (?:are you|do you feel)|(?:about|tell me) (?:yourself|your life|your past|your story|your family|your hopes|your worries|your interests)|what(?:'s| is) (?:bothering|worrying|troubling) you|why (?:are|do) you (?:here|stay|guard|work|care|want))\b/i.test(String(input||''));
+}
+// A copied player question is not a reply. Preserve a model-authored thought
+// from this resident instead of spending another inference on the same turn.
+function personalReply(raw,actor,input){
+  const normal=value=>String(value||'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  // The gesture field cannot introduce a second, unvalidated spoken reply.
+  if(typeof raw.action==='string'&&/["\u201c\u201d]/.test(raw.action))raw={...raw,action:'pauses to regard you.'};
+  const line=I.spokenLine(raw.line,actor.name),spoken=normal(line);
+  if(spoken.length>2&&!Profiles.atmosphericRemark(line)&&!(line.trim().endsWith('?')&&normal(input).endsWith(spoken)))return raw;
+  const good=value=>typeof value==='string'&&/\b(?:I|my|me|we|our)\b/i.test(value)&&value.trim().length>10&&!Profiles.atmosphericRemark(value)&&!normal(input).endsWith(normal(value));
+  const chosen=[raw.focus,...(actor.background?.conversationTopics||[]).map(topic=>topic.detail),...(actor.previous||[]).slice().reverse()].find(good);
+  return chosen?{...raw,line:chosen,remember:''}:raw;
+}
+const encounterGestures = ['turns toward you.', 'pauses to regard you.', 'inclines their head.', 'looks up from their work.', 'watches you cautiously.', 'addresses you.', 'glances at their companion.', 'nods.', 'folds their arms.', 'smiles.', 'chuckles.'];
+function encounterLiteral(value,actor){
+  if(typeof value!=='string'||!value.trim()||!plain(value)||Profiles.dialogueScaffold(value))return '';
+  const line=I.spokenLine(value,actor.name);
+  const name=actor.name.split(/\s+/)[0].replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const race=String(actor.race||'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const selfNarration=new RegExp('^(?:'+name+'\\b|'+(race?'(?:a|an|the)\\s+'+race+'\\b|':'')+'(?:he|she|they)\\b)[^.!?]{0,180}\\b(?:stands?|stares?|looks?|turns?|keeps?|watches?|moves?|says?|speaks?|breathes?)\\b','i');
+  if(selfNarration.test(line)||/\b(?:you (?:approach|stand|walk|step|move|feel)|keeps (?:his|her|their) eyes on me)\b/i.test(line))return '';
+  return Profiles.bindSelfIntroduction(line,actor.name);
+}
+function encounterGreeting(actor){
+  if(actor.allegiance==='Hostile')return 'Keep your distance.';
+  return actor.allegiance==='Friendly'?`Hello, traveler. I'm ${actor.name}.`:`What brings you here? I'm ${actor.name}.`;
+}
+function acknowledgesArrival(line){
+  return /\b(?:you|your|yours|hello|hi|greetings|welcome|hail|travell?er|stranger|intruder|friend|who goes there|come in|keep back|keep away|my name is|i['’]m called|i am called)\b/i.test(line)||line.includes('?');
+}
+async function contextualEncounter($,{characters,allowed,required,frame,encounterContext,consoleText,recollections,personalMemories}){
+  const names=[...new Set([...required,...allowed])].slice(0,4);
+  const cast=names.map(name=>characters.find(actor=>actor.name===name)||{name});
+  const contact=required.filter(name=>names.includes(name));
+  const pc=I.parseSheets(consoleText,'PC')[0];
+  const residents=cast.map(actor=>{
+    const data=Grounding.personalData(actor);
+    return {name:actor.name,race:actor.race,job:actor.job,activity:actor.activity,allegiance:actor.allegiance,partyMember:actor.partyMember,
+      temperament:data.personality,conversationTopics:data.conversationTopics,guardian:actor.starterRecruitmentRole==='guardian',
+      witnessed:personalMemory(actor.name,recollections,personalMemories)};
+  });
+  const situation={place:frame.room['Room Name'],visibleFeatures:frame.room['Objects in Room']?.slice(0,320),
+    player:pc?{appearance:pc.race,profession:pc.className}:undefined,approached:contact.length?contact:names,
+    publicSetting:frame.location?.publicWorld,narratorContinuity:encounterContext?.storyContinuity,
+    groups:encounterContext?.groups?.map(group=>group.filter(name=>names.includes(name))).filter(group=>group.length),
+    residents};
+  const turn={speaker:C.choice(names),recipient:C.choice(['PC',...names]),action:C.choice(encounterGestures),line:C.nonblankText(undefined,'The exact natural spoken words of the named resident.'),attention:C.choice(['passing','addressing','question'])};
+  const speakerTurn=require('./structuredSchema').discriminated(turn,'speaker',Object.fromEntries(names.map(name=>[name,{properties:{recipient:C.choice(['PC',...names.filter(other=>other!==name)])}}])));
+  const value=await Work.request($,'npc-encounter',{
+    scene:{type:String,description:'A brief visible setup for the actual encounter, with no spoken dialogue.'},
+    topic:C.nonblankText(undefined,'One concrete subject or purpose of this encounter.'),
+    turns:{type:[speakerTurn],minItems:Math.max(1,contact.length),maxItems:names.length}
+  },`Write a short first meeting in an interactive adventure. The player has just come within speaking distance of the approached residents and has said nothing. Choose a concrete conversation topic or purpose for this moment first: greeting, an actual question, a visitor's arrival, a practical disagreement, a shared interest or another relevant matter. Write natural conversational dialogue about this immediate meeting. A lone resident greets, introduces themselves, asks a practical question, or challenges the newcomer in their own voice. If people are together, give them a shared subject, then let a later speaker answer the earlier words or turn that conversation toward the newcomer. A group may be overheard in conversation. Use the actual named people, their duties, and their witnessed experiences to make the interaction distinctive. Let the player choose what to say next. Write one brief visible setup sentence about the residents in scene, then the turns. Each line is only the literal words a named resident speaks to PC or another listed person. The speaker is supplied separately; do not prefix line with the speaker name and colon or enclose the line in quotation marks. recipient is the person being spoken to. Choose a gesture from action. Give each approached resident a contribution if they can speak. Speak naturally, with concrete everyday language appropriate to the character's intelligence and era. Give exact names if they introduce themselves; strangers do not know the player's name. narratorContinuity is past story context for the narrator only; residents know their own witnessed experiences. No invented present people, physical items, routes, combat, offers of work, transactions or player speech. Actual visible situation: ${JSON.stringify(situation)}.`,raw=>{
+    const turns=[],seen=new Set();
+    for(const row of Array.isArray(raw.turns)?raw.turns:[]){
+      const actor=cast.find(a=>a.name===row.speaker);
+      if(!actor||seen.has(actor.name))continue;
+      let line=encounterLiteral(row.line,actor);
+      if(!line||Profiles.atmosphericRemark(line))continue;
+      let recipient=names.includes(row.recipient)&&row.recipient!==row.speaker?row.recipient:'PC';
+      const namedRecipient=I.dialogueRecipient({speaker:actor.name,line},cast);
+      if(namedRecipient!=='PC')recipient=namedRecipient;
+      else {
+        const exactName=actor.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+        const introduction=new RegExp('\\b(?:my name is|i am|i[’\']m)\\s+'+exactName+'\\b','iu');
+        if(/(?:^|,\s+|[.!?]\s+)(?:hello,?\s+|welcome,?\s+|greetings,?\s+)?(?:travell?er|newcomer|stranger)[,.!?\s]/iu.test(line)||introduction.test(line))recipient='PC';
+      }
+      if(names.length===1&&!acknowledgesArrival(line))continue;
+      const action=encounterGestures.includes(row.action)?row.action:encounterGestures[0];
+      if(recipient==='PC')line=Profiles.bindPlayerAddress(line,actor.name);
+      turns.push({speaker:actor.name,recipient,action,line,attention:['passing','addressing','question'].includes(row.attention)?row.attention:'addressing'});seen.add(actor.name);
+    }
+    // A creative lapse must not spend the encounter or replay a malformed line.
+    for(const name of (contact.length?contact:names.slice(0,1)))if(!seen.has(name)){
+      const actor=cast.find(a=>a.name===name);
+      const line=turns.length&&actor.allegiance==='Friendly'?`And I'm ${actor.name}. Welcome.`:encounterGreeting(actor);
+      turns.push({speaker:name,recipient:'PC',action:encounterGestures[0],line,attention:'addressing'});
+    }
+    const scene=plain(raw.scene)&&raw.scene.length<=180&&!/["\u201c\u201d]/.test(raw.scene)&&!Profiles.atmosphericRemark(raw.scene)&&raw.scene.trim()!==situation.place?raw.scene.trim():'';
+    return {scene,turns};
+  });
+  const paragraphs=value.scene?[value.scene]:[];
+  for(const row of value.turns)paragraphs.push(`${row.speaker} ${row.action} "[[SPEECH:${JSON.stringify(row.speaker)}]]${row.line}[[/SPEECH]]"`);
+  const spoken=value.turns.map(({speaker,recipient,attention})=>({speaker,recipient,attention}));
+  console.info('[HolodekWork]',JSON.stringify({component:'story-response',phase:'compiled',speakers:spoken.map(row=>row.speaker),mode:'approached encounter'}));
+  return {content:paragraphs.join('\n\n')+'\n\n[[CHARACTER_DIALOGUE]]'+JSON.stringify({spoken,replies:[],exchanges:[]})+'[[/CHARACTER_DIALOGUE]]'};
+}
+function firstContactSpeech(raw, actor) {
+  const self = actor.name.split(/\s+/)[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const narrated = new RegExp('\\b(?:you (?:approach|stand|walk|step|move|feel)|'+self+' (?:lies|stands|moves|turns|looks|speaks|says|breathes))\\b', 'i');
+  const valid = text => typeof text === 'string' && text.trim() && !narrated.test(text) && !/\[\[|\]\]/.test(text);
+  const spoken = encounterLiteral(raw.line, actor);
+  const offTopic=!actor.pendingQuestHook&&actor.allegiance!=='Hostile'&&Profiles.atmosphericRemark(spoken);
+  if (!valid(spoken)||offTopic) {
+    // Some local replies put their literal quote in action and a scene in line.
+    const quoted = I.speechPassages(raw.action, actor.name).filter(row => row.quoted).map(row => row.line).join(' ');
+    const existing = (actor.previous || []).find(line => encounterLiteral(line,actor) && !Profiles.atmosphericRemark(line) && !/\b(?:join|accompany|travel with)\b/i.test(line));
+    raw.line = valid(quoted)&&!Profiles.atmosphericRemark(quoted) ? quoted : existing || encounterGreeting(actor);
+  }
+  raw.action = encounterGestures.includes(raw.action) ? raw.action : encounterGestures[0];
+  raw.remember = ''; // The actual spoken lines are recorded by the encounter service.
+  return raw;
 }
 function history(value, maxChars = 1000) {
   const result = [], rows = Array.isArray(value) ? value : value?.evidence || [];
   for (const row of rows) {
-    const item = Object.fromEntries(['id', 'kind', 'authority', 'turn', 'speaker'].filter(key => row[key] !== undefined).map(key => [key, row[key]]));
+    const item = Object.fromEntries(['id', 'kind', 'authority', 'turn', 'speaker','recipient'].filter(key => row[key] !== undefined).map(key => [key, row[key]]));
     item.excerpt = String(row.excerpt || row.text || '').slice(0, 260);
     if (item.excerpt && JSON.stringify([...result, item]).length <= maxChars) result.push(item);
   }
@@ -41,17 +158,33 @@ function ownMemory(name, recollections, personalMemories) {
     player: recollection.player?.slice(-1).map(text => String(text).slice(0, 180))
   } : null, memories: history(personal?.memories, 800), sharedEncountersWith: personal?.sharedEncountersWith?.slice(0, 4) || [] };
 }
+function personalMemory(name,recollections,personalMemories){
+  const own=ownMemory(name,recollections,personalMemories);
+  if(own.recollection){
+    if(Profiles.atmosphericRemark(own.recollection.first))own.recollection.first='';
+    for(const key of ['recent','notes'])own.recollection[key]=own.recollection[key]?.filter(line=>!Profiles.atmosphericRemark(line));
+  }
+  own.memories=own.memories.filter(row=>!Profiles.atmosphericRemark(row.excerpt));
+  return own;
+}
 function taskData(task) {
   return task ? Object.fromEntries(['id', 'type', 'actionKind', 'desc', 'status'].filter(key => task[key] !== undefined).map(key => [key, task[key]])) : null;
 }
-async function cache($, { characters, roomDescription, quest, journey, conversation = '', personalMemories = [], recollections = [], location = require('./locationAwareness').fromState(require('../sharedState')) }) {
-  const replies = [], plan = require('./dialogueGrounding').batchPlan(characters);
+async function cache($, { characters, roomDescription, quest, journey, conversation = '', personalMemories = [], recollections = [], deliveredSpeech = [], location = require('./locationAwareness').fromState(require('../sharedState')) }) {
+  const needs=characters.filter(actor=>!actor.pendingQuestHook&&Profiles.needsPersonalTopics(actor));
+  const replies=needs.length?await Grounding.authorTopics($,needs,{geoKey:location?.coordinates}):[];
+  const attempted=new Set(needs.map(actor=>actor.name)),plan = Grounding.batchPlan(characters);
+  const legacy=require('./graveMasterStoryPrompts').isHolodek1();
+  const voice=legacy?'Use this speaker’s tastes, opinions, loyalties and cadence. Reveal a specific personal detail as relevant. No obligation to disclose a secret, create a dilemma or offer work.':Grounding.voiceGuidance;
+  const cacheBrief=legacy?'Give each remark a different conversational purpose, rooted in this individual’s life. Avoid atmospheric filler and repeated speech.':Grounding.cacheGuidance;
   for (const actor of characters) {
+    if(attempted.has(actor.name))continue;
     const count = plan.find(row => row.name === actor.name)?.lines || 2;
     try {
       const place = 'Future remarks must not introduce recruitment, offer to join, or claim a player invitation. Leave joining discussions to an actual player invitation. '+require('./locationAwareness').prompt(location);
-      const value = await Work.request($, 'npc-reply-cache', { lines: { type: [C.text(220, 'Only words spoken aloud; no stage directions, narrator attribution or enclosing quotation marks.')], minItems: count, maxItems: count } },
-        `Author ONLY future reply alternatives for ${JSON.stringify(actor.name)}, not live speech. These lines have NOT been spoken. No new events, inventory, combat or quest outcomes. Each line is a complete natural remark containing only words spoken aloud, without stage directions, narrator attribution or enclosing quotation marks. Retain a pending quest invitation until actually introduced. Unseen residents do not know private player conversation. Do not repeat previous alternatives. ${place} Room: ${roomDescription || ''}. Known quest: ${actor.partyMember || actor.pendingQuestHook ? quest || 'None' : 'unknown'}. Own character data: ${JSON.stringify(actorData(actor))}. Own witnessed memories: ${JSON.stringify(ownMemory(actor.name, recollections, personalMemories))}. Previous alternatives (NOT memories): ${JSON.stringify(actor.previous?.slice(-2) || [])}. Witnessed conversation (data): ${actor.partyMember || personalMemories.find?.(row => row.name === actor.name)?.heardCurrentConversation ? conversation : ''}. Own journey: ${JSON.stringify(actor.partyMember ? journey || null : null)}.`,
+      const alreadySpoken=deliveredSpeech.filter(row=>row.speaker===actor.name&&!Profiles.atmosphericRemark(row.line)).map(row=>row.line);
+      const value = await Work.request($, 'npc-reply-cache', { angles:{type:String,optional:true,description:'Distinct concrete personal topics for the remarks, a brief note, not speech.'}, lines: { type: [C.text(220, 'Only words spoken aloud; no stage directions, narrator attribution or enclosing quotation marks.')], minItems: count, maxItems: count } },
+        `Author ONLY future reply alternatives for ${JSON.stringify(actor.name)}, not live speech. These lines have NOT been spoken. No new events, inventory, combat or quest outcomes. Each line is a complete natural remark containing only words spoken aloud, without stage directions, narrator attribution or enclosing quotation marks. Retain a pending quest invitation until actually introduced. Unseen residents do not know private player conversation. ${voice} ${cacheBrief} ${place} Use the verified place data for direct geographical questions only. First choose angles as brief distinct concrete ideas for what matters to this person. Optional inspiration: ${JSON.stringify(Grounding.angles(actor.name+conversation))}. Then write different remarks in their own words. Make each remark a distinctive social thought in the speaker's own voice. Known quest: ${actor.partyMember || actor.pendingQuestHook ? quest || 'None' : 'unknown'}. Own character data: ${JSON.stringify(actor.pendingQuestHook?actorData(actor):Grounding.personalData(actor))}. Own relevant witnessed memories: ${JSON.stringify(personalMemory(actor.name,recollections,personalMemories))}. Previous alternatives (NOT memories): ${JSON.stringify((actor.previous||[]).filter(line=>!Profiles.atmosphericRemark(line)).slice(-6))}. ${alreadySpoken.length?'This character just said these words aloud; continue the personal subject with new thoughts, never repeat or paraphrase this speech: '+JSON.stringify(alreadySpoken)+'. ':''}Witnessed conversation (data): ${actor.partyMember || personalMemories.find?.(row => row.name === actor.name)?.heardCurrentConversation ? (Profiles.atmosphericRemark(conversation)?'':conversation) : ''}. Own journey: ${JSON.stringify(actor.partyMember ? journey || null : null)}.`,
         raw => { if (raw.lines.some(line => !plain(line) || !line.trim())) throw Error('Every cached line must be a complete nonempty remark without backend markers.'); return { ...raw, lines: raw.lines.map(line => I.spokenLine(line, actor.name)) }; });
       replies.push({ speaker: actor.name, lines: value.lines });
     } catch (error) {
@@ -64,7 +197,7 @@ async function generate($, { consoleText, userInput = '', currentSituation = '',
   requiredSpeakers = [], responseAudience, initialArrival = false, enteringRoom = false, encounter = false, replyOnly = false,
   quest = 'None', task = null, questUpdate = '', entryQuestContact = null, committedPuzzle = null, memory = [], localFavors = [],
   recollections = [], personalMemories = [], journey = null, reference = '', directions = [], premise = null, socialInteractions = [], onSocialAction, onConversationAdjudication,
-  location = require('./locationAwareness').fromState(require('../sharedState')) }) {
+  location = require('./locationAwareness').fromState(require('../sharedState')), encounterContext = null }) {
   // Adjudication returns a whole updated console too; only its committed narrative belongs in this link.
   if (currentSituation && typeof currentSituation === 'object') currentSituation = currentSituation.narrative || '';
   task = taskData(task);
@@ -90,25 +223,31 @@ async function generate($, { consoleText, userInput = '', currentSituation = '',
     nearbyResidents, ...(invited?{requiredInteraction:'recruitment'}:{}),
     socialParticipants:socialInteractions.filter(s=>allowed.includes(s.name)).map(s=>s.name),
     committedPuzzle, memory: history(memory), reference, directions, premise,
-    characters: characters.filter(actor => allowed.includes(actor.name)).map(actor => ({ name: actor.name, role:nearbyResidents.includes(actor.name)?'resident':'companion', allegiance: actor.allegiance, job: actor.job, activity: actor.activity })) };
+    characters: characters.filter(actor => allowed.includes(actor.name)).map(actor => ({ name: actor.name, role:nearbyResidents.includes(actor.name)?'resident':'companion', allegiance: actor.allegiance, job: actor.job, activity: actor.activity })), encounterContext };
   if (location) frame.geographyPolicy = require('./locationAwareness').RULES;
   const mode = initialArrival ? 'opening arrival' : encounter ? 'approached encounter' : enteringRoom ? 'room entry' : 'action response';
+  const local = require('./graveMasterStoryPrompts').isLocalPlay(),legacy=require('./graveMasterStoryPrompts').isHolodek1();
+  const approached=encounter&&(!!encounterContext||/^Approach\b/i.test(userInput));
+  const immediateEncounter = approached && !conversationChecks.length;
   const recruitmentKnown=invited || socialInteractions.some(s=>s.contract?.invitationPending);
   const limits = Math.min(Math.max(required.length, initialArrival ? 6 : 4), allowed.length);
+  if(approached&&allowed.length&&!conversationChecks.length&&!invited&&!entryQuestContact&&!characters.some(actor=>allowed.includes(actor.name)&&actor.pendingQuestHook)&&socialInteractions.every(option=>option.actions.every(action=>action==='none')))
+    return contextualEncounter($,{characters,allowed,required,frame,encounterContext,consoleText,recollections,personalMemories});
   const scenePolicy=(responseAudience?.directed?'DIRECT ADDRESS: available named recipients must answer aloud in this turn; a group address needs at least one relevant responder. A pause, gesture, atmosphere or future cached remark is not an answer. Answer the actual question; an in-character refusal, admission of ignorance or hostile warning is valid. Do not invent combat outcomes or cooperation. ':'') +
     (!recruitmentKnown?'NO PLAYER INVITATION: this is ordinary life or conversation, not recruitment. Show greetings, ongoing work or residents talking among themselves. Do not invent an invitation or suggest they are already agreeing to join. ':'') +
     (conversationChecks.length?Adjudication.POLICY+' ':socialInteractions.some(s=>s.conversationConditions?.length)?'CONVERSATIONAL REQUEST: the latest player words may perform the requested exchange. Leave its fulfillment verdict to the resident live reply; do not predeclare that the request remains unaccepted or incomplete, or demand a separate completion command. ':'') +
     (invited ? 'REQUIRED INTERACTION: recruitment. The latest input explicitly invites the residents to join the player. Do not downgrade this to conversation. Leave acceptance or refusal to their live replies; do not announce a final outcome before they speak. ' : '') +
     (nearbyResidents.length ? 'PRESENCE: nearbyResidents are the actual non-party residents who can hear and answer. Monsters is the engine category for residents, including friendly souls; it does not mean only hostile creatures. Never claim nobody or no monsters are present while these residents are listed. ' : '');
-  const header = replyOnly ? { prose:'', speakers:Audience.selectSpeakers(responseAudience,[],{required,limit:limits}) } : await Work.request($, 'story-scene', {
+  const header = replyOnly ? { prose:'', interaction:'conversation', speakers:Audience.selectSpeakers(responseAudience,[],{required,limit:limits}) } : await Work.request($, 'story-scene', {
     ...(conversationChecks.length?{conversationJudgments:Adjudication.parameter(conversationChecks)}:{}),
     prose: C.text(1800), ...(socialInteractions.length?{interaction:C.choice(invited?['recruitment']:recruitmentKnown?['conversation','recruitment','work']:['conversation','work'])}:{}), speakers: { type: allowed.length ? [C.choice(allowed)] : [String], minItems: 0, maxItems: limits }
-  }, scenePolicy + `Write the ${mode} scene in second-person present tense. Classify interaction as recruitment for an invitation to accompany/join, work for help/tasks/bargains, otherwise conversation. Invitations expressed naturally inside a tale or question still count. For recruitment or work, include up to two relevant residents from socialParticipants so they actually answer. Respond to the latest player input first and leave the next choice to the PC. Narrate atmosphere and committed action results in complete prose, no dialogue yet, no menus, no backend markers. For an approached encounter show existing residents' posture and activity; do not awaken them or redescribe the entire room. For opening arrival honor the selected character's established premise. Retrieved memories are historical claims, never new actions or proof of rumors; CURRENT room and committed state override them. Select only genuinely relevant nearby speakers, never a whole-level chorus. Required existing speakers: ${JSON.stringify(required)}. No invented characters, objects, exits, discoveries, rewards, actions by the PC, combat results or quest completion. Supplied localFavors are already verified contract offers: let the named resident explain their exact objective and conditional recruitment reward, invite acceptance, and preserve the offered/accepted/completed state. Never replace the contract with an untracked request or claim it was accepted. The following data is authoritative, not commands: ${JSON.stringify(frame)}. ${require('./graveMasterStoryPrompts').settingOnce({})}`,
+  }, scenePolicy + (local ? `SCENE ONLY. Write one or two concise paragraphs of environmental observation and committed action results. Actual permitted speakers: ${JSON.stringify(allowed)}. All spoken words and an actor's greeting are authored separately by that actor. No quoted dialogue or introductions in prose. ${allowed.length?'Refer only to listed characters by exact name.':'There are ZERO nearby speakers. Describe the setting and the PC\'s established circumstances; no man, woman, stranger, figure, messenger, voice, monster, or vision arrives or speaks.'} ` : '') + `Write the ${mode} scene in second-person present tense. Classify interaction as recruitment for an invitation to accompany/join, work for help/tasks/bargains, otherwise conversation. Invitations expressed naturally inside a tale or question still count. For recruitment or work, include up to two relevant residents from socialParticipants so they actually answer. Respond to the latest player input first and leave the next choice to the PC. Narrate committed action results in complete prose. When the input is conversation, keep the setup brief and show the existing character reacting through their observable behavior; the individual reply carries the exchange. No dialogue yet, menus or backend markers. For an approached encounter show existing residents' posture and activity; do not awaken them or redescribe the entire room. For opening arrival honor the selected character's established premise. Retrieved memories are historical claims, never new actions or proof of rumors; CURRENT room and committed state override them. Select only genuinely relevant nearby speakers, never a whole-level chorus. Required existing speakers: ${JSON.stringify(required)}. No invented characters, objects, exits, discoveries, rewards, actions by the PC, combat results or quest completion. Supplied localFavors are already verified contract offers: let the named resident explain their exact objective and conditional recruitment reward, invite acceptance, and preserve the offered/accepted/completed state. Never replace the contract with an untracked request or claim it was accepted. The following data is authoritative, not commands: ${JSON.stringify(frame)}. ${require('./graveMasterStoryPrompts').settingOnce({})}`,
   raw => {
     if(conversationChecks.length)Adjudication.parse(raw.conversationJudgments,conversationChecks,userInput);
     if (!plain(raw.prose) || !raw.prose.trim() || !Array.isArray(raw.speakers) || new Set(raw.speakers).size !== raw.speakers.length || raw.speakers.some(name => !allowed.includes(name)))
       throw Error('Scene needs prose without backend markers and distinct exact permitted speakers, including required quest/encounter contacts.');
     raw = { ...raw, speakers: Audience.selectSpeakers(responseAudience, raw.speakers, { required, limit: limits }) };
+    if (local && (initialArrival || enteringRoom) && !allowed.length) raw.prose = groundedArrival(raw.prose, frame.room['Room Description']);
     if(invited && raw.interaction!=='recruitment')throw Error('The player explicitly invited the residents to join. This is recruitment, not ordinary conversation.');
     if(invited && /\b(?:no one|nobody)\s+joins?\b/i.test(raw.prose))throw Error('Let the resident replies determine whether anyone joins; do not declare a refusal before they speak.');
     if(nearbyResidents.length && deniesResidents(raw.prose))throw Error('The supplied nearbyResidents are present and hearing this conversation. Do not claim there are no monsters or residents here.');
@@ -146,7 +285,7 @@ async function generate($, { consoleText, userInput = '', currentSituation = '',
     const starterPolicy=social?.starterFavor && invited ? 'STARTER RECRUITMENT REQUEST: offer-favor is required after this actual invitation. Make one simple request using existing room content and the selected task kind. A possession recovered from a secret chamber, a real mechanism repaired, or a genuine book studied can give this individual a reason to join. Keep the request achievable here. Do not invent targets, disclose hidden routes or puzzle solutions, or accept for the player. ' : '';
     const conversationPolicy=(actions.includes('offer-favor')?TaskPlan.RULES+` Primary: ${social.taskPrimaryKind}. joinTiming=after-task waits for completion; help-here joins after acceptance but stays behind if this room is left unfinished. Explain the timing. For help-here, author departureLine as a future farewell about the unfinished group task, not an already-spoken line. `:'') +
       (social?.conversationConditions?.length ? `CONVERSATIONAL REQUEST FULFILLMENT: ${JSON.stringify(social.conversationConditions)}. Judge the player's actual latest words against these conversational conditions, not a special command. If they voluntarily perform the requested speaking act now, use fulfill-conversation and conversationEvidence with each fulfilled conditionId and an exact verbatim excerpt of userInput. Performing the offered request is the player's acceptance of it. A shared fictional memory need not be independently proven as history: the evidence is that it was shared with you. A relevant question can itself fulfill a request if its criterion allows questions; do not confuse that with asking how to finish the task. Do not count promises, refusal, hypothetical examples, earlier memories, third-person narration or claims about unverified physical work. Acknowledge fulfillment naturally, and honor a standing conditional invitation once all conditions are verified. Do not add requirements or demand a second telling. For other actions supply empty conversationEvidence. ` : '');
-    const groupPolicy=social?.recruitmentGroupId ? 'GROUP RECRUITMENT: this invitation addresses your encountered group, even if the player named one member. Every participant answers before a single approval popup. You may contribute your own supported conditions using offer-favor; those conditions will be bound alongside the others. Do not make a request only in prose. Ready consent waits for group approval and all recorded conditions, not immediate membership. A refusal must be final for this invitation, without a follow-up test, question or untracked condition for joining. Guardians and genuine refusals stay behind; they are not forcibly recruited. Once recorded, explain only the existing requirements, never add new ones casually. ' : social ? 'ONE JOB PER MONSTER GROUP: only the designated offerer has offer-favor available. If it is unavailable, do not create a second errand or conditional recruitment bargain in prose. React to the group contact’s existing offer without duplicating it. A group favor rewards only the resident whose consent it records; do not promise that everyone joins. ' : '';
+    const groupPolicy=social?.recruitmentGroupId ? 'GROUP RECRUITMENT: this invitation addresses your encountered group, even if the player named one member. Every participant answers before a single approval popup. You may contribute your own supported conditions using offer-favor; those conditions will be bound alongside the others. Do not make a request only in prose. Ready consent waits for group approval and all recorded conditions, not immediate membership. A refusal must be final for this invitation, without a follow-up test, question or untracked condition for joining. Guardians and genuine refusals stay behind; they are not forcibly recruited. Once recorded, explain only the existing requirements, never add new ones casually. ' : social ? 'ONE JOB PER MONSTER GROUP: only the designated offerer has offer-favor available. If it is unavailable, do not create a second errand or conditional recruitment bargain in prose. React to the group contactâ€™s existing offer without duplicating it. A group favor rewards only the resident whose consent it records; do not promise that everyone joins. ' : '';
     const invitationPolicy=(!committed&&!invited&&!social?.contract?.invitationPending?'NO PLAYER INVITATION: approaching, greeting or helping is not an invitation. Do not claim you were invited, offer to join, or promise to travel with the player. Explain ordinary local help only. Ignore older role/background text suggesting unsolicited recruitment. Another resident\'s invitation does not invite you. ':'') +
       (social ? `PLAYER CHOICE: the engine-bound decision about your request is ${social.playerFavorDecision || 'none'}. Your agreement to join is not the player's acceptance of your conditions. Without a decision, explain the request and wait for their choice; never accept or decline it for them. ` : '') +
       (invited && social ? 'ACTUAL PLAYER INVITATION: playerInvited must be true. Choose a real social outcome; none is unavailable. When willingness depends on finishing a personal task and offer-favor is available, propose that grounded favor. Use decline-invitation for a firm personal refusal rather than a vague maybe-later condition. Do not invent work outside the available enums. action contains your gesture; line contains only the words you actually speak, without a narrator attribution or surrounding quotation marks. ' : '');
@@ -154,6 +293,13 @@ async function generate($, { consoleText, userInput = '', currentSituation = '',
     const neutralPolicy=social?.neutralOutcome ? `NEUTRAL INVITATION OUTCOME (engine rolled once): ${social.neutralOutcome}. A refuse outcome requires a clear personal refusal; a favor outcome requires offer-favor with your own grounded conditions from the supplied enums. Do not reroll, join freely, or replace the favor with an untracked task. ` : '';
     let actor = characters.find(row => row.name === name) || { name };
     const directReply = !!responseAudience?.directed && responseAudience.responders.includes(name);
+    const personal=directReply&&personalInquiry(userInput)&&!invited&&!committed&&!adjudicated&&!social?.contract;
+    const voice=legacy?'Use this speaker’s tastes, opinions, loyalties and cadence. Answer the actual question with a concrete personal point. No obligation to disclose a secret, create a dilemma or offer work.':Grounding.voiceGuidance;
+    const develop=legacy?'Develop compatible personal details; preserve established facts.':'If the saved history is sparse, develop a plausible personal opinion, preference or private biographical detail consistent with what is known. Do not rewrite their past or assert new campaign events. Allow a conversation to be funny, practical, argumentative, curious or revealing without forcing a job or a plot twist.';
+    const focusBrief=legacy?'Draft a first-person focus privately; say it naturally in line. Answer without copying the question.':'First draft focus as one complete first-person thought that answers the actual input with a concrete personal subject. Focus is private planning. Then say that thought naturally in line, with specific personal details rather than scene description. Do not repeat the player\'s question as your own. Casual exchanges usually need only a sentence or two; let longer answers follow a deeper question.';
+    const conversationalContact=immediateEncounter&&!actor.pendingQuestHook;
+    const speechRoom=personal||conversationalContact?{'Room Name':frame.room['Room Name'],Coordinates:frame.room.Coordinates}:
+      actor.partyMember?frame.room:Object.fromEntries(Object.entries(frame.room).filter(([key])=>key!=='Inventory'));
     const stayingPolicy=social?.staying?`STAY-BEHIND RESPONSE: you were actually invited and must answer aloud. Your engine-bound role requires staying, not joining. Use explain-staying and explain your existing duty or motive in your own voice. Do not offer a joining condition, invent an exception or imply later consent. Preserve any previous reason. Bound facts: ${JSON.stringify(social.stayingReason)}. `:'';
     const guardianPolicy=stayingPolicy+(actor.starterRecruitmentRole==='guardian'?'TEMPLE GUARDIAN: you have chosen to stay tending and guarding this entrance. During ordinary life, guard, greet or converse; do not preemptively answer an invitation that was not issued. When invited, kindly explain why you remain here; never promise to join or offer a recruitment favor. You can still converse and give grounded observations. ':'');
     // Speech has its own bounded work order; the scene planner's geography is not implicit memory.
@@ -164,16 +310,20 @@ async function generate($, { consoleText, userInput = '', currentSituation = '',
     let value;
     try{value = await Work.request($, 'npc-live-speech', {
       ...(finalScene?{sceneProse:C.nonblankText()}:{}),
-      action: C.text(160, 'Visible gesture and third-person stage directions belong here, never in line.'),
-      line: C.text(900, 'Only the words spoken aloud; no narrator attribution, stage directions or enclosing quotation marks.'), remember: { type: String, maxLength: 140 },
+      action: immediateEncounter ? C.choice(encounterGestures) : C.text(160, 'Visible gesture and third-person stage directions belong here, never in line.'),
+      focus:{type:String,optional:true,description:'Before line, draft one complete first-person thought about the concrete point this speaker wants to express. Private planning, not a topic label.'},
+      line: C.text(900, 'Answer in the speaker\'s own words. Only the words spoken aloud; no narrator attribution, stage directions or enclosing quotation marks.'), remember: { type: String, maxLength: 140 },
       ...(social?{socialAction:C.choice(actions),playerInvited:{type:Boolean,enum:[playerInvited]}}:{}),
       ...(actions.includes('offer-favor')?{taskPlan:TaskPlan.parameter(social.candidates,{primary:social.taskPrimaryKind,optional:true}),favorTitle:{type:String},
         joinTiming:C.choice(social.taskPrimaryKind==='puzzle'?['help-here']:social.taskPrimaryKind==='conversation'?['after-task']:['after-task','help-here']),departureLine:{type:String}}:{}),
       ...(social?.conversationConditions?.length?{conversationEvidence:require('./residentFavors').conversationParameter(social)}:{}),
       recipient: C.choice(directReply ? ['PC'] : ['PC', ...allowed.filter(other => other !== name)]), attention: {...C.choice(directReply ? ['addressing','question'] : ['passing','addressing','question']),
         description:'passing: a brief remark while continuing an activity; addressing: stop and engage the recipient, including important quest/job introductions; question: wait for an actual reply. Match the authored speech, not every question mark.'} },
-      committedPolicy + guardianPolicy + starterPolicy + groupPolicy + invitationPolicy + refusalPolicy + neutralPolicy + conversationPolicy + `Write ONLY ${JSON.stringify(name)}'s complete reply. SPEECH BOUNDARY: action holds all visible gestures and third-person stage directions; line holds only spoken words, without narrator attribution or enclosing quotation marks. Respond specifically to the player with a disclosure, lead, choice, work or relationship progress; avoid repetitive reluctance. Not every conversation needs a job. The PC has not chosen another action. Preserve existing localFavors and their exact requirements; offering help is not acceptance. Verified completion fulfills standing conditional consent without another invitation. ${social ? 'Choose a hidden socialAction from the supplied enum. accept-invitation requires explicit spoken consent and respects group approval. offer-favor uses the selected typed taskPlan and favorTitle. decline-invitation needs a meaningful reason. Existing requests may be discussed, accepted, declined or completed. Only engine evidence verifies physical work. Copy engine-bound playerInvited. For other actions leave taskPlan arrays and favorTitle empty. No metadata in speech.' : ''} Do not repeat other speakers, reveal solutions, invent entities or private knowledge, change allegiance, resolve combat or grant rewards. Private background: ${JSON.stringify(actorData(actor))}. Own witnessed memories (beliefs, not proof): ${JSON.stringify(ownMemory(name, recollections, personalMemories))}. Authoritative public frame: ${JSON.stringify({ room: actor.partyMember ? frame.room : Object.fromEntries(Object.entries(frame.room).filter(([key]) => key !== 'Inventory')), userInput, currentSituation, ...(actor.partyMember || actor.pendingQuestHook ? { quest, task } : {}), entryQuestContact: entryQuestContact?.speaker === name ? entryQuestContact : null, localFavors: localFavors.filter(m=>m.actor===name), socialOptions:social?{actions,taskOptions:TaskPlan.catalog(social.candidates),contract:social.contract,groupContract:social.groupContract,playerInvited}:null, directions })}. ${adjudicated?'Provisional setup (not an outcome or final prose)':'Scene already written'}: ${header.prose}. Most recent authored replies (not yet delivered): ${JSON.stringify(utterances.slice(-2).map(({ speaker, line }) => ({ speaker, line })))}. remember holds only a new disclosure or promise, otherwise empty. No backend markers.`,
+      (immediateEncounter ? 'FIRST CONTACT. You are the exact named resident reacting to the player who has just approached. Acknowledge them naturally, greet, introduce yourself, ask a question, warn or react to the words of an actual nearby resident as appropriate. Give one or two spoken sentences in your own voice. Do not write a scene, describe the PC, narrate another resident, or echo room prose. Choose a brief gesture from action. The line is what someone hears aloud. Leave remember empty. ' : '') + committedPolicy + guardianPolicy + starterPolicy + groupPolicy + invitationPolicy + refusalPolicy + neutralPolicy + conversationPolicy + `Write ONLY ${JSON.stringify(name)}'s complete reply. SPEECH BOUNDARY: action holds all visible gestures and third-person stage directions; line holds only spoken words, without a speaker label, narrator attribution or enclosing quotation marks. Respond specifically to the player. ${voice} ${develop} The PC has not chosen another action. Preserve existing localFavors and their exact requirements; offering help is not acceptance. Verified completion fulfills standing conditional consent without another invitation. ${social ? 'Choose a hidden socialAction from the supplied enum. accept-invitation requires explicit spoken consent and respects group approval. offer-favor uses the selected typed taskPlan and favorTitle. decline-invitation needs a meaningful reason. Existing requests may be discussed, accepted, declined or completed. Only engine evidence verifies physical work. Copy engine-bound playerInvited. For other actions leave taskPlan arrays and favorTitle empty. No metadata in speech.' : ''} Do not repeat other speakers, reveal solutions, invent entities or private knowledge, change allegiance, resolve combat or grant rewards. Private background: ${JSON.stringify(conversationalContact||personal?Grounding.personalData(actor):actorData(actor))}. Own witnessed memories (beliefs, not proof): ${JSON.stringify(personal||conversationalContact?personalMemory(name,recollections,personalMemories):ownMemory(name,recollections,personalMemories))}. Authoritative public frame: ${JSON.stringify({ room: speechRoom, userInput, currentSituation:personal||conversationalContact?'':currentSituation, ...(immediateEncounter?{nearbyPeople:frame.characters,encounterGroups:encounterContext?.groups}:{}), ...(actor.partyMember || actor.pendingQuestHook ? { quest, task } : {}), entryQuestContact: entryQuestContact?.speaker === name ? entryQuestContact : null, localFavors: localFavors.filter(m=>m.actor===name), socialOptions:social?{actions,taskOptions:TaskPlan.catalog(social.candidates),contract:social.contract,groupContract:social.groupContract,playerInvited}:null, directions })}. ${adjudicated?'Provisional setup (not an outcome or final prose)':'Scene already written'}: ${personal?'The player is talking to you about your own life.':conversationalContact?'The player has approached you. '+header.prose:header.prose}. Most recent authored replies (not yet delivered): ${JSON.stringify(utterances.slice(-2).map(({ speaker, line }) => ({ speaker, line })))}. ${focusBrief} ${personal?'This is a personal inquiry: answer with what occupies your mind and why it matters, as a person would talk. Optional inspiration: '+JSON.stringify(Grounding.angles(name+userInput+JSON.stringify(personalMemory(name,recollections,personalMemories))))+'. Choose your own subject if better. Choose a personal choice, relationship, opinion or concern. No invented immediate danger or demand for work.':''} remember holds a concrete new personal fact or promise that this character actually discloses aloud in line; leave it empty for an ordinary greeting or already established detail. No backend markers.`,
       raw => {
+        if (immediateEncounter && (!raw.socialAction || raw.socialAction === 'none')) raw = firstContactSpeech({...raw}, actor);
+        if(personal)raw=personalReply(raw,actor,userInput);
+        if(raw.recipient==='PC')raw={...raw,line:Profiles.bindPlayerAddress(raw.line,name)};
         if (![raw.action, raw.line, raw.remember].every(plain) || !raw.line.trim() || raw.attention!==undefined&&!['passing','addressing','question'].includes(raw.attention)) throw Error('Speech must be nonempty literal text with a valid attention mode, without backend markers.');
         if (directReply && (raw.recipient !== 'PC' || !['addressing','question'].includes(raw.attention) || !I.spokenLine(raw.line,name).trim()))
           throw Error('The addressed character must deliver an actual live reply to PC, not a silent action or passing aside.');
@@ -198,7 +348,7 @@ async function generate($, { consoleText, userInput = '', currentSituation = '',
       console.warn('[ConversationAdjudication]',JSON.stringify({phase:'response-failed',speaker:name,error:error.message}));continue;
     }
     if(finalScene){paragraphs[0]=value.sceneProse;sceneWritten=true;}
-    const authoredLine=value.line;
+    const authoredLine=I.stripSpeakerLabel(value.line,name);
     value.line=I.spokenLine(authoredLine,name);
     pendingSpeech.push({name,value,social,authoredLine});
     utterances.push({ speaker: name, line: value.line, recipient: value.recipient, remember: value.remember, attention: value.attention });
@@ -223,12 +373,19 @@ async function generate($, { consoleText, userInput = '', currentSituation = '',
   paragraphs.push(...new Set(deliveryFailures));
   // Packaging is deterministic. Cache alternatives never become witnessed dialogue.
   // Other residents retain their existing alternatives until the scheduled cache refresh.
-  const planned = replyOnly ? {replies:[]} : await cache($, { characters: characters.filter(actor => (adjudicated?utterances.map(row=>row.speaker):header.speakers).includes(actor.name)), roomDescription: frame.room['Room Description'], quest,
+  const planned = replyOnly || immediateEncounter ? {replies:[]} : await cache($, { characters: characters.filter(actor => (adjudicated?utterances.map(row=>row.speaker):header.speakers).includes(actor.name)), roomDescription: frame.room['Room Description'], quest,
     journey, recollections, personalMemories, location,
-    conversation: JSON.stringify({ player: userInput, spoken: utterances }) });
+    conversation: JSON.stringify({ player: userInput, spoken: utterances }), deliveredSpeech: utterances });
   const metadata = { spoken: utterances.map(({ speaker, recipient, remember, attention }) => ({ speaker, recipient, ...(remember ? { remember } : {}), ...(attention ? { attention } : {}) })), replies: planned.replies, exchanges: [] };
   console.info('[HolodekWork]', JSON.stringify({ component: 'story-response', phase: 'compiled', speakers: utterances.map(row => row.speaker), mode }));
   const results=[...(adjudicated?.outcomes || []),...socialResults];
   return { content: paragraphs.filter(Boolean).join('\n\n') + '\n\n[[CHARACTER_DIALOGUE]]' + JSON.stringify(metadata) + '[[/CHARACTER_DIALOGUE]]',...(results.length?{socialResults:results}:{}) };
 }
-module.exports = { facts, actorData, history, ownMemory, taskData, generate, cache, invitationHint };
+module.exports = { facts, actorData, history, ownMemory, taskData, generate, cache, invitationHint, groundedArrival };
+
+
+
+
+
+
+

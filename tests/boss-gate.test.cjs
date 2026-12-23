@@ -558,7 +558,7 @@ test('the real client status check and typed unlock flow require the specific se
     mapToPlainObject: map => Object.fromEntries(map), gameConsoleData: consoleText(), inventory: ['old brass key'],
     userInput: 'unlock door with old brass key', chatLog: { innerHTML: '' }, chatHistory: '',
     updateChatLog() {}, scrollToBottom() {}, console: { log() {} }, updatedGameConsole: consoleText(),
-    window: { DungeonInhabitants: require('../assets/dungeonInhabitants') }, clearInterval() {},
+    window: { DungeonInhabitants: require('../assets/dungeonInhabitants'), LocalExitSync: { queue() {} } }, clearInterval() {},
     document: { getElementById: () => null }, syncDungeonExitNavigation() {}
   };
   const exitLabels = source.slice(source.indexOf('function consoleAdjacentRooms('), source.indexOf('function consoleExitDestinationName('));

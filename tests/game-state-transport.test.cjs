@@ -181,7 +181,7 @@ test('normal command handoff rolls back optimistic coordinates and returns on sy
     personalNarrative: '', updatedGameConsole: '', roomNameDatabaseString: '{}', combatMode: '',
     currentCoordinates: { x: -1, y: -2, z: -2 }, coordinatesBeforeCommand: { x: -1, y: -2, z: -1 },
     window: { combatCharacters: [], keepAliveInterval: null }, fetchWithTimeout() {}, clearInterval() {}, console: quietConsole,
-    userInput: 'down', updateChatLog() {}, document: { getElementById: () => ({}) }, processed: false,
+    userInput: 'down', settlePuzzlePreview() {}, updateChatLog() {}, document: { getElementById: () => ({}) }, processed: false,
     completedStartResult: null
   };
   await vm.runInNewContext(`(async () => { ${browser.slice(start, end)} processed = true; })()`, context);

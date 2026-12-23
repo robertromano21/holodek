@@ -1,6 +1,6 @@
 'use strict';
 const Routes=require('../assets/outdoorRoutes');
-const small=(v,n=100)=>typeof v==='string'?v.slice(0,n):'';
+const small=(v,n=100)=>typeof v==='string'?require('./generatedNames').roomName(v).slice(0,n):'';
 const hidden=r=>r?.hidden===true||r?.secret===true||r?.discovered===false||r?.coordinateAmbiguous;
 function settlement(room,key){
   const c=room?.cityRoom,site=room?.environmentIntent?.citySite;

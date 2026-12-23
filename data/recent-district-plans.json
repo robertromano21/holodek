@@ -2,70 +2,6 @@
   "version": 1,
   "plans": [
     {
-      "signature": "[\"children-of-the-grave\",\"survey\",\"the recurring crosswind burying the work strip\",\"windmast failure ledger\",\"the brass shadow dial\"]",
-      "genre": "children-of-the-grave",
-      "proof": "survey",
-      "issue": "the recurring crosswind burying the work strip",
-      "record": "Windmast Failure Ledger",
-      "window": "The Brass Shadow Dial"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"witness\",\"timing safe crossings over the exposed ash steps\",\"cinderwind vane watchbook\",\"the last clear interval\"]",
-      "genre": "children-of-the-grave",
-      "proof": "witness",
-      "issue": "timing safe crossings over the exposed ash steps",
-      "record": "Cinderwind Vane Watchbook",
-      "window": "The Last Clear Interval"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"dispatch\",\"whether the damaged siltwind vent should be cleared and braced by the fold's grain workers or left for the ash-settlers' shared wind crew\",\"siltwind vent drift register\",\"the split bronze vane at the board, whose shadow marks the next lull between ash gusts\"]",
-      "genre": "children-of-the-grave",
-      "proof": "dispatch",
-      "issue": "whether the damaged Siltwind Vent should be cleared and braced by the Fold's grain workers or left for the ash-settlers' shared wind crew",
-      "record": "Siltwind Vent Drift Register",
-      "window": "the split bronze vane at the board, whose shadow marks the next lull between ash gusts"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"repair\",\"ash-choked troughs and buried worktables\",\"windbreak hinge and vane register\",\"the cracked ashglass vane\"]",
-      "genre": "children-of-the-grave",
-      "proof": "repair",
-      "issue": "ash-choked troughs and buried worktables",
-      "record": "Windbreak Hinge and Vane Register",
-      "window": "the cracked ashglass vane"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"repair\",\"the choked cinderwind vent and the stone needed to restore the collar\",\"cinderwind collar repair roll\",\"the slumped collar stone\"]",
-      "genre": "children-of-the-grave",
-      "proof": "repair",
-      "issue": "the choked Cinderwind Vent and the stone needed to restore the collar",
-      "record": "Cinderwind Collar Repair Roll",
-      "window": "the slumped collar stone"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"control\",\"whether to restore the ashcloth windmill before the next burial preparations, or divert scarce labor to sheltering and re-laying the wrappings by hand\",\"ashglass windmill work roll\",\"the ashglass vane wheel, which can be turned toward the drying ground or locked to spare its damaged axle\"]",
-      "genre": "children-of-the-grave",
-      "proof": "control",
-      "issue": "whether to restore the ashcloth windmill before the next burial preparations, or divert scarce labor to sheltering and re-laying the wrappings by hand",
-      "record": "Ashglass Windmill Work Roll",
-      "window": "the ashglass vane wheel, which can be turned toward the drying ground or locked to spare its damaged axle"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"vigil\",\"whether to keep the terraces passable by committing scarce hands to the mast before the next ash squall, or to spend that time clearing and covering the ghost-reed racks by hand\",\"cinderwind mast duty roll\",\"the mast’s suspended counterweight, which will drop at the next full ash gust and mark the end of the safe work interval\"]",
-      "genre": "children-of-the-grave",
-      "proof": "vigil",
-      "issue": "whether to keep the terraces passable by committing scarce hands to the mast before the next ash squall, or to spend that time clearing and covering the ghost-reed racks by hand",
-      "record": "Cinderwind Mast Duty Roll",
-      "window": "the mast’s suspended counterweight, which will drop at the next full ash gust and mark the end of the safe work interval"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"supply\",\"the silent warning bell and whether the exposed shelves should be worked before its frame is restored\",\"cinderwind bell duty roll\",\"the bell’s loose clapper, trembling whenever a gust presses through the broken frame\"]",
-      "genre": "children-of-the-grave",
-      "proof": "supply",
-      "issue": "the silent warning bell and whether the exposed shelves should be worked before its frame is restored",
-      "record": "Cinderwind Bell Duty Roll",
-      "window": "the bell’s loose clapper, trembling whenever a gust presses through the broken frame"
-    },
-    {
       "signature": "[\"children-of-the-grave\",\"dispatch\",\"whether the ashen sluice kin should commit their dwindling shared labor to reopening the cinderwind vent mast or keep the shelter paths usable by clearing them by hand\",\"cinderwind ashfall duty roll\",\"the hanging ash-strand at the district board, which will snap when the next gust begins\"]",
       "genre": "children-of-the-grave",
       "proof": "dispatch",
@@ -88,6 +24,174 @@
       "issue": "the silent warning bell and the safe water-hauling interval",
       "record": "Cinderwind Bell Frame Duty Roll",
       "window": "the hanging bronze striker, which will slip free of its wedged position when the next hard gust shakes the frame"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"supply\",\"grief-strain leak\",\"silent ledger\",\"the district board in the community, a direct stop with a marked hazard and an installed control, and a safer archive further on.\"]",
+      "genre": "children-of-the-grave",
+      "proof": "supply",
+      "issue": "Grief-Strain Leak",
+      "record": "Silent Ledger",
+      "window": "The district board in the community, a direct stop with a marked hazard and an installed control, and a safer archive further on."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"repair\",\"repair\",\"mortar-capstone-crumb\",\"stable\"]",
+      "genre": "children-of-the-grave",
+      "proof": "repair",
+      "issue": "Repair",
+      "record": "mortar-capstone-crumb",
+      "window": "Stable"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the slate of the district of shattered wakes has been scraped and splintered in the hands of the district. this has caused the heavy stone blocks above to become unstable, prone to tipping under the weight of wind-blown debris. the district board, a direct stop with a marked hazard, and an installed control have been moved to a safe archive. the slate is fixed, and the people of kael's district are safe\",\"broken slate\",\"the slate of the district of shattered wakes has been scraped and splintered. this has caused the heavy stone blocks above to become unstable. the district board has been moved. the slate is fixed.\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "The slate of the District of Shattered Wakes has been scraped and splintered in the hands of the district. This has caused the heavy stone blocks above to become unstable, prone to tipping under the weight of wind-blown debris. The District Board, a direct stop with a marked hazard, and an installed control have been moved to a safe archive. The slate is fixed, and the people of Kael's District are safe",
+      "record": "Broken Slate",
+      "window": "The slate of the District of Shattered Wakes has been scraped and splintered. This has caused the heavy stone blocks above to become unstable. The District Board has been moved. The slate is fixed."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"dispatch\",\"whether the choir should spend its scarce hands repairing the warning bell now or keep the silt beds covered by relying on hand signals and night watches\",\"ashwind arrival and bell duty roll\",\"the slack bronze clapper pinned beneath a split twig on the district board\"]",
+      "genre": "children-of-the-grave",
+      "proof": "dispatch",
+      "issue": "whether the Choir should spend its scarce hands repairing the warning bell now or keep the silt beds covered by relying on hand signals and night watches",
+      "record": "Ashwind Arrival and Bell Duty Roll",
+      "window": "the slack bronze clapper pinned beneath a split twig on the district board"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the anchored gate of the anchor walk is failing. the stele, once a solid marker, wobbles precariously as the deep drift winds erode its base, threatening to collapse the entrance for all travelers. simultaneously, the basin's rim has warped under eternal heat, causing it to leak instead of channeling the cooling night air, leaving the community exposed to the scorch. the district needs intervention: either restore the stele's stability to secure the passage to the throne room, or repair the basin to provide the necessary respite from the heat\",\"anchored gate ledger\",\"from this vantage point above the wobbly stele, the yellowish sky of tartarus seems closer, the vast mountains looming as silent judges over the ash wastes. the dark magics swirling below feel more tangible, the ferocious monsters and dragons of legend waiting just beyond the next drift. here, in the anchor walk, the very earth is a memory of something that was, something that could be restored if the right proof were brought.\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "The Anchored Gate of The Anchor Walk is failing. The Stele, once a solid marker, wobbles precariously as the Deep Drift winds erode its base, threatening to collapse the entrance for all travelers. Simultaneously, the Basin's rim has warped under eternal heat, causing it to leak instead of channeling the cooling night air, leaving the community exposed to the scorch. The district needs intervention: either restore the Stele's stability to secure the passage to the Throne Room, or repair the Basin to provide the necessary respite from the heat",
+      "record": "Anchored Gate Ledger",
+      "window": "From this vantage point above the wobbly Stele, the yellowish sky of Tartarus seems closer, the vast mountains looming as silent judges over the ash wastes. The dark magics swirling below feel more tangible, the ferocious monsters and dragons of legend waiting just beyond the next drift. Here, in The Anchor Walk, the very earth is a memory of something that was, something that could be restored if the right proof were brought."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"repair\",\"the broken column cannot anchor the warning beacon high enough, meaning the sandstorm warnings are too faint to be seen from miles away\",\"warped-ash-column\",\"1\"]",
+      "genre": "children-of-the-grave",
+      "proof": "repair",
+      "issue": "The broken column cannot anchor the warning beacon high enough, meaning the sandstorm warnings are too faint to be seen from miles away",
+      "record": "Warped-Ash-Column",
+      "window": "1"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the district is currently in a state of failure due to the misaligned lens and seized gates\",\"ocular keep incident log\",\"the player sees the fractured lens, the wall of smoke, vaelen and korin, the district board, and the hazard markers. the grief-strain leak silent ledger is visible nearby, suggesting hidden connections.\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "The district is currently in a state of failure due to the misaligned lens and seized gates",
+      "record": "Ocular Keep incident log",
+      "window": "The player sees the fractured lens, the wall of smoke, Vaelen and Korin, the district board, and the hazard markers. The Grief-Strain Leak Silent Ledger is visible nearby, suggesting hidden connections."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the broken wind-harp from elara stoneweaver and the sunken ledger from torin black scabbard must be obtained to restore the chime, activate the control, and move toward the safer archive before the next gale\",\"wickhaven-wind-silence-leader\",\"the district of wickhaven is a dying throat. its plan is not written in ink but sung by the absence of sound. twenty years ago, the first storm tore the clay walls apart, a *ting* that saved elara stoneweaver. now that sound is dead; the central wind chime's rods snap like dry twigs, leaving the community blind to the coming gales that strip their roofs and scatter them into the wasteland. simultaneously, torin black scabbard, who traded his memories for coins, sits amidst the silence, unable to record aid while his neighbors starve. the district needs the broken wind-harp from the widow and the sunken ledger from the keeper, brought back to the fixed engine route to restore the chime's rod, activate the control, and move toward the safer archive before the yellow sky closes in with another breathless wind.\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "The broken wind-harp from Elara Stoneweaver and the sunken ledger from Torin Black Scabbard must be obtained to restore the chime, activate the control, and move toward the safer archive before the next gale",
+      "record": "WICKHAVEN-WIND-SILENCE-LEADER",
+      "window": "The district of Wickhaven is a dying throat. Its plan is not written in ink but sung by the absence of sound. Twenty years ago, the first storm tore the clay walls apart, a *ting* that saved Elara Stoneweaver. Now that sound is dead; the central wind chime's rods snap like dry twigs, leaving the community blind to the coming gales that strip their roofs and scatter them into the wasteland. Simultaneously, Torin Black Scabbard, who traded his memories for coins, sits amidst the silence, unable to record aid while his neighbors starve. The district needs the broken wind-harp from the widow and the sunken ledger from the keeper, brought back to the fixed engine route to restore the chime's rod, activate the control, and move toward the safer archive before the yellow sky closes in with another breathless wind."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the filtration basin is clogged with fine ash and shattered bone shards, allowing only a trickle of stagnant sludge through\",\"filtration basin is a lung of black rock and bone choked with the finest grit of the ashfalls and the jagged teeth of the dead the great filter is a cathedral of clogging where water fights a war against ash and bone before surrendering to stagnation the trickles that do emerge are dark reeking of rot and insufficient to save the children of the silica ward\",\"a narrow, cracked aperture in the basin's rim, framed by jagged bone shards and fine ash, offering only a glimpse of the black sludge churning below. the water struggles upward with each gust of the ashfalls, fighting against the clog. the elders watch from the high terraces, their faces pale and lined with a thirst that no amount of prayer can quench. they fear the cisterns will burst under the pressure of the last drops, washing away the remaining children with the stagnant, poisonous sludge before they can reach the temple of atinus. the silence of the clogged pipe is a heavy, suffocating weight. the great eye above scorches the dunes, its cracked lens failing to provide warmth, while the ashfalls below bury the basin in new layers of death with every passing hour. elara stands at the edge of the clogged aperture, her hands stained with the black sludge of failure, watching the water struggle against the clogs. she whispers to kaelen, the lens-cleaner who watches the great eye scorch the dunes. 'we are not just dying of thirst,' she says. 'we are dying of the things we tried to filter out. the ash is the ash, but the bone in the pipes is what kills the blood. i need a grate, something sharp and dark, to scrape away the bone-shards that no machine can break. if we do not get the obsidian grate by tomorrow's dust-cycle, the cisterns will burst from the pressure of the sludge, and the ward will end before the first child steps toward the temple of atinus. it is not a matter of wanting; it is a matter of the physics of the dying.'\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "The filtration basin is clogged with fine ash and shattered bone shards, allowing only a trickle of stagnant sludge through",
+      "record": "filtration basin is a lung of black rock and bone choked with the finest grit of the Ashfalls and the jagged teeth of the dead The great filter is a cathedral of clogging where water fights a war against ash and bone before surrendering to stagnation The trickles that do emerge are dark reeking of rot and insufficient to save the children of the Silica Ward",
+      "window": "A narrow, cracked aperture in the basin's rim, framed by jagged bone shards and fine ash, offering only a glimpse of the black sludge churning below. The water struggles upward with each gust of the Ashfalls, fighting against the clog. The Elders watch from the high terraces, their faces pale and lined with a thirst that no amount of prayer can quench. They fear the cisterns will burst under the pressure of the last drops, washing away the remaining children with the stagnant, poisonous sludge before they can reach the Temple of Atinus. The silence of the clogged pipe is a heavy, suffocating weight. The Great Eye above scorches the dunes, its cracked lens failing to provide warmth, while the Ashfalls below bury the basin in new layers of death with every passing hour. Elara stands at the edge of the clogged aperture, her hands stained with the black sludge of failure, watching the water struggle against the clogs. She whispers to Kaelen, the lens-cleaner who watches the Great Eye scorch the dunes. 'We are not just dying of thirst,' she says. 'We are dying of the things we tried to filter out. The ash is the ash, but the bone in the pipes is what kills the blood. I need a grate, something sharp and dark, to scrape away the bone-shards that no machine can break. If we do not get the Obsidian Grate by tomorrow's dust-cycle, the cisterns will burst from the pressure of the sludge, and the Ward will end before the first child steps toward the Temple of Atinus. It is not a matter of wanting; it is a matter of the physics of the dying.'"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the southern support leg of the filtration grate is shattered, causing the entire framework to list at a dangerous angle that threatens to snap the remaining leg. the leaning grate is unstable, failing the community's need to filter incoming air\",\"elara a former sand-sweeper who lost her grip to the shifting dunes now serves the elders of the sand-keeper community she stands before the leaning grate her hands stained with the black sludge of failure watching the framework list dangerously 'the southern leg is gone ' she whispers to kaelen the archivist who cataloged the memories of those who passed 'it threatens to snap the remaining one ' kaelen aid in quiet mourning rituals looks at the dust settling in the communal chambers 'we cannot mourn if the air turns to poison first ' he replies 'the elders need a fuse a shard of cracked obsidian glass to heal the metal but where do we find it they have been asking for the river's memory too a vial of dried sediment to show they carry the valley's weight\",\"the district of sand-keeper is a lung of black rock and bone, choked with the finest grit of the shifting dunes. the heavy mesh filters that purify the harsh air are failing because the southern support leg is shattered, listing the entire framework. elara, the once-great sand-sweeper now lost to the dunes, watches the crack grow wider, her hands stained with the black sludge of failure. beside her stands kaelen, the archivist of the passing, who cannot record a memory in a soulless lung. the district board here is a direct stop with a marked hazard, requiring a shard of obsidian and a vial of sediment to bind the grate and accept the trust. beyond lies the safer archive, shunned by the storm-prone passes. the pressure is the physics of the dying: if the obsidian shard is not fused against the metal frame tomorrow, and if the sediment is not accepted as a token, the grate collapses, and the air turns to poison.\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "The southern support leg of the filtration grate is shattered, causing the entire framework to list at a dangerous angle that threatens to snap the remaining leg. The leaning grate is unstable, failing the community's need to filter incoming air",
+      "record": "Elara a former sand-sweeper who lost her grip to the shifting dunes now serves the elders of the Sand-Keeper community She stands before the leaning grate her hands stained with the black sludge of failure watching the framework list dangerously 'The southern leg is gone ' she whispers to Kaelen the archivist who cataloged the memories of those who passed 'It threatens to snap the remaining one ' Kaelen aid in quiet mourning rituals looks at the dust settling in the communal chambers 'We cannot mourn if the air turns to poison first ' he replies 'The elders need a fuse a shard of cracked obsidian glass to heal the metal But where do we find it They have been asking for the river's memory too a vial of dried sediment to show they carry the valley's weight",
+      "window": "The district of Sand-Keeper is a lung of black rock and bone, choked with the finest grit of the shifting dunes. The heavy mesh filters that purify the harsh air are failing because the southern support leg is shattered, listing the entire framework. Elara, the once-great sand-sweeper now lost to the dunes, watches the crack grow wider, her hands stained with the black sludge of failure. Beside her stands Kaelen, the archivist of the passing, who cannot record a memory in a soulless lung. The district board here is a direct stop with a marked hazard, requiring a shard of obsidian and a vial of sediment to bind the grate and accept the trust. Beyond lies the safer archive, shunned by the storm-prone passes. The pressure is the physics of the dying: if the obsidian shard is not fused against the metal frame tomorrow, and if the sediment is not accepted as a token, the grate collapses, and the air turns to poison."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the cracked lens must be realigned to prevent blinding heat exposure before the archive is reached by the yellow sky's heat\",\"scattered glass shards reflect the sun's rays directly into the living quarters blinding the eyes of the three residents\",\"the cracked lens must be realigned to prevent blinding heat exposure before the archive is reached by the yellow sky's heat.\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "The cracked lens must be realigned to prevent blinding heat exposure before the Archive is reached by the Yellow Sky's heat",
+      "record": "scattered glass shards reflect the sun's rays directly into the living quarters blinding the eyes of the three residents",
+      "window": "The cracked lens must be realigned to prevent blinding heat exposure before the Archive is reached by the Yellow Sky's heat."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"repair\",\"the mending bowl, originally a single smooth slab, is now cracked in many places because the sand has ground it down\",\"mending bowl stabilizer log the bowl is cracked the sand has ground it down kaelen watches elara waits for the mud to stop flowing the grind must restart\",\"repair: the district of gloom-roots is now a functioning stop on the route, requiring the player to provide the fused silica shard (and optionally the obsidian grit mixture) to kaelen and elara. this will allow the mending bowl stabilizer to grind the sand down and re-bond the mending bowl, stabilizing the ridge.\"]",
+      "genre": "children-of-the-grave",
+      "proof": "repair",
+      "issue": "The mending bowl, originally a single smooth slab, is now cracked in many places because the sand has ground it down",
+      "record": "Mending Bowl Stabilizer Log The bowl is cracked The sand has ground it down Kaelen watches Elara waits for the mud to stop flowing The grind must restart",
+      "window": "repair: The district of Gloom-Roots is now a functioning stop on the route, requiring the player to provide the fused silica shard (and optionally the obsidian grit mixture) to Kaelen and Elara. This will allow the Mending Bowl Stabilizer to grind the sand down and re-bond the mending bowl, stabilizing the ridge."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the district board requires the twin shards of obsidian glass to refit the cracked column of the beacon spire and the vial of distilled rainwater to repair the filtration filters. the snapped beam and missing slab pose a lethal threat to the entrance and the lower tunnels. the district must be secured before the next ash squall, or the keep will collapse, choking the entrance and burying the clan\",\"ashen ruin keep is in a state of failure due to the missing support beam and the cracked filtration base the district needs twin shards of obsidian glass and a vial of distilled rainwater to repair the structural integrity and seal the air intake the district board in the community is a direct stop with a marked hazard and an installed control and the safer archive is further on the pressure is the physics of the dying the snapped beam will collapse within hours burying the entrance and ending the filtration cycle if the proof is not brought before the next ash squall the keep falls the entrance chokes and the clan perishes\",\"the district board and hazard markers are the only way forward. the twin shards and vial are the keys. the beam will fall. the entrance will choke.\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "The district board requires the twin shards of obsidian glass to refit the cracked column of the Beacon Spire and the vial of distilled rainwater to repair the filtration filters. The snapped beam and missing slab pose a lethal threat to the entrance and the lower tunnels. The district must be secured before the next ash squall, or the Keep will collapse, choking the entrance and burying the clan",
+      "record": "Ashen Ruin Keep is in a state of failure due to the missing support beam and the cracked filtration base The district needs twin shards of obsidian glass and a vial of distilled rainwater to repair the structural integrity and seal the air intake The district board in the community is a direct stop with a marked hazard and an installed control and the safer archive is further on The pressure is the physics of the dying the snapped beam will collapse within hours burying the entrance and ending the filtration cycle If the proof is not brought before the next ash squall the Keep falls the entrance chokes and the clan perishes",
+      "window": "The district board and hazard markers are the only way forward. The twin shards and vial are the keys. The beam will fall. The entrance will choke."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"repair\",\"the left support column of the family vault gate is cracked and leaning heavily against the wall, holding the entire frame up only by friction\",\"district board required the rusted iron latch to elara ironskull the player provided it and the control was engaged to prop the column the hazard was cleared allowing passage toward the rusting flame the tension between elara ironskull's trembling hands and kaelen paperweight's silent ledger resolved into the steady grind of metal against stone\",\"the district board in the community, a direct stop with a marked hazard and an installed control, and a safer archive further on.\"]",
+      "genre": "children-of-the-grave",
+      "proof": "repair",
+      "issue": "The left support column of the family vault gate is cracked and leaning heavily against the wall, holding the entire frame up only by friction",
+      "record": "district board required the rusted iron latch to Elara Ironskull The player provided it and the control was engaged to prop the column The hazard was cleared allowing passage toward The Rusting Flame The tension between Elara Ironskull's trembling hands and Kaelen Paperweight's silent ledger resolved into the steady grind of metal against stone",
+      "window": "The district board in the community, a direct stop with a marked hazard and an installed control, and a safer archive further on."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the ash-glimmer keep needs a shard of blackened obsidian glass to fix the broken arch\",\"vere keeps the shard to mark the exact spot where the sky cracked during the great ash fall serving as a reminder that the world can be broken but also that something precious remains within the ruin kaelen a former miner whose lungs turned to sand found the fireweed growing in the cracks of the keep's walls and kept the pod as proof that life persists even when the earth burns he never opens the pod for he knows the dust that suffocates others might still take root with enough care\",\"the ash-glimmer keep waits. the gap yawns open, a mouth waiting for the shard to seal its jaws. the dust motes dance around the broken stone, a graveyard of possibilities. vere looks at you, then at the shard in her hand. kaelen turns his stone-lunged eyes to the pod. the road lies ahead, but the path is closed. the shard must be brought here.\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "The Ash-Glimmer Keep needs a shard of blackened obsidian glass to fix the broken arch",
+      "record": "Vere keeps the shard to mark the exact spot where the sky cracked during the Great Ash Fall serving as a reminder that the world can be broken but also that something precious remains within the ruin Kaelen a former miner whose lungs turned to sand found the fireweed growing in the cracks of the Keep's walls and kept the pod as proof that life persists even when the earth burns He never opens the pod for he knows the dust that suffocates others might still take root with enough care",
+      "window": "The Ash-Glimmer Keep waits. The gap yawns open, a mouth waiting for the shard to seal its jaws. The dust motes dance around the broken stone, a graveyard of possibilities. Vere looks at you, then at the shard in her hand. Kaelen turns his stone-lunged eyes to the pod. The road lies ahead, but the path is closed. The shard must be brought here."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the silent ashwind bell and the danger of sending workers onto the exposed silt flats without warning\",\"ashwind bell frame record\",\"the bell-rope's hanging knot, which will slip from the split crown when the next hard gust pulls it taut\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "the silent Ashwind Bell and the danger of sending workers onto the exposed silt flats without warning",
+      "record": "Ashwind Bell Frame Record",
+      "window": "the bell-rope's hanging knot, which will slip from the split crown when the next hard gust pulls it taut"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the ventilation grid was shattered and rusted, allowing toxic ash to choke the district. the blades were flat on the floor. the pressure of the physics of the dying meant the community would not breathe until the shard was found and used\",\"district of ash-wake district is now stable but elara the silenced is haunted by the cost of survival and kaelen the unseen holds the memory of the days when trust was worthless\",\"ash-wake district\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "The ventilation grid was shattered and rusted, allowing toxic ash to choke the district. The blades were flat on the floor. The pressure of the physics of the dying meant the community would not breathe until the shard was found and used",
+      "record": "district of Ash-Wake District is now stable but Elara the Silenced is haunted by the cost of survival and Kaelen the Unseen holds the memory of the days when trust was worthless",
+      "window": "Ash-Wake District"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"repair\",\"the central beacon post is sheared off at its base, reducing its height by half. the signal flickers out every few seconds. when the signal falters, the blind and the disoriented wander into the deeper wastes and return to the gatehouse in a state of panic, forcing the guards to spend nights guarding the perimeter instead of tending the gardens\",\"weeping dune has been compromised the beacon stands halved against the yellow sky its broken base the source of our greatest fear the lost wanderers who have no map now guards sleep by the outer wall tonight watching for ghosts instead of pruning the thorny border kaelen watches me through the slit in the shelter his hands which usually weave safety into cloth are tense we need the rope he offers and the obsidian elara seeks to stitch the light back together before the wind tears the whole frame apart\",\"the weeping dune\"]",
+      "genre": "children-of-the-grave",
+      "proof": "repair",
+      "issue": "The central beacon post is sheared off at its base, reducing its height by half. The signal flickers out every few seconds. When the signal falters, the blind and the disoriented wander into the deeper wastes and return to the gatehouse in a state of panic, forcing the guards to spend nights guarding the perimeter instead of tending the gardens",
+      "record": "Weeping Dune has been compromised The beacon stands halved against the yellow sky its broken base the source of our greatest fear the lost wanderers who have no map now Guards sleep by the outer wall tonight watching for ghosts instead of pruning the thorny border Kaelen watches me through the slit in the shelter his hands which usually weave safety into cloth are tense We need the rope he offers and the obsidian Elara seeks to stitch the light back together before the wind tears the whole frame apart",
+      "window": "The Weeping Dune"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the district requires the **shattered dust-cap** and **dented lantern-brass** to be brought to the central beacon. without these, the spire remains unstable, risking eternal stasis for travelers due to the failure to warn of the shifting dunes. the physics of the dying dictate that the pillar must be secured before the next ash squall\",\"aethelgard watchers witness the central pillar's top support ring has shattered causing the entire spire to lean dangerously to one side without the anchor's integrity the spire has failed to warn travelers of the shifting dunes leaving them at risk of eternal stasis in the ash wastes the district needs intervention shattered dust-cap and dented lantern-brass the district board is a direct stop with a marked hazard and an installed control and the safer archive is further on the pressure is the physics of the dying\",\"the district of aethelgard watchers stands as a fractured sentinel on the edge of the ash wastes. the spire leans dangerously to the east, its top support ring shattered. without the anchor's integrity restored, the beacon fails. the district requires **shattered dust-cap** and **dented lantern-brass** to realign the central pillar. the pressure is the physics of the dying: if the pillar snaps within the next hour, the warning system fails forever. the district board is a direct stop with a marked hazard and an installed control, with a safer archive further on.\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "The district requires the **shattered dust-cap** and **dented lantern-brass** to be brought to the Central Beacon. Without these, the spire remains unstable, risking eternal stasis for travelers due to the failure to warn of the shifting dunes. The physics of the dying dictate that the pillar must be secured before the next ash squall",
+      "record": "Aethelgard Watchers witness The central pillar's top support ring has shattered causing the entire spire to lean dangerously to one side Without the anchor's integrity the spire has failed to warn travelers of the shifting dunes leaving them at risk of eternal stasis in the ash wastes The district needs intervention shattered dust-cap and dented lantern-brass The district board is a direct stop with a marked hazard and an installed control and the safer archive is further on The pressure is the physics of the dying",
+      "window": "The district of Aethelgard Watchers stands as a fractured sentinel on the edge of the ash wastes. The spire leans dangerously to the east, its top support ring shattered. Without the anchor's integrity restored, the beacon fails. The district requires **shattered dust-cap** and **dented lantern-brass** to realign the central pillar. The pressure is the physics of the dying: if the pillar snaps within the next hour, the warning system fails forever. The district board is a direct stop with a marked hazard and an installed control, with a safer archive further on."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the dust-bound cradle: the frame wobbly, corner post snapped\",\"history\",\"children of the grave: mortacia/suzerain/player role; tartarus underworld; ash wastes; soul settlement.\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "The Dust-Bound Cradle: The frame wobbly, corner post snapped",
+      "record": "history",
+      "window": "Children of the Grave: Mortacia/Suzerain/Player role; Tartarus underworld; ash wastes; soul settlement."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the broken beacon leaves the community vulnerable. the cracked scrubber kills those who try to help\",\"district requires a witness account of the dying spark and a supply of durable silk-netting\",\"the dying spark flickers. the fumes rise. lysa and kael wait for the arrival of the savior to fix what the world has broken.\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "The broken beacon leaves the community vulnerable. The cracked scrubber kills those who try to help",
+      "record": "district requires a witness account of the dying spark and a supply of durable silk-netting",
+      "window": "The dying spark flickers. The fumes rise. Lysa and Kael wait for the arrival of the savior to fix what the world has broken."
     }
   ]
 }

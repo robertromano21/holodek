@@ -951,7 +951,14 @@ app.post('/processInput7', async (req, res) => {
       if (!result.actionOnly) characterTraits.ensureTraitSpecsForConsole(updatedGameConsole, broadcast); // new actors only on narrative turns
       const roomNameDatabaseString = sharedState.getRoomNameDatabase(); // Add this
       const currentQuest = sharedState.getCurrentQuest(); // New: Include current quest
+      const puzzleDungeon = physicalPuzzleCommand && sharedState.getRoomDungeon(sharedState.getLastCoords());
+      const puzzleDelta = puzzleDungeon?.physicalPuzzle && currentRoom?.physicalPuzzle &&
+        puzzleDungeon.physicalPuzzle.state?.revision > currentRoom.physicalPuzzle.state?.revision
+        ? { runId: sharedState.getDungeonRunId(), geoKey: puzzleDungeon.geoKey, previousStamp: currentRoom._geometryStamp,
+          geometryStamp: puzzleDungeon._geometryStamp, physicalPuzzle: puzzleDungeon.physicalPuzzle,
+          cells: Object.fromEntries(puzzleDungeon.physicalPuzzle.fixtures.map(f => [f.key, puzzleDungeon.cells[f.key]])) } : null;
       const finalResult = { 
+        ...(puzzleDelta ? { puzzleDelta } : {}),
         response: GameLogContent.withoutLootLists(result.content),
         updatedGameConsole, 
         combatCharactersString,
@@ -1326,8 +1333,18 @@ app.post('/updateState7', async (req, res) => {
     if (inputTaskInFlight || (typeof actionDice !== 'undefined' && actionDice.active)) {
       const activeDice = !!(typeof actionDice !== 'undefined' && actionDice.active);
       const code = activeDice ? 'STATE_SYNC_ACTION_ACTIVE' : 'STATE_SYNC_BUSY';
-      console.warn('[StateSyncRejected]', JSON.stringify({ status: 409, reason: code, retryable: !activeDice }));
-      return res.status(409).json({ error: 'Cannot replace state during an action.', code, retryable: !activeDice });
+      console.warn('[StateSyncRejected]', JSON.stringify({ status: 409, reason: code, retryable: !activeDice || !!req.body.localExitUnlock }));
+      return res.status(409).json({ error: 'Cannot replace state during an action.', code, retryable: !activeDice || !!req.body.localExitUnlock });
+    }
+    if (req.body.localExitUnlock) {
+      try {
+        const receipt = require('./retort/adjudicationState').applyLocalExitUnlock(sharedState, req.body.localExitUnlock);
+        console.info('[LocalStateSync]', JSON.stringify({ type: 'exit-unlocked', ...receipt }));
+        return res.json({ localExitUnlock: receipt });
+      } catch (error) {
+        return res.status(error.code === 'LOCAL_UNLOCK_STALE' ? 409 : 400)
+          .json({ error: error.message, code: error.code || 'LOCAL_UNLOCK_REJECTED', retryable: false });
+      }
     }
     const { personalNarrative, updatedGameConsole, roomNameDatabaseString, combatCharactersString, combatMode, dungeonTestingMode, currentQuest, liveWorldState } = req.body; // New: currentQuest
     let roomSync;

@@ -27,7 +27,7 @@ async function prepare($,state,dungeon,consoleText,{author=Items.generate}={}){
   const authored=missing.length?await author($,{count:missing.length,roomName:room.name,roomDescription:room.description,
     database,world:database['0,0,0']?.setting||require('./settingLayer').current(),
     excluded:[...Object.values(database).flatMap(room=>(room?.objects||[]).map(item=>item.name)).slice(-40),...(room.objects||[]).map(item=>item.name)],
-    purpose:'bonus rewards for sealed secret chambers, one useful portable item per chamber IN ADDITION to the ordinary room objects'}):[];
+    purpose:'bonus rewards for sealed secret chambers, one useful portable item per chamber IN ADDITION to the ordinary room objects',distinctNames:true}):[];
   if(authored.length!==missing.length)throw Error('Each secret chamber needs its own authored bonus object.');
   if(runId!==state.getDungeonRunId())throw Error('The game changed while preparing secret chamber rewards.');
   const current=JSON.parse(state.getRoomNameDatabase()||'{}'),target=current[key];

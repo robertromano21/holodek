@@ -5,6 +5,7 @@ const path = require('node:path');
 const Helpers = require('./roomHelpers');
 const Build = require('./roomBuildState');
 const Coordination = require('./roomBuildCoordination');
+const Names = require('./generatedNames');
 const OFFSETS = { north: [0, 1, 0], south: [0, -1, 0], east: [1, 0, 0], west: [-1, 0, 0], up: [0, 0, 1], down: [0, 0, -1],
   northeast: [1, 1, 0], northwest: [-1, 1, 0], southeast: [1, -1, 0], southwest: [-1, -1, 0] };
 const coords = key => Object.fromEntries(['x', 'y', 'z'].map((k, i) => [k, Number(key.split(',')[i])]));
@@ -18,7 +19,7 @@ function candidates(db, currentKey, exits) {
     const key = exit?.targetCoordinates || offset && point.map((v, i) => v + offset[i]).join(',');
     if (!Build.coordinate.test(key || '') || key === currentKey) continue;
     const room = db[key];
-    if (!room?.name || room.visited || room.populationComplete && !room.preparedBuild || room.preparedBuild?.ready || room.builder?.mode === 'hand') continue;
+    if (!Names.validRoomName(room?.name) || room.visited || room.populationComplete && !room.preparedBuild || room.preparedBuild?.ready || room.builder?.mode === 'hand') continue;
     result.set(key, { key, name: room.name, direction });
   }
   return [...result.values()];
@@ -46,7 +47,7 @@ function createService(state, { models = require('./gameModels'), website = requ
     try {
       if (job.worker) {
         const stopped = Promise.resolve(job.worker.terminate()).catch(() => {});
-        terminations.add(stopped); stopped.then(() => terminations.delete(stopped));
+        terminations.add(stopped); stopped.then(() => { terminations.delete(stopped); setImmediate(pump); });
       }
     } catch { /* Transport already closed. */ }
     active.delete(job);
@@ -118,7 +119,11 @@ function createService(state, { models = require('./gameModels'), website = requ
         if (!valid(job)) return finish(job, 'cancelled', 'Adventure, model, quest or website connection changed.');
         if ((message?.jobId !== undefined && message.jobId !== job.id) || (message?.runId !== undefined && message.runId !== job.runId))
           return finish(job, 'discarded', 'Room build message identity mismatch.');
-        if (message?.type === 'checkpoint') {
+        if (message?.type === 'progress') {
+          const { component, status, model, phase, attempt } = message;
+          job.activity = { component, status, model, phase, attempt, at: Date.now() };
+          log(job, 'progress', { activity: job.activity });
+        } else if (message?.type === 'checkpoint') {
           try {
             const complete = message.artifact?.stage === 'complete';
             const accepted = commit(state, job, message.artifact, { complete, reserveWrites: keys => registry.reserve(job, keys), protectedKeys: new Set(
@@ -149,7 +154,10 @@ function createService(state, { models = require('./gameModels'), website = requ
       remoteRequested = !spawn && Helpers.policy(website).location === 'website';
       remote = remoteRequested && website.remoteBuildEnabled?.() === true;
       // capacity() is the total pool ceiling, not the number of currently free slots.
-      capacity = spawn ? concurrency : remote ? website.capacity?.() ?? 3 : remoteRequested ? 0 : website.helperSettings ? concurrency : 1;
+      const local = !remote && Helpers.isLocalModel(models, models.current().id);
+      if (local && terminations.size) return;
+      const localCap = local ? 1 : concurrency;
+      capacity = spawn ? localCap : remote ? website.capacity?.() ?? 3 : remoteRequested ? 0 : website.helperSettings ? localCap : 1;
     } catch { /* An unavailable capacity check must not dispatch or crash the server. */ }
     const limit = Number.isInteger(capacity) && capacity >= 0 ? Math.min(concurrency, capacity, 3) : 0;
     while (active.size < limit) {
@@ -175,7 +183,10 @@ function createService(state, { models = require('./gameModels'), website = requ
     const db = JSON.parse(state.getRoomNameDatabase() || '{}'), model = models.current(), queued = [];
     const here = state.getLastCoords();
     if (currentKey !== `${here.x},${here.y},${here.z}` || db[currentKey]?.visited !== true) return [];
-    for (const item of candidates(db, currentKey, exits)) {
+    const neighbors = candidates(db, currentKey, exits);
+    if (Helpers.policy(website).location === 'local' && Helpers.isLocalModel(models, model.id))
+      neighbors.sort((a, b) => Number(!!db[currentKey].exits?.[a.direction]?.key) - Number(!!db[currentKey].exits?.[b.direction]?.key));
+    for (const item of neighbors) {
       const prior = jobs.get(item.key);
       if ((prior && !(retry && prior.finished && prior.retryable)) || [...jobs.values()].filter(j => !j.finished).length >= 16) continue;
       const job = { ...item, fromKey: currentKey, id: randomUUID(), coords: coords(item.key), runId, model: model.id, modelRevision: model.revision,
@@ -203,6 +214,9 @@ function createService(state, { models = require('./gameModels'), website = requ
       // Prioritize the requested neighbor without duplicating a running generation.
       const entries = [...jobs.entries()]; jobs.clear(); jobs.set(key, job);
       for (const [k, value] of entries) if (k !== key) jobs.set(k, value);
+      if (Helpers.policy(website).location === 'local' && Helpers.isLocalModel(models, job.model)) {
+        for (const other of active) if (other !== job && !other.entering) finish(other, 'cancelled', 'Player requested another room.');
+      }
       pump();
     }
     log(job, 'joined'); await job.promise;
@@ -215,7 +229,7 @@ function createService(state, { models = require('./gameModels'), website = requ
   }
   return { queueNeighbors, join, close, _reset: reset, status: () => [...jobs.values()].map(j => ({ key: j.key, name: j.name, id: j.id, runId: j.runId,
     phase: j.phase, stage: j.stage, model: j.model, remote: !!j.remote, reason: j.reason || null, retryable: !!j.retryable,
-    attempt: j.attempt, leaseOwner: j.id, elapsedMs: Date.now() - j.queuedAt })) };
+    attempt: j.attempt, leaseOwner: j.id, activity: j.activity || null, elapsedMs: Date.now() - j.queuedAt })) };
 }
 const services = new WeakMap();
 function service(state) { if (!services.has(state)) services.set(state, createService(state)); return services.get(state); }

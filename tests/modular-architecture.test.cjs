@@ -56,6 +56,16 @@ test('explicitly roofless buildings override a dome or vault named in the room t
   }
 });
 
+test('a partial collapsed roof in an enclosed sanctuary keeps the other ceiling cells',()=>{
+  const {d,spec}=room('Ruined Temple Entrance','The high-ceilinged sanctuary contains a collapsed roof structure beside the enclosed stone hall.');
+  assert.equal(whollyRoofless(spec),false);
+  assert.equal(whollyRoofless({source:{description:'A roofless temple.'}},{roofPolicy:'covered'}),false);
+  const roof=applySceneRoofs(d,spec);
+  assert.ok(roof.coverage.eligible>0&&roof.coverage.covered>0);
+  assert.ok(roof.coverage.openZones.length>0);
+  require('../retort/indoorRoofPlan').assertRoofCoverage(d,spec);
+});
+
 for (const [name, description, style, shape] of [
   ['Byzantine Basilica', 'Inside a Byzantine basilica, a pendentive dome covers the central hall.', 'pendentive', 'pendentive_transition'],
   ['Squinch Sanctuary', 'Inside a sanctuary, a squinch dome covers a square stone bay.', 'squinch', 'squinch_transition'],

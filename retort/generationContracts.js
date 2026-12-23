@@ -22,27 +22,35 @@ function compact(value) {
   return value;
 }
 async function request($, options) { return Policy.scope(() => requestScoped($, options)); }
-async function requestScoped($, { component, parameters, validate = value => value, context = {}, maxTokens, localWork, strictAnswer, retryHint = '', retryGuidance, budget, delegated = false }) {
+async function requestScoped($, { component, parameters, validate = value => value, context = {}, maxTokens, localWork, strictAnswer, retryHint = '', retryGuidance, budget, delegated = false, visualBounds = false }) {
   parameters = authoringParameters(parameters);
   if (localWork && require('./graveMasterStoryPrompts').isHolodek1())
     return require('./holodekWork').request($, { component, parameters, validate, context, localWork, strictAnswer: strictAnswer ?? true, retryHint });
   const unit = budget || Policy.budget(component + '|' + JSON.stringify(context));
-  let error, response = '', repair = null;
+  let error, response = '', repair = null, repairReason = null;
   for (let iteration = 0; iteration < (delegated ? 1 : Policy.ATTEMPTS); iteration++) {
     let attempt;
     let phase = 'transport';
     response = '';
     try {
       attempt = Policy.claim(unit);
-      const reply = await Policy.withTransportOwner(unit, () => $.assistant.generation({ maxTokens, parameters: repair?.parameters || parameters, strictParameters: true, ...(strictAnswer ? { strictAnswer: true } : {}) }));
+      const reply = await Policy.withTransportOwner(unit, () => $.assistant.generation({ maxTokens, parameters: repair?.parameters || parameters, strictParameters: true, ...(strictAnswer ? { strictAnswer: true } : {}), ...(visualBounds ? { visualBounds: true } : {}) }));
       response = String(reply?.content || ''); phase = 'json';
       const parsed = compact(JSON.parse(response)); phase = 'validation';
-      const candidate = repair ? Repair.apply(repair, parsed) : parsed;
+      let candidate;
+      try { candidate = repair ? Repair.apply(repair, parsed) : parsed; }
+      catch (caught) {
+        // Preserve the actual validation error and accepted fields across an
+        // incomplete correction. The next prompt still describes both defects.
+        if (repairReason) throw Object.assign(Error(repairReason.message + '\n' + caught.message), { code: repairReason.code });
+        throw caught;
+      }
       let value;
       try { value = validate(candidate); }
       catch (caught) {
         const next = Repair.prepare(parameters, candidate, caught.issues);
         repair = next;
+        repairReason = next ? caught : null;
         throw caught;
       }
       if (value === null || value === undefined) throw Error('Validation returned no accepted result.');
@@ -62,7 +70,7 @@ async function requestScoped($, { component, parameters, validate = value => val
               return { ...issue, path: target.path + tail, ...(!tail ? { choices: previous.parameters[target.name].enum } : {}) };
             })) || previous;
           } catch { /* Keep the prior immutable plan if a correction is incomplete. */ }
-        } else repair = Repair.prepare(parameters, compact(caught.rejectedAnswer), caught.issues);
+        } else { repair = Repair.prepare(parameters, compact(caught.rejectedAnswer), caught.issues); repairReason = repair ? caught : null; }
       }
       Diagnostics.report(component, { ...context, status: 'rejected', attempt, phase, reason: error, response });
       // Retry transient transport failures or correctable answers, never permanent provider failures.
@@ -73,7 +81,9 @@ async function requestScoped($, { component, parameters, validate = value => val
           await Policy.backoff(attempt);
           continue;
         }
-        const format = require('./graveMasterStoryPrompts').isHolodek1() ?
+        const selected = require('./gameModels').snapshot().id;
+        const grammar = require('./gameModels').isQwen35Model(selected) || selected === 'minicpm5-2b' || require('./graveMasterStoryPrompts').isHolodek1();
+        const format = grammar ?
           'as one JSON object matching the requested schema. Do not call a function or wrap the JSON in a string' :
           'through the requested Retort answer function';
         const guidance = !repair && typeof retryGuidance === 'function' ? retryGuidance(error) : null;

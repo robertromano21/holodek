@@ -5,7 +5,7 @@ const Build = require('../retort/roomBuildState'), Queue = require('../retort/ro
 const Adapter = require('../retort/websiteRoomBuild');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 async function until(fn) { for (let n = 0; n < 100 && !fn(); n++) await tick(); assert.ok(fn()); }
-function setup(t, pending = false) {
+function setup(t, pending = false, local = false) {
   let db = { '0,0,0': { name: 'Entry Hall', visited: true, exits: {
     north: { targetCoordinates: '0,1,0' }, south: { targetCoordinates: '0,-1,0' }, southeast: { targetCoordinates: '1,-1,0' } } },
   '0,1,0': { name: 'Provisional alley', indoor: false, ...(pending ? { namePending: true } : {}) },
@@ -21,7 +21,7 @@ function setup(t, pending = false) {
     setRoomPopulation() {}, setRoomMusic() {},
     exportSaveState: () => ({ roomNameDatabaseString: JSON.stringify(db), lastCoords: { ...here }, roomDungeonDatabase: {} }) };
   const service = Queue.createService(state, { concurrency: 3, retryDelayMs: 0,
-    models: { current: () => ({ id: 'offline', revision: 1 }) },
+    models: { current: () => ({ id: 'offline', revision: 1 }), catalog: [{ id: 'offline', local }] },
     website: { backgroundEnabled: () => true, view: () => ({ revision: 1 }) },
     spawn: (job, snapshot) => { const worker = new EventEmitter(); worker.terminate = () => {};
       workers.push(worker); spawned.push({ job, snapshot }); return worker; },
@@ -227,4 +227,19 @@ test('foreign frontier reservations are excluded before neighbor name and enviro
     currentRoomData: { exits: { north: { targetCoordinates: '0,1,0' }, south: { targetCoordinates: '0,-1,0' }, southeast: { targetCoordinates: '1,-1,0' } } },
     constructionReadOnly: key => key === '1,-1,0' });
   assert.deepEqual([...directions], ['south']);
+});
+
+test('a PC model gets one GPU worker and the entered destination takes priority', async t => {
+  const f = setup(t, false, true);
+  f.service.queueNeighbors({ currentKey: '0,0,0', exits: ['north','south','southeast'] });
+  await until(() => f.workers.length === 1);
+  assert.equal(f.service.status().filter(j => j.phase === 'running').length, 1);
+  const joined = f.service.join('1,-1,0');
+  await until(() => f.workers.length === 2);
+  assert.equal(f.spawned[1].job.key, '1,-1,0');
+  assert.equal(f.service.status().filter(j => j.phase === 'running').length, 1);
+  f.workers[1].emit('message', { type: 'progress', component: 'blueprint', status: 'requesting', model: 'qwen3.5-4b' });
+  assert.equal(f.service.status().find(j => j.key === '1,-1,0').activity.component, 'blueprint');
+  f.workers[1].emit('message', { type: 'failed', reason: 'test stop' });
+  await joined;
 });

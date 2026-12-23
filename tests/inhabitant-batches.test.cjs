@@ -45,6 +45,9 @@ test('16 outdoor slots use four bounded requests, exact global IDs 0..15, with n
     assert.match(request.branch.prompts.join('\n'), /there is no word-count limit/);
   }
   assert.match(f.branches[1].prompts.at(-1), /Resident 0/); assert.match(f.branches[3].prompts.at(-1), /Resident 11/);
+  assert.match(f.branches[1].prompts.at(-1), /Finish the memorial bridge/);
+  assert.match(f.branches[1].prompts.at(-1), /Warm, practical observations/);
+  assert.match(f.branches[0].prompts.join('\n'), /ordinary pleasures, humor, rivalries/);
 });
 
 test('every batch retains the original Tartarus paragraph byte for byte', async () => {
@@ -56,6 +59,14 @@ test('every batch retains the original Tartarus paragraph byte for byte', async 
   for (const branch of f.branches) assert.ok(branch.prompts.join('\n').includes(expected));
   assert.match(expected, /Tartarus, a vast wasteland with a yellowish sky/);
   assert.match(expected, /Arithus never appears outside the final throne-room encounter/);
+});
+
+test('the pre-dialogue personal subject is retained with the wider motivation for future speech',async()=>{
+  const f=fixture(({ids})=>({inhabitants:allRows().filter(row=>ids.includes(row.slot)).map(row=>({...row,
+    concern:'The apprentice has stopped bringing her sketches; I miss our arguments about the designs.'}))}));
+  const result=await f.run();
+  assert.match(result.population.actors['Resident 0'].profile.motivation,/miss our arguments about the designs/);
+  assert.match(result.population.actors['Resident 0'].profile.motivation,/Finish the memorial bridge/);
 });
 
 test('first batch timeout retries only its IDs once, on a fresh branch with a contextual reason', async () => {

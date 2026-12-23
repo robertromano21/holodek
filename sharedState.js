@@ -84,6 +84,9 @@ module.exports = {
     characterGenerationInProgress, pendingCharacterForReview, activeCityFloor, cityFloorEpoch }),
   importSaveState: (snapshot, { graphicsReady = [] } = {}) => {
     const next = require('./saveGameState').clone(require('./saveGameState').validate(snapshot));
+    const names = require('./retort/generatedNames');
+    next.roomNameDatabaseString = names.repairRoomDatabase(next.roomNameDatabaseString);
+    next.updatedGameConsole = names.repairRoomConsole(next.updatedGameConsole);
     const managed = JSON.parse(next.roomNameDatabaseString || '{}')['0,0,0']?.spellSystem?.casters || {};
     const levels = require('./retort/experience').advance(next.updatedGameConsole, undefined, name => !!managed[name]);
     next.updatedGameConsole = levels.text;
@@ -144,6 +147,7 @@ module.exports = {
   setPersonalNarrative: (narrative) => { personalNarrative = narrative; },
   getUpdatedGameConsole: () => updatedGameConsole,
   setUpdatedGameConsole: (consoleData) => {
+    consoleData = require('./retort/generatedNames').repairRoomConsole(consoleData);
     let managed;
     const levels = require('./retort/experience').advance(consoleData, undefined, name => {
       managed ||= JSON.parse(roomNameDatabaseString || '{}')['0,0,0']?.spellSystem?.casters || {};
@@ -162,6 +166,7 @@ module.exports = {
     return activeCityFloor||roomNameDatabaseString.includes('"cityFloors"')?JSON.stringify(Floors.project(floorDatabase(),activeCityFloor)):roomNameDatabaseString;
   },
   setRoomNameDatabase: (database) => {
+    database = require('./retort/generatedNames').repairRoomDatabase(database);
     if(activeCityFloor||roomNameDatabaseString.includes('"cityFloors"'))database=JSON.stringify(Floors.absorb(floorDatabase(),JSON.parse(database),activeCityFloor));
     roomNameDatabaseString = require('./retort/roomBuildState').protectDatabase(roomNameDatabaseString, database, dungeonRunId);
   },

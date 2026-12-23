@@ -99,3 +99,20 @@ test('statue style preview uses the same voxel builders as the game',()=>{
   }));
   fs.mkdirSync('logs/probes',{recursive:true});fs.writeFileSync('logs/probes/statue-styles-preview.png',canvas.toBuffer());
 });
+
+test('3D level sculpture authoring binds the CotG temple deity to canonical anatomy and respects another world',()=>{
+  const L=require('../retort/levelSpec'),Setting=require('../retort/settingLayer');
+  const previous=Setting.current();
+  try{
+    Setting.setActive(null);
+    const cotg=L.sculptureFor({name:'ancient deity statue'},{roomName:'Ruined Temple Entrance',description:'A forgotten deity once walked here.'});
+    assert.equal(cotg.deity,'Mortacia');assert.equal(cotg.wings,'skeletal');assert.equal(cotg.hair,'blonde');
+    assert.ok(cotg.label.includes('Mortacia'));assert.equal(cotg.workmanship,'carved');
+    const form=L.parametersFor({architectureHint:'temple'}).structures.type[0].type.sculpture;
+    assert.ok(form.type.subject.enum.includes('Mortacia'));
+    Setting.setActive(Setting.validateBible(Setting.localBible('The Offline World',['cyberpunk'])));
+    const native=L.sculptureFor({name:'statue of the explorer',sculpture:{subject:'Mortacia',form:'human',pose:'orator',head:'bare',robe:'mantle',attribute:'book',style:'classical'}},{roomName:'Memorial Hall'});
+    assert.equal(native.deity,undefined);assert.equal(native.pose,'orator');assert.equal(native.attribute,'book');
+    assert.deepEqual(L.parametersFor().structures.type[0].type.sculpture.type.subject.enum,['none']);
+  }finally{Setting.setActive(previous);}
+});

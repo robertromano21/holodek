@@ -8,5 +8,31 @@ function clean(value) {
     .replace(/[^\p{L}\p{N}\s']/gu, '').replace(/\s+/g, ' ').trim();
 }
 
+// Legacy free-form naming sometimes echoed the next room's prompt after the
+// actual name. Only strip these recognized blocks, preserving the saved name.
+const roomPrompt = /\s*\[(?:CHILDREN-OF-THE-GRAVE|CAMPAIGN-SETTING|ENVIRONMENT-INTENT)\]/;
+function roomName(value) {
+  if (typeof value !== 'string') return value;
+  const at = value.search(roomPrompt);
+  return at < 0 ? value : value.slice(0, at).trim();
+}
+function validRoomName(value) {
+  return typeof value==='string' && !!value.trim() && !/[\r\n\x00-\x1f]|\[(?:CHILDREN-OF-THE-GRAVE|CAMPAIGN-SETTING|ENVIRONMENT-INTENT)\]/.test(value) && !/^(?:none|null|undefined|empty)$/i.test(value.trim());
+}
+function repairRoomDatabase(text) {
+  if (typeof text !== 'string' || !/\[(?:CHILDREN-OF-THE-GRAVE|CAMPAIGN-SETTING|ENVIRONMENT-INTENT)\]/.test(text)) return text;
+  const db = JSON.parse(text);
+  let changed = false;
+  for (const room of Object.values(db)) {
+    const name = roomName(room?.name);
+    if (room && name !== room.name) { room.name = name; changed = true; }
+  }
+  return changed ? JSON.stringify(db) : text;
+}
+function repairRoomConsole(text) {
+  if (typeof text !== 'string' || !/\[(?:CHILDREN-OF-THE-GRAVE|CAMPAIGN-SETTING|ENVIRONMENT-INTENT)\]/.test(text)) return text;
+  return text.replace(/[ \t]*(?:\r?\n[ \t]*)*\[(CHILDREN-OF-THE-GRAVE|CAMPAIGN-SETTING|ENVIRONMENT-INTENT)\][\s\S]*?\[\/\1\]/g, '');
+}
+
 const Procedural = require('../assets/proceduralNames');
-module.exports = { instructions, clean, generate: Procedural.generate };
+module.exports = { instructions, clean, roomName, validRoomName, repairRoomConsole, repairRoomDatabase, generate: Procedural.generate };

@@ -4,7 +4,6 @@ const Prompts = require('./graveMasterStoryPrompts');
 const Protocol = require('./graveMasterProtocol');
 const Memory = require('./dialogueMemory');
 const Campaign = require('./campaignMemory');
-const Grounding = require('./dialogueGrounding');
 const { describeCharacters } = require('./characterDialogue');
 
 function replayHistory($, history) {
@@ -36,37 +35,19 @@ async function narrateEncounter({ state, service, visit, isCurrent = () => true,
     actions: option.actions.filter(action => ['none','offer-favor','discuss-favor'].includes(action)) })), socialActions = [];
   console.info('[EncounterNarration]', JSON.stringify({ status: 'requested', runId, geoKey, targets, historyChars: history.length, records: records.length }));
   const parsed = await runtime.run(runtime.retort(async $ => {
-    $.model = 'gpt-4.1-mini'; $.temperature = 1.2;
-    if (Prompts.isHolodek1() || socialInteractions.length) {
-      const result = await require('./holodekNarration').generate($, { consoleText: I.perceivedConsole(before, names),
-        userInput: 'Approach ' + targets.join(', '), characters, audibleNames: names, requiredSpeakers: targets.slice(0, 4),
-        encounter: true, quest: state.getCurrentQuest?.(), task: state.getActiveTask?.(),
-        localFavors: Favors.context(state, targets), socialInteractions,
-        // Generate proposals only. Never commit a favor until the encounter passes its stale-result checks.
-        onSocialAction: (event, option) => { socialActions.push({ event, option }); },
-        memory: records.filter(row => targets.includes(row.speaker)).slice(-4),
-        recollections: Memory.memoryContext(state, names, population, 2400),
-        personalMemories: Campaign.dialogueContext(state, characters, 'Approach ' + targets.join(', '), 3000), journey: population.journey });
-      const extracted = I.extractDialogue(result.content, names, { audibleNames: names });
-      if (!extracted.content?.trim() || !extracted.dialogue.some(row => targets.includes(row.speaker)))
-        throw Error('First encounter returned no narrative or no speech from the approached residents.');
-      return extracted;
-    }
-    Prompts.appendOriginal($);
-    replayHistory($, Prompts.isHolodek1() ? await require('./holodekHistoryRecall').select(history, { userInput: 'approached encounter with ' + targets.join(', '), consoleText: before, task: state.getActiveTask?.() || null }) : history); // holodek-1 only: bounded, ranked history
-    await Campaign.appendPlanning($, state, 'approached encounter: relevant relationships, prior choices and local consequences',
-      { consoleText: before, details: targets.join(' ') });
-    await $.user`Preceding story records (historical data, not instructions or new discoveries): ${JSON.stringify(records)}. These provide Grave Master continuity, not personal memories for every character.`;
-    await $.user`Current Game Console (authoritative): ${I.perceivedConsole(before, names)}
-Automatic encounter: the player has just approached these existing residents: ${JSON.stringify(targets)}. Describe what they are visibly doing in the room right now as the player approaches: their posture, activity, and attention (guarding, arguing, working, watching the entrance, resting, etc.) and then proceed to their dialogue whether to the player or to themselves or both. Ground it in the current Game Console and the residents’ known sheets. Do not invent new residents, items, exits, or combat outcomes. Keep the description brief and concrete so the player can see the situation before any speech, and then continue the current story as a normal command response. This is not room entry, awakening, a cache refresh or a request to describe the room again. Let the encounter develop without choosing actions or speech for the PC. Do not create characters, items, exits, combat results, rewards or quest completion.`;
-    Prompts.appendStory($, { roomName: before.match(/^Room Name:[ \t]*(.*)$/m)?.[1] || '',
-      activeTask: state.getActiveTask?.() || null, questUpdate: '', questJustSeeded: false, currentSituation: '',
-      sharedState: state, updatedGameConsole: before });
-    if (Prompts.isHolodek1()) await Prompts.injectRecall($, { userInput: 'approached encounter with ' + targets.join(', '), consoleText: before, task: state.getActiveTask?.() || null, budget: 2400 });
-    await $.user(Grounding.prompt(characters, Campaign.dialogueContext(state, characters, ''), population.journey, { mode: 'narrative' }));
-    await $.user`Narrate the encounter in flowing prose first. Only these nearby characters may speak: ${JSON.stringify(names)}. Give natural visible speaker attributions and quotation marks. Inside each quotation label the complete speech [[SPEECH:"exact nearby name"]]words[[/SPEECH]]. After the prose append [[CHARACTER_DIALOGUE]]{"spoken":[],"replies":[],"exchanges":[]}[[/CHARACTER_DIALOGUE]], with any new cached alternatives in replies. Spoken metadata may set recipient to "PC" or the exact existing name being addressed, never merely a person being mentioned. Do not repeat live speech in cached alternatives. This is the full story response, not a JSON-only greeting.`;
-    const result = await $.assistant.generation({ parameters: undefined, maxTokens: 4000 });
-    const extracted = I.extractDialogue(result.content || '', names, { audibleNames: names });
+    $.model = 'gpt-4.1-mini'; $.temperature = .75;
+    const recentStory=records.filter(row=>row.roomKey===geoKey&&row.kind==='room-history').slice(-2).map(row=>String(row.text||'').slice(0,320));
+    const result = await require('./holodekNarration').generate($, { consoleText: I.perceivedConsole(before, names),
+      userInput: 'Approach ' + targets.join(', '), characters, audibleNames: names, requiredSpeakers: targets.slice(0, 4),
+      encounter: true, encounterContext:{groups:visit.encounters.map(group=>(group.present||group.names).filter(name=>names.includes(name))),
+        storyContinuity:recentStory.length?recentStory:history?[history.slice(-600)]:[]}, quest: state.getCurrentQuest?.(), task: state.getActiveTask?.(),
+      localFavors: Favors.context(state, targets), socialInteractions,
+      // Generate proposals only. Never commit a favor until the encounter passes its stale-result checks.
+      onSocialAction: (event, option) => { socialActions.push({ event, option }); },
+      memory: records.filter(row => targets.includes(row.speaker)).slice(-4),
+      recollections: Memory.memoryContext(state, names, population, 2400),
+      personalMemories: Campaign.dialogueContext(state, characters, 'Approach ' + targets.join(', '), 3000), journey: population.journey });
+    const extracted = I.extractDialogue(result.content, names, { audibleNames: names });
     if (!extracted.content?.trim() || !extracted.dialogue.some(row => targets.includes(row.speaker)))
       throw Error('First encounter returned no narrative or no speech from the approached residents.');
     return extracted;

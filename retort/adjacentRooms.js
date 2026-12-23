@@ -74,7 +74,7 @@ function candidates(db, currentKey, exits) {
     const key = explicit || `${x + dx},${y + dy},${z + dz}`;
     if (key === here) continue;
     const target = db[key];
-    if (!target || blank(target.name) || described(target)) continue; // unnamed rooms are named by the normal path first
+    if (!target || blank(target.name) || !require('./generatedNames').validRoomName(target.name) || described(target)) continue; // unnamed rooms are named by the normal path first
     out.push({ key, direction: dir, room: target });
   }
   return out;

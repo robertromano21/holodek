@@ -512,6 +512,132 @@ function sectionTemplate(type, width, height, request, chamber) {
   return { cells, zones, terraces: terraces.length ? terraces : cells.some(c => c.floorOffset) ? [{ role: type, x: 0, y: 0, width, height }] : [] };
 }
 
+const moduleFamilies = new Set(['temple', 'basilica', 'castle', 'rotunda', 'bathhouse', 'catacomb', 'ruins',
+  'amphitheater', 'theater', 'circus', 'forum', 'domus', 'villa', 'insula', 'warehouse', 'infrastructure']);
+const moduleSections = new Set(['portico', 'shrine', 'sanctuary', 'rotunda_section', 'colonnade', 'vaulted_bay', 'courtyard', 'terrace', 'staircase', 'raised_gallery',
+  'cloister', 'apsidal_chapel', 'switchback_stair', 'split_raised_gallery']);
+function moduleDimensions(request = {}) {
+  if(!request)return null;
+  const section=moduleSections.has(request.type);
+  if(!section&&!moduleFamilies.has(request.type))return null;
+  const horizontalStairs=['staircase','switchback_stair'].includes(request.type)&&['east','west'].includes(request.direction);
+  const galleryRise=Number.isFinite(request.rise)?Math.min(2,Math.abs(request.rise)):1;
+  const galleryHeight=Math.max(9,2*Math.ceil(galleryRise/.25)+1);
+  const defaults={rotunda_section:[9,9],staircase:horizontalStairs?[16,3]:[3,16],cloister:[11,13],apsidal_chapel:[11,13],
+    switchback_stair:horizontalStairs?[11,9]:[9,11],split_raised_gallery:[13,Math.max(13,galleryHeight)]}[request.type]||(section?[5,6]:[19,23]);
+  const minimum={rotunda_section:[7,7],staircase:horizontalStairs?[16,3]:[3,16],cloister:[9,9],apsidal_chapel:[9,11],
+    switchback_stair:horizontalStairs?[11,9]:[9,11],split_raised_gallery:[13,galleryHeight]}[request.type]||(section?[3,4]:[19,23]);
+  const width=Math.max(section?3:19,Math.min(section?19:63,Math.floor(Number.isFinite(request.width)?request.width:defaults[0])));
+  const height=Math.max(section?3:23,Math.min(section?23:79,Math.floor(Number.isFinite(request.height)?request.height:defaults[1])));
+  return {section,width,height,minimum};
+}
+function moduleSite(request,chamber,strict=false) {
+  const dimensions=moduleDimensions(request);
+  if(!chamber||!dimensions)return null;
+  const {section,minimum}=dimensions;
+  let width=Math.min(chamber.w-2,strict?Math.max(dimensions.width,minimum[0]):dimensions.width);
+  let height=Math.min(chamber.h-2,strict?Math.max(dimensions.height,minimum[1]):dimensions.height);
+  if(request.type==='rotunda_section')width=height=Math.min(width,height);
+  if(width<minimum[0]||height<minimum[1])return null;
+  const fraction=v=>Number.isFinite(v)?Math.max(0,Math.min(1,v)):.5;
+  return {section,width,height,x:chamber.x+1+Math.floor((chamber.w-width-2)*fraction(request.x)),
+    y:chamber.y+1+Math.floor((chamber.h-height-2)*fraction(request.y))};
+}
+
+// Option A: when the LLM authored a colonnade module in/covering the main approach room, realize that choice as
+// matched column pairs at regular intervals flanking the approach sightline, outside the center aisle.
+// Nothing is added when no colonnade was authored for the approach.
+function buildApproachColonnadePairs(dungeon, modules) {
+  const authored = dungeon.blueprint?.indoorPlan?.modules;
+  if (!Array.isArray(authored) || !Array.isArray(dungeon.indoorRooms) || !dungeon.indoorRooms.length) return null;
+  let Spatial;
+  try { Spatial = require('./blueprintSpatialComposition'); } catch { return null; }
+  let anchors = dungeon.spatialAnchors?.indoor ? dungeon.spatialAnchors : null;
+  if (!anchors) { try { anchors = Spatial.resolveSpatialAnchors(dungeon); } catch { anchors = null; } }
+  if (!anchors?.indoor || !anchors.sightline) return null;
+  const { entranceIndex, approachIndex, destinationIndex } = anchors;
+  if (approachIndex === entranceIndex && destinationIndex === entranceIndex) return null;
+  const rooms = dungeon.indoorRooms, approach = rooms[approachIndex];
+  if (!approach) return null;
+  const overlaps = m => m && Number.isFinite(m.x) && m.x < approach.x + approach.w && m.x + m.width > approach.x &&
+    m.y < approach.y + approach.h && m.y + m.height > approach.y;
+  const chosen = (Array.isArray(modules) ? modules : []).filter(m => m && m.type === 'colonnade' && m.status === 'built' &&
+    (m.room === approachIndex || overlaps(m)));
+  if (!chosen.length) { return null; }
+  const report = { trigger: 'llm-colonnade-module', approachIndex, moduleRooms: chosen.map(m => m.room), pairs: [], skipped: [] };
+  const from = anchors.sightline.from || anchors.approachCenter, to = anchors.sightline.to || anchors.threshold;
+  const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy);
+  if (!(len >= 3)) { report.reason = 'approach-too-short'; dungeon.approachColonnade = report; return report; }
+  const ux = dx / len, uy = dy / len, px = -uy, py = ux;
+  const aisle = new Set(Array.isArray(anchors.centerAisleKeys) ? anchors.centerAisleKeys : []);
+  const inRoom = (x, y) => x >= approach.x && y >= approach.y && x < approach.x + approach.w && y < approach.y + approach.h;
+  const { width, height } = dungeon.layout;
+  const puzzleKeys = new Set((dungeon.physicalPuzzle?.fixtures || []).map(f => f.key));
+  const spawn = dungeon.start;
+  const usable = (x, y, side) => {
+    if (!inRoom(x, y) || x < 1 || y < 1 || x >= width - 1 || y >= height - 1) return false;
+    const key = x + ',' + y, c = dungeon.cells[key];
+    if (!c || c.tile !== 'floor' || c.feature || c.door || c.exit || c.complexExit || c.interactable || c.puzzleFixture) return false;
+    if (aisle.has(key) || puzzleKeys.has(key)) return false;
+    if (spawn && Math.max(Math.abs(x - spawn.x), Math.abs(y - spawn.y)) <= 2) return false;
+    const lat = (x - from.x) * px + (y - from.y) * py;
+    return Math.sign(lat) === side && Math.abs(lat) >= 2;
+  };
+  const stations = Math.max(2, Math.min(5, Math.round(len / 3) + 1));
+  const offsets = [3, 2.5, 3.5, 4, 2];
+  const claimed = [];
+  for (let s = 0; s < stations; s++) {
+    const t = stations === 1 ? 0.5 : 0.15 + 0.7 * (s / (stations - 1));
+    const ax = from.x + dx * t, ay = from.y + dy * t;
+    const pair = [];
+    for (const side of [-1, 1]) {
+      let best = null, bestScore = Infinity;
+      for (const off of offsets) {
+        const tx = ax + px * side * off, ty = ay + py * side * off;
+        for (let y = Math.floor(ty) - 1; y <= Math.floor(ty) + 1; y++) for (let x = Math.floor(tx) - 1; x <= Math.floor(tx) + 1; x++) {
+          if (!usable(x, y, side)) continue;
+          if (claimed.some(p => Math.max(Math.abs(p.x - x), Math.abs(p.y - y)) < 2)) continue;
+          const score = Math.hypot(x - tx, y - ty) + Math.abs(off - 3) * 0.25;
+          if (score < bestScore) { bestScore = score; best = { x, y }; }
+        }
+      }
+      if (best && bestScore <= 1.6) pair.push(best); else pair.push(null);
+    }
+    if (pair[0] && pair[1]) {
+      claimed.push(pair[0], pair[1]);
+      report.pairs.push({ station: s, left: pair[0].x + ',' + pair[0].y, right: pair[1].x + ',' + pair[1].y });
+    } else report.skipped.push({ station: s, reason: 'no-matched-sites' });
+  }
+  if (!report.pairs.length) { report.reason = 'no-safe-pair-sites'; dungeon.approachColonnade = report; return report; }
+  // Connectivity guard: revert the whole colonnade if any pair would sever a walkable route.
+  const nav = makeNavigation(dungeon);
+  const before = reachable(nav, dungeon.start);
+  const placed = [];
+  for (const p of report.pairs) for (const key of [p.left, p.right]) {
+    const c = dungeon.cells[key];
+    placed.push({ key, prev: { tile: c.tile, feature: c.feature, architectureRole: c.architectureRole } });
+    c.tile = 'pillar'; c.feature = 'pillar'; c.architectureRole = 'approach-colonnade';
+  }
+  const next = makeNavigation(dungeon);
+  const after = reachable(next, dungeon.start);
+  const severed = before.seen.some((seen, i) => seen && next.passable[i] && !after.seen[i]);
+  if (severed) {
+    for (const p of placed) {
+      const c = dungeon.cells[p.key];
+      c.tile = p.prev.tile;
+      if (p.prev.feature === undefined) delete c.feature; else c.feature = p.prev.feature;
+      if (p.prev.architectureRole === undefined) delete c.architectureRole; else c.architectureRole = p.prev.architectureRole;
+    }
+    report.reverted = 'would-block-route'; report.pairs = [];
+  } else {
+    report.pairs.forEach((p, i) => { dungeon.cells[p.left].colonnadePair = i; dungeon.cells[p.right].colonnadePair = i; });
+  }
+  report.pairCount = report.pairs.length;
+  report.columnOrder = approach.columnOrder || null;
+  dungeon.approachColonnade = report;
+  return report;
+}
+
 function decorateBlueprintLayout(dungeon, spec, report, nav, connected) {
   const outdoor = spec.indoor === false || spec.indoor !== true && dungeon.classification?.indoor === false;
   const seed = dungeon.generation?.seed || spec.generation?.seed || spec.textHash || 'architecture';
@@ -536,33 +662,16 @@ function decorateBlueprintLayout(dungeon, spec, report, nav, connected) {
   const modules = [];
   const terraces = [];
   const verticalRoutes = { routes: [], rejected: [], source: 'blueprint-elevations-and-local-stair-modules' };
-  const families = new Set(['temple', 'basilica', 'castle', 'rotunda', 'bathhouse', 'catacomb', 'ruins',
-    'amphitheater', 'theater', 'circus', 'forum', 'domus', 'villa', 'insula', 'warehouse', 'infrastructure']);
   const requestedModules = outdoor ? chambers.map((r, room) => ({ type: r.type, room, variant: r.variant, ruined: r.ruined })) : dungeon.blueprint?.indoorPlan?.modules;
-  const sections = new Set(['portico', 'shrine', 'sanctuary', 'rotunda_section', 'colonnade', 'vaulted_bay', 'courtyard', 'terrace', 'staircase', 'raised_gallery',
-    'cloister', 'apsidal_chapel', 'switchback_stair', 'split_raised_gallery']);
   for (const request of (Array.isArray(requestedModules) ? requestedModules : []).slice(0, 8)) {
     const chamber = chambers[request?.room];
-    const section = sections.has(request?.type);
-    if (!chamber || !section && !families.has(request.type)) { modules.push({ type: request?.type || null, status: 'rejected', reason: 'invalid-module-or-room' }); continue; }
-    const horizontalStairs = ['staircase', 'switchback_stair'].includes(request.type) && ['east', 'west'].includes(request.direction);
-    const galleryRise = Number.isFinite(request.rise) ? Math.min(2, Math.abs(request.rise)) : 1;
-    const galleryHeight = Math.max(9, 2 * Math.ceil(galleryRise / .25) + 1);
-    const defaults = { rotunda_section: [9, 9], staircase: horizontalStairs ? [16, 3] : [3, 16],
-      cloister: [11, 13], apsidal_chapel: [11, 13], switchback_stair: horizontalStairs ? [11, 9] : [9, 11],
-      split_raised_gallery: [13, Math.max(13, galleryHeight)] }[request.type] || (section ? [5, 6] : [19, 23]);
-    let width = Math.min(chamber.w - 2, Math.max(section ? 3 : 19, Math.min(section ? 19 : 63, Math.floor(Number.isFinite(request.width) ? request.width : defaults[0]))));
-    let height = Math.min(chamber.h - 2, Math.max(section ? 3 : 23, Math.min(section ? 23 : 79, Math.floor(Number.isFinite(request.height) ? request.height : defaults[1]))));
-    if (request.type === 'rotunda_section') width = height = Math.min(width, height);
-    const minimum = { rotunda_section: [7, 7], staircase: horizontalStairs ? [16, 3] : [3, 16],
-      cloister: [9, 9], apsidal_chapel: [9, 11], switchback_stair: horizontalStairs ? [11, 9] : [9, 11],
-      split_raised_gallery: [13, galleryHeight] }[request.type] || (section ? [3, 4] : [19, 23]);
-    if (width < minimum[0] || height < minimum[1]) {
+    const dimensions=moduleDimensions(request);
+    if (!chamber || !dimensions) { modules.push({ type: request?.type || null, status: 'rejected', reason: 'invalid-module-or-room' }); continue; }
+    const site=moduleSite(request,chamber,dungeon.indoorLayout?.strictDistinct===true);
+    if (!site) {
       modules.push({ type: request.type, room: request.room, status: 'rejected', reason: 'insufficient-room-footprint' }); continue;
     }
-    const fraction = v => Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : .5;
-    const x0 = chamber.x + 1 + Math.floor((chamber.w - width - 2) * fraction(request.x));
-    const y0 = chamber.y + 1 + Math.floor((chamber.h - height - 2) * fraction(request.y));
+    const {section,width,height,x:x0,y:y0}=site;
     const variant = request.type === 'castle' && ['motte-bailey', 'shell-keep', 'stone-keep', 'concentric', 'gatehouse', 'watchtower'].includes(request.variant) ? request.variant : 'gatehouse';
     const plan = section ? null : modulePlan(seed, chamber, request, width, height, x0, y0);
     const template = section ? sectionTemplate(request.type, width, height, request, chamber) :
@@ -660,6 +769,8 @@ function decorateBlueprintLayout(dungeon, spec, report, nav, connected) {
     modules, verticalRoutes,
     changedCells: reserved + modules.reduce((n, m) => n + (m.changedCells || 0), 0), preservedLayout: true,
     reachability: { before: beforeCount, after: connected.count, conflicts: [] } });
+  if(dungeon.indoorLayout?.strictDistinct)for(const cell of Object.values(dungeon.cells))if(cell.architectureModuleReserved)delete cell.architectureModuleReserved;
+  if (!outdoor) { try { const colonnade = buildApproachColonnadePairs(dungeon, modules); if (colonnade) report.approachColonnade = colonnade; } catch (error) { report.approachColonnade = { error: String(error.message || error) }; } }
   dungeon.sceneArchitecture = report;
   return report;
 }
@@ -818,4 +929,4 @@ function applySceneArchitecture(dungeon, spec, options = {}) {
   return report;
 }
 
-module.exports = { applySceneArchitecture, chooseArchitecture, castleVariant, complexDimensions, compassExits, ARCHITECTURE_VERSION, makeNavigation, reachable, addVerticalRoutes };
+module.exports = { applySceneArchitecture, chooseArchitecture, castleVariant, complexDimensions, compassExits, ARCHITECTURE_VERSION, makeNavigation, reachable, addVerticalRoutes, moduleDimensions, moduleSite };

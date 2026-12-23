@@ -234,3 +234,16 @@ test('legacy exit, equipment and artifact helpers use clean local requests at th
   assert.deepEqual(result, { status: 'locked', equipment: 'bronze spear', artifact: 'weapon' });
   assert.equal(requests.length, 3); assert.ok(requests.every(body => !text(body).includes('LEGACY PARENT')));
 });
+
+test('adjacent destination titles share one bounded authoring request and preserve known room identities',async()=>{
+  let calls=0,brief='';
+  const agent={model:'gpt-4.1-mini',user:text=>brief=text,run:async f=>f(agent),assistant:{generation:async options=>{
+    calls++;assert.deepEqual(Object.keys(options.parameters),['north','southeast']);
+    return {content:JSON.stringify({north:'The Hall of Kept Names',southeast:'Basalt Ashfield'})};
+  }}};
+  const db={'0,0,0':{name:'Ruined Temple Entrance',exits:{north:{targetCoordinates:'0,1,0'},southeast:{targetCoordinates:'1,-1,0'},west:{targetCoordinates:'-1,0,0'}}},'-1,0,0':{name:'Known Crypt'}};
+  const result=await Rooms.adjacentNames(agent,{database:db,sourceKey:'0,0,0',sourceName:'Ruined Temple Entrance',directions:['north','southeast','west'],batch:true,
+    intents:{north:{indoor:true,biome:'temple'},southeast:{indoor:false,biome:'wasteland'}},outdoorDirection:'southeast'});
+  assert.deepEqual(result,{west:'Known Crypt',north:'The Hall of Kept Names',southeast:'Basalt Ashfield'});
+  assert.equal(calls,1);assert.match(brief,/distinctive physical landmark/);assert.match(brief,/"indoor":false/);
+});

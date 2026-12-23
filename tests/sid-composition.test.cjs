@@ -602,6 +602,30 @@ test('long SID metadata survives and invalid episode harmony is repaired in isol
   assert.equal($.requests[1].parameters.rationale.maxLength,undefined);
 });
 
+test('local models resolve incompatible episode paths in each movement on the first response', async t => {
+  const models=require('../retort/gameModels'), previous=models.current().id;
+  t.after(()=>models.restore(previous));
+  const p=withEpisodes(plan({suiteForm:'room_reflection',themes:[plan({role:'reflective',keyShift:0})]}));
+  p.episodes[2].paths[3]='dorian_rise/A';
+  p.themes[0].episodes[2].paths[0]='dorian_rise/A';
+  p.themes[0].episodes[3].keyShift=2;
+  for(const model of ['qwen3.5-9b','qwen3.5-4b','qwen3.5-2b','qwen3.5-hybrid']){
+    const $=fakeRetort([JSON.stringify(p)],{...musicalDirection(p),suiteForm:p.suiteForm});
+    models.restore(model);
+    const score=await Composition.generate($,{description:'A silent orchard.',roomKey:'0,0,0'});
+    assert.equal(score.composition.source,'llm-validated-plan',model);
+    assert.equal(score.composition.attempt,1,model);
+    assert.equal($.requests.length,2,model);
+    assert.equal($.requests[1].parameters.themes.minItems,1);
+    assert.equal($.requests[1].parameters.themes.maxItems,1);
+    assert.deepEqual($.requests[1].parameters.suiteForm.enum,[p.suiteForm]);
+    const accepted=score.composition.acceptedPlan;
+    assert.deepEqual(accepted.episodes[2].paths.slice(0,3),p.episodes[2].paths.slice(0,3));
+    assert.equal(accepted.themes[0].episodes[3].keyShift,0);
+    assert.doesNotThrow(()=>Composition.validate(accepted,[],require('../retort/sidMusicGrammar').VERSION));
+  }
+});
+
 test('exhausted composition and direction attempts still publish native SID scores', async t => {
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'sid-recovery-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));

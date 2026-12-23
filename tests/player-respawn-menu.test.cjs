@@ -72,7 +72,7 @@ test('an authoritative new run clears fatal UI state and leaves the old run ackn
   f.root.CombatLifeUi.beginRun('new-run');f.root.dungeonRunId='new-run';
   assert.equal(f.root._gameOver,false);assert.equal(f.root._deathSceneActive,false);assert.equal(f.root._playerUnconscious,false);
   assert.equal(f.root.GameOverStartUi.active(),false);assert.equal(f.root.GameOverStartUi.restore({...f.status,runId:'new-run'}),false);
-  assert.match(game,/window\.dungeonRunId = data\.runId;\s*window\.CombatLifeUi\?\.beginRun\(data\.runId\)/);
+  assert.match(game,/window\.dungeonRunId = data\.runId;\s*window\._localPuzzlePreview = null;\s*window\.CombatLifeUi\?\.beginRun\(data\.runId\)/);
 });
 test('new character confirmation after permanent death does not join the old startup receipt; active retries remain idempotent',()=>{
   const server=fs.readFileSync(require.resolve('../server'),'utf8'),at=server.indexOf("app.post('/startGameWithCharacter'");

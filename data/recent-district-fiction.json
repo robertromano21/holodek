@@ -2,55 +2,6 @@
   "version": 1,
   "fictions": [
     {
-      "signature": "[\"children-of-the-grave\",\"ashglass windmast\",\"the ridge-borne ash gust\",\"clear working light\"]",
-      "genre": "children-of-the-grave",
-      "cue": "Ashglass Windmast",
-      "rival": "the ridge-borne ash gust",
-      "scarcity": "clear working light"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"cinderwind vane\",\"the underroad pulse\",\"calm crossings\"]",
-      "genre": "children-of-the-grave",
-      "cue": "Cinderwind Vane",
-      "rival": "the Underroad Pulse",
-      "scarcity": "calm crossings"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"siltwind vent\",\"the vent’s choked throat and the ash it turns back upon the fold\",\"recoverable grain\"]",
-      "genre": "children-of-the-grave",
-      "cue": "Siltwind Vent",
-      "rival": "the vent’s choked throat and the ash it turns back upon the Fold",
-      "scarcity": "recoverable grain"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"the windbreak's kit piece\",\"the ash squall\",\"clear-air lull\"]",
-      "genre": "children-of-the-grave",
-      "cue": "the Windbreak's kit piece",
-      "rival": "the ash squall",
-      "scarcity": "clear-air lull"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"the slumped collar stone\",\"the cinderwind collapse\",\"sound collar stone\"]",
-      "genre": "children-of-the-grave",
-      "cue": "the slumped collar stone",
-      "rival": "the Cinderwind collapse",
-      "scarcity": "sound collar stone"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"ashglass windmill\",\"the split-axle cross-current\",\"steady hands\"]",
-      "genre": "children-of-the-grave",
-      "cue": "Ashglass Windmill",
-      "rival": "the split-axle cross-current",
-      "scarcity": "steady hands"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"the cinderwind mast's dropped counterweight\",\"the lower-terrace ash draw\",\"clear-handed labor\"]",
-      "genre": "children-of-the-grave",
-      "cue": "the Cinderwind Mast's dropped counterweight",
-      "rival": "the lower-terrace ash draw",
-      "scarcity": "clear-handed labor"
-    },
-    {
       "signature": "[\"children-of-the-grave\",\"the cinderwind bell frame\",\"the ash squalls\",\"safe working minutes\"]",
       "genre": "children-of-the-grave",
       "cue": "the Cinderwind Bell Frame",
@@ -77,6 +28,146 @@
       "cue": "Cinderwind Bell Frame",
       "rival": "the old mortuary keepers’ mute order",
       "scarcity": "water-hauling time"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the rust-sleepers\",\"the rust-sleepers\",\"the rust-sleepers\"]",
+      "genre": "children-of-the-grave",
+      "cue": "The Rust-Sleepers",
+      "rival": "The Rust-Sleepers",
+      "scarcity": "The Rust-Sleepers"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the slate is fixed\",\"none\",\"none\"]",
+      "genre": "children-of-the-grave",
+      "cue": "The slate is fixed",
+      "rival": "None",
+      "scarcity": "None"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"ashwind bell frame\",\"the hush beneath the silt\",\"clear-handed labor\"]",
+      "genre": "children-of-the-grave",
+      "cue": "Ashwind Bell Frame",
+      "rival": "the Hush Beneath the Silt",
+      "scarcity": "clear-handed labor"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the anchored gate of the anchor walk\",\"none\",\"none\"]",
+      "genre": "children-of-the-grave",
+      "cue": "The Anchored Gate of The Anchor Walk",
+      "rival": "None",
+      "scarcity": "None"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"warped-ash-column\",\"corrupted wind-hermaphroditic stone\",\"the broken column cannot anchor the warning beacon high enough\"]",
+      "genre": "children-of-the-grave",
+      "cue": "Warped-Ash-Column",
+      "rival": "corrupted wind-hermaphroditic stone",
+      "scarcity": "The broken column cannot anchor the warning beacon high enough"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the ocular keep's breach\",\"no rival exists in this keep. the only enemies are the dust, the friction, and the silence of things left to rot. there is no named boss to fight here, only a hazard that must be fixed.\",\"a kit piece—a fractured brass lens shard found near the central column, attached to a rusted iron key at the gate hinge.\"]",
+      "genre": "children-of-the-grave",
+      "cue": "The Ocular Keep's Breach",
+      "rival": "No rival exists in this keep. The only enemies are the dust, the friction, and the silence of things left to rot. There is no named boss to fight here, only a hazard that must be fixed.",
+      "scarcity": "A kit piece—a fractured brass lens shard found near the central column, attached to a rusted iron key at the gate hinge."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"}{\\\"cloc\\\": 1736980749839,\\\"cloc2\\\": 1737573966641}\",\"wickhaven's silence\",\"}{\\\"cloc\\\": 1736980759451,\\\"cloc2\\\": 1737573966641}\"]",
+      "genre": "children-of-the-grave",
+      "cue": "}{\"cloc\": 1736980749839,\"cloc2\": 1737573966641}",
+      "rival": "Wickhaven's Silence",
+      "scarcity": "}{\"cloc\": 1736980759451,\"cloc2\": 1737573966641}"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the ash-shelf collapse\",\"none (the hazard must be fixed.)\",\"the obsidian grate.\"]",
+      "genre": "children-of-the-grave",
+      "cue": "The Ash-Shelf Collapse",
+      "rival": "None (The hazard must be fixed.)",
+      "scarcity": "The Obsidian Grate."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"sand-keeper\",\"the district of sand-keeper is a lung of black rock and bone, choked with the finest grit of the shifting dunes. the heavy mesh filters that purify the harsh air are failing because the southern support leg is shattered, listing the entire framework. elara, the once-great sand-sweeper now lost to the dunes, watches the crack grow wider, her hands stained with the black sludge of failure. beside her stands kaelen, the archivist of the passing, who cannot record a memory in a soulless lung. the district board here is a direct stop with a marked hazard, requiring a shard of obsidian and a vial of sediment to bind the grate and accept the trust. beyond lies the safer archive, shunned by the storm-prone passes. the pressure is the physics of the dying: if the obsidian shard is not fused against the metal frame tomorrow, and if the sediment is not accepted as a token, the grate collapses, and the air turns to poison.\\\"}\",\"the district of sand-keeper is a lung of black rock and bone, choked with the finest grit of the shifting dunes. the heavy mesh filters that purify the harsh air are failing because the southern support leg is shattered, listing the entire framework. elara, the once-great sand-sweeper now lost to the dunes, watches the crack grow wider, her hands stained with the black sludge of failure. beside her stands kaelen, the archivist of the passing, who cannot record a memory in a soulless lung. the district board here is a direct stop with a marked hazard, requiring a shard of obsidian and a vial of sediment to bind the grate and accept the trust. beyond lies the safer archive, shunned by the storm-prone passes. the pressure is the physics of the dying: if the obsidian shard is not fused against the metal frame tomorrow, and if the sediment is not accepted as a token, the grate collapses, and the air turns to poison.\\\"}\"]",
+      "genre": "children-of-the-grave",
+      "cue": "Sand-Keeper",
+      "rival": "The district of Sand-Keeper is a lung of black rock and bone, choked with the finest grit of the shifting dunes. The heavy mesh filters that purify the harsh air are failing because the southern support leg is shattered, listing the entire framework. Elara, the once-great sand-sweeper now lost to the dunes, watches the crack grow wider, her hands stained with the black sludge of failure. Beside her stands Kaelen, the archivist of the passing, who cannot record a memory in a soulless lung. The district board here is a direct stop with a marked hazard, requiring a shard of obsidian and a vial of sediment to bind the grate and accept the trust. Beyond lies the safer archive, shunned by the storm-prone passes. The pressure is the physics of the dying: if the obsidian shard is not fused against the metal frame tomorrow, and if the sediment is not accepted as a token, the grate collapses, and the air turns to poison.\"}",
+      "scarcity": "The district of Sand-Keeper is a lung of black rock and bone, choked with the finest grit of the shifting dunes. The heavy mesh filters that purify the harsh air are failing because the southern support leg is shattered, listing the entire framework. Elara, the once-great sand-sweeper now lost to the dunes, watches the crack grow wider, her hands stained with the black sludge of failure. Beside her stands Kaelen, the archivist of the passing, who cannot record a memory in a soulless lung. The district board here is a direct stop with a marked hazard, requiring a shard of obsidian and a vial of sediment to bind the grate and accept the trust. Beyond lies the safer archive, shunned by the storm-prone passes. The pressure is the physics of the dying: if the obsidian shard is not fused against the metal frame tomorrow, and if the sediment is not accepted as a token, the grate collapses, and the air turns to poison.\"}"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"hollow-breath\",\"the yellow sky's heat.\",\"the shattered ceramic lens.\"]",
+      "genre": "children-of-the-grave",
+      "cue": "Hollow-Breath",
+      "rival": "The Yellow Sky's heat.",
+      "scarcity": "The shattered ceramic lens."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the mending bowl stabilizer\",\"none named\",\"fused silica shard\"]",
+      "genre": "children-of-the-grave",
+      "cue": "The Mending Bowl Stabilizer",
+      "rival": "None named",
+      "scarcity": "Fused Silica Shard"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the ashen ruin keep | the tilted frame\",\"the snapped beam / the erosive dunes\",\"twin shards of obsidian glass and vial of distilled rainwater\"]",
+      "genre": "children-of-the-grave",
+      "cue": "The Ashen Ruin Keep | The Tilted Frame",
+      "rival": "The Snapped Beam / The Erosive Dunes",
+      "scarcity": "Twin Shards of Obsidian Glass and Vial of Distilled Rainwater"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"{\\\"quest\\\":{\\\"id\\\":\\\"repair\\\",\\\"type\\\":\\\"repair\\\",\\\"name\\\":\\\"the left support column\\\",\\\"state\\\":\\\"active\\\",\\\"currentstep\\\":1,\\\"maxsteps\\\":2,\\\"description\\\":\\\"the left support column of the family vault gate is cracked and leaning heavily against the wall, holding the entire frame up only by friction.\\\",\\\"steps\\\":[{\\\"stepindex\\\":1,\\\"trigger\\\":\\\"npc\\\",\\\"target\\\":\\\"npc:elara ironskull\\\",\\\"action\\\":\\\"provides-rusted-latch\\\",\\\"dialogue\\\":\\\"'the latch will hold' she whispers, pointing to the rusted hardware lying in the ash... bring the latch and bring the witness of your hand.'\\\",\\\"state\\\":\\\"pending\\\"},{\\\"stepindex\\\":2,\\\"trigger\\\":\\\"proof\\\",\\\"target\\\":\\\"repair\\\",\\\"state\\\":\\\"complete\\\",\\\"description\\\":\\\"the column holds, the latch is slid into place, and the gate steadies. the hazard clears.\\\"}],\\\"closure\\\":{\\\"condition\\\":\\\"latch-seated\\\",\\\"outcome\\\":{\\\"success\\\":{\\\"text\\\":\\\"the column holds, the latch is slid into place, and the gate steadies. kaelen records the moment... the path opens toward the rusting flame. or, the column slips... either outcome is a lead settled or lost.\\\"}}}}}\",\"cracked column of the family vault gate which leans against the wall and holds the entire frame up only by friction\",\"the left support column of the family vault gate is cracked and leaning heavily against the wall, holding the entire frame up only by friction.\"]",
+      "genre": "children-of-the-grave",
+      "cue": "{\"quest\":{\"id\":\"repair\",\"type\":\"repair\",\"name\":\"The Left Support Column\",\"state\":\"active\",\"currentStep\":1,\"maxSteps\":2,\"description\":\"The left support column of the family vault gate is cracked and leaning heavily against the wall, holding the entire frame up only by friction.\",\"steps\":[{\"stepIndex\":1,\"trigger\":\"npc\",\"target\":\"npc:Elara Ironskull\",\"action\":\"provides-rusted-latch\",\"dialogue\":\"'The latch will hold' she whispers, pointing to the rusted hardware lying in the ash... Bring the latch and bring the witness of your hand.'\",\"state\":\"pending\"},{\"stepIndex\":2,\"trigger\":\"proof\",\"target\":\"repair\",\"state\":\"complete\",\"description\":\"The column holds, the latch is slid into place, and the gate steadies. The hazard clears.\"}],\"closure\":{\"condition\":\"latch-seated\",\"outcome\":{\"success\":{\"text\":\"The column holds, the latch is slid into place, and the gate steadies. Kaelen records the moment... The path opens toward The Rusting Flame. Or, the column slips... Either outcome is a lead settled or lost.\"}}}}}",
+      "rival": "cracked column of the family vault gate which leans against the wall and holds the entire frame up only by friction",
+      "scarcity": "The left support column of the family vault gate is cracked and leaning heavily against the wall, holding the entire frame up only by friction."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the broken archway\",\"none\",\"blackened obsidian shard\"]",
+      "genre": "children-of-the-grave",
+      "cue": "The Broken Archway",
+      "rival": "None",
+      "scarcity": "Blackened Obsidian Shard"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"ashwind bell frame\",\"the name-scraping hand\",\"safe warning breaths\"]",
+      "genre": "children-of-the-grave",
+      "cue": "Ashwind Bell Frame",
+      "rival": "the name-scraping hand",
+      "scarcity": "safe warning breaths"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"ash-wake district\",\"none\",\"trust\"]",
+      "genre": "children-of-the-grave",
+      "cue": "Ash-Wake District",
+      "rival": "None",
+      "scarcity": "Trust"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the weeping dune\",\"none\",\"time\"]",
+      "genre": "children-of-the-grave",
+      "cue": "The Weeping Dune",
+      "rival": "None",
+      "scarcity": "Time"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the district of aethelgard watchers\",\"none named\",\"the shattered dust-cap (found near the central column, attached to a rusted iron key at the gate hinge) and the dented lantern-brass (found near the lower terrace where the lantern was knocked over).\"]",
+      "genre": "children-of-the-grave",
+      "cue": "The District of Aethelgard Watchers",
+      "rival": "None named",
+      "scarcity": "The shattered dust-cap (found near the central column, attached to a rusted iron key at the gate hinge) and the dented lantern-brass (found near the lower terrace where the lantern was knocked over)."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the dust-bound cradle / pressure\",\"none named\",\"a jagged shard of obsidian glass.\"]",
+      "genre": "children-of-the-grave",
+      "cue": "The Dust-Bound Cradle / Pressure",
+      "rival": "None named",
+      "scarcity": "A jagged shard of obsidian glass."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the physics of dying light and air\",\"none named\",\"dying spark\"]",
+      "genre": "children-of-the-grave",
+      "cue": "The Physics of Dying Light and Air",
+      "rival": "None named",
+      "scarcity": "dying spark"
     }
   ]
 }

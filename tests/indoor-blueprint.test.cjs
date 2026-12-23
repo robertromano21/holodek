@@ -8,6 +8,37 @@ const { applySceneRoofs } = require('../retort/sceneRoofs');
 const T = require('../retort/outdoorTerrain');
 const Puzzles = require('../assets/physicalPuzzles');
 
+test('Qwen temple work orders author a Luna-like entrance, broad nave, sanctum and distinct section choices',async t=>{
+  const Models=require('../retort/gameModels'),C=require('../retort/generationContracts'),prev=Models.current().id,original=C.request;
+  t.after(()=>{Models.restore(prev);C.request=original;});
+  const requests=[];
+  function answer(schema){
+    if(schema.enum)return schema.enum[0];
+    if(schema.type==='object')return Object.fromEntries(Object.entries(schema.properties).map(([k,v])=>[k,answer(v)]));
+    if(schema.type==='array')return Array.from({length:schema.minItems||0},()=>answer(schema.items));
+    if(schema.type==='number')return schema.minimum||0;
+    if(schema.type==='boolean')return false;
+    return 'test';
+  }
+  C.request=async(_$,options)=>{const schema=require('../retort/structuredSchema').toJSON(options.parameters);requests.push({component:options.component,schema});return{value:options.validate(answer(schema))};};
+  const $={model:'gpt-4.1-mini',run:async fn=>fn({user:async()=>{}})};
+  for(const model of ['qwen3.5-9b','qwen3.5-4b','qwen3.5-2b','qwen3.5-hybrid']){
+    Models.restore(model);requests.length=0;
+    const spec={indoor:true,biome:'temple',architecture:'temple',source:{roomName:'Ruined Temple Entrance',description:'A roofed sanctuary with a damaged corner.'}};
+    const result=await require('../retort/holodekBlueprint').generate($,{roomDescription:spec.source.description,classification:{indoor:true,biome:'temple'},size:64,generation:{seed:model},sceneSpec:spec,customTiles:[]});
+    const plan=result.indoorPlan;assert.deepEqual(plan.rooms.slice(0,3).map(r=>r.role),['entrance','hall','sanctum']);
+    assert.ok(plan.rooms[1].w>plan.rooms[0].w&&plan.rooms[1].clearance>plan.rooms[0].clearance);
+    assert.deepEqual(plan.modules.map(m=>m.type),['portico','sanctuary']);
+    assert.deepEqual(plan.corridors.slice(0,2).map(r=>[r.fromRoom,r.toRoom]),[[0,1],[1,2]]);
+    assert.equal(plan.roofPolicy,'covered');assert.equal(requests.length,3);
+    const d={layout:{width:64,height:64},start:{x:32,y:48},cells:{},tiles:{},classification:{indoor:true,biome:'temple'},sceneSpec:spec,blueprint:result,generation:{seed:model}};
+    B.build(d,plan,{...result.base,architecture:'temple'});
+    const ar=applySceneArchitecture(d,spec);assert.ok(ar.modules.every(m=>m.status==='built'),JSON.stringify(ar.modules));
+    const roof=applySceneRoofs(d,spec);assert.ok(roof.coverage.covered>0);
+    assert.ok(d.indoorRooms[1].w>d.indoorRooms[0].w);B.assertDistinctLayout(d);
+  }
+});
+
 function fixture(seed = 'complex-a', modules = []) {
   const plan = { rooms: [
     { x: .41, y: .70, w: .18, h: .18, role: 'entrance' },
@@ -269,4 +300,560 @@ test('the production blueprint prompt receives prose, scenery, modules, outdoor 
       assert.ok(prompt.includes('(0.5, 0.75)'));
     }
   }
+});
+
+// Exact accepted Qwen hybrid blueprint from run 156cc5e0-894c-4b37-a630-73d85e7351c8, at the Ruined Temple Entrance.
+test('the logged twelve-room hybrid blueprint is packed into distinct connected temple chambers before publication',()=>{
+  const plan={
+  "roomCount": 12,
+  "rooms": [
+    {
+      "clearance": 3.5,
+      "columnOrder": "corinthian",
+      "floor": 0.08,
+      "h": 0.7,
+      "role": "entrance",
+      "roofStyle": "coffered",
+      "shape": "round",
+      "w": 0.6,
+      "x": 0.5,
+      "y": 0.75
+    },
+    {
+      "clearance": 3.5,
+      "columnOrder": "corinthian",
+      "floor": 0.1,
+      "h": 0.7,
+      "role": "hall",
+      "roofStyle": "coffered",
+      "shape": "round",
+      "w": 0.6,
+      "x": 0.5,
+      "y": 0.75
+    },
+    {
+      "clearance": 3.8,
+      "columnOrder": "corinthian",
+      "floor": 0.11,
+      "h": 0.68,
+      "role": "hall",
+      "roofStyle": "coffered",
+      "shape": "round",
+      "w": 0.6,
+      "x": 0.5,
+      "y": 0.77
+    },
+    {
+      "clearance": 3.8,
+      "columnOrder": "corinthian",
+      "floor": 0.12,
+      "h": 0.67,
+      "role": "hall",
+      "roofStyle": "coffered",
+      "shape": "round",
+      "w": 0.6,
+      "x": 0.53,
+      "y": 0.75
+    },
+    {
+      "clearance": 3.8,
+      "columnOrder": "corinthian",
+      "floor": 0.13,
+      "h": 0.66,
+      "role": "hall",
+      "roofStyle": "coffered",
+      "shape": "round",
+      "w": 0.6,
+      "x": 0.54,
+      "y": 0.77
+    },
+    {
+      "clearance": 3.8,
+      "columnOrder": "corinthian",
+      "floor": 0.09,
+      "h": 0.72,
+      "role": "hall",
+      "roofStyle": "coffered",
+      "shape": "round",
+      "w": 0.58,
+      "x": 0.46,
+      "y": 0.73
+    },
+    {
+      "clearance": 3.8,
+      "columnOrder": "corinthian",
+      "floor": 0.07,
+      "h": 0.75,
+      "role": "hall",
+      "roofStyle": "coffered",
+      "shape": "round",
+      "w": 0.56,
+      "x": 0.47,
+      "y": 0.73
+    },
+    {
+      "clearance": 3.8,
+      "columnOrder": "corinthian",
+      "floor": 0.08,
+      "h": 0.74,
+      "role": "hall",
+      "roofStyle": "coffered",
+      "shape": "round",
+      "w": 0.57,
+      "x": 0.48,
+      "y": 0.73
+    },
+    {
+      "clearance": 3.8,
+      "columnOrder": "corinthian",
+      "floor": 0.08,
+      "h": 0.73,
+      "role": "hall",
+      "roofStyle": "coffered",
+      "shape": "round",
+      "w": 0.58,
+      "x": 0.49,
+      "y": 0.73
+    },
+    {
+      "clearance": 3.8,
+      "columnOrder": "corinthian",
+      "floor": 0.09,
+      "h": 0.72,
+      "role": "hall",
+      "roofStyle": "coffered",
+      "shape": "round",
+      "w": 0.59,
+      "x": 0.51,
+      "y": 0.73
+    },
+    {
+      "clearance": 3.5,
+      "columnOrder": "corinthian",
+      "floor": 0.1,
+      "h": 0.71,
+      "role": "hall",
+      "roofStyle": "coffered",
+      "shape": "round",
+      "w": 0.6,
+      "x": 0.5,
+      "y": 0.75
+    },
+    {
+      "clearance": 3.5,
+      "columnOrder": "corinthian",
+      "floor": 0.11,
+      "h": 0.7,
+      "role": "hall",
+      "roofStyle": "coffered",
+      "shape": "round",
+      "w": 0.61,
+      "x": 0.5,
+      "y": 0.77
+    }
+  ],
+  "corridors": [
+    {
+      "fromRoom": 10,
+      "ramp": false,
+      "style": "L",
+      "toRoom": 11,
+      "width": 2
+    },
+    {
+      "fromRoom": 9,
+      "ramp": true,
+      "style": "L",
+      "toRoom": 10,
+      "width": 2
+    },
+    {
+      "fromRoom": 8,
+      "ramp": true,
+      "style": "L",
+      "toRoom": 9,
+      "width": 2
+    },
+    {
+      "fromRoom": 7,
+      "ramp": true,
+      "style": "L",
+      "toRoom": 8,
+      "width": 2
+    },
+    {
+      "fromRoom": 6,
+      "ramp": true,
+      "style": "L",
+      "toRoom": 7,
+      "width": 2
+    },
+    {
+      "fromRoom": 5,
+      "ramp": true,
+      "style": "L",
+      "toRoom": 6,
+      "width": 2
+    },
+    {
+      "fromRoom": 11,
+      "ramp": false,
+      "style": "L",
+      "toRoom": 1,
+      "width": 2
+    },
+    {
+      "fromRoom": 1,
+      "ramp": false,
+      "style": "L",
+      "toRoom": 2,
+      "width": 2
+    },
+    {
+      "fromRoom": 2,
+      "ramp": false,
+      "style": "L",
+      "toRoom": 3,
+      "width": 2
+    },
+    {
+      "fromRoom": 3,
+      "ramp": false,
+      "style": "L",
+      "toRoom": 4,
+      "width": 2
+    },
+    {
+      "fromRoom": 4,
+      "ramp": false,
+      "style": "L",
+      "toRoom": 5,
+      "width": 2
+    },
+    {
+      "fromRoom": 10,
+      "ramp": false,
+      "style": "L",
+      "toRoom": 11,
+      "width": 2
+    }
+  ],
+  "modules": [
+    {
+      "height": 10,
+      "roofStyle": "stone",
+      "room": 4,
+      "type": "courtyard",
+      "width": 3,
+      "x": 0.48,
+      "y": 0.77
+    },
+    {
+      "height": 8,
+      "roofStyle": "barrel",
+      "room": 5,
+      "type": "catacomb",
+      "width": 3,
+      "x": 0.48,
+      "y": 0.32
+    },
+    {
+      "height": 10,
+      "roofStyle": "stone",
+      "room": 6,
+      "type": "catacomb",
+      "width": 3,
+      "x": 0.48,
+      "y": 0.8142857142857142
+    }
+  ],
+  "heightLevels": [
+    0.08,
+    0.1,
+    0.11,
+    0.12,
+    0.13,
+    0.09,
+    0.07
+  ]
+};
+  const level=require('../retort/levelSpec');
+  const spec={indoor:true,biome:'temple',source:{roomName:'Ruined Temple Entrance',description:'A vaulted temple with stone pillars.'},exits:['north','east']};
+  const art={...level.deriveLevelSpecFromText({description:'A natural cave with rough rock walls.'}),architecture:'cave'};
+  level.applyLevelSpecToScene(spec,art);
+  assert.equal(spec.architecture,'temple');assert.equal(spec.level.ceiling.kind,'vault');
+  const dungeon={layout:{width:64,height:64},start:{x:32,y:48},cells:{},tiles:{},generation:{seed:"dungeon-v1:156cc5e0-894c-4b37-a630-73d85e7351c8:0,0,0"},classification:{indoor:true,biome:'temple'},sceneSpec:spec,blueprint:{indoorPlan:plan}};
+  B.build(dungeon,{...plan,strictDistinctRooms:true},{floor:.08,ceil:3,architecture:spec.architecture});
+  assert.equal(dungeon.indoorRooms.length,12);assert.equal(dungeon.indoorLayout.repacked,true);
+  assert.equal(dungeon.indoorLayout.disconnectedRooms,0);
+  assert.ok(dungeon.indoorLayout.corridors.every(c=>c.from.x!==c.to.x||c.from.y!==c.to.y));
+  assert.equal(B.assertDistinctLayout(dungeon),true);
+  applySceneArchitecture(dungeon,spec);applySceneRoofs(dungeon,spec);
+  assert.equal(B.assertDistinctLayout(dungeon),true);
+  Object.assign(dungeon.indoorRooms[1],dungeon.indoorRooms[0]);
+  assert.throws(()=>B.assertDistinctLayout(dungeon),/overlapping or duplicate/);
+});
+
+// Exact accepted 8:54 AM Qwen hybrid plan; the server had eleven 11x11 rooms,
+// three failed temple modules, and zero covered floor cells.
+test('the latest collapsed-roof temple builds all authored modules in distinct fit-aware chambers',()=>{
+  const plan={
+  "strictDistinctRooms": true,
+  "roomCount": 11,
+  "rooms": [
+    {
+      "clearance": 3,
+      "columnOrder": "doric",
+      "floor": 3,
+      "h": 0.8,
+      "role": "entrance",
+      "roofStyle": "groin",
+      "shape": "hall",
+      "w": 0.8,
+      "x": 0.43,
+      "y": 0.25
+    },
+    {
+      "clearance": 8,
+      "columnOrder": "corinthian",
+      "floor": 3,
+      "h": 0.8,
+      "role": "chamber",
+      "roofStyle": "coffered",
+      "shape": "hall",
+      "w": 0.8,
+      "x": 0.2,
+      "y": 0.1
+    },
+    {
+      "clearance": 7,
+      "columnOrder": "doric",
+      "floor": 3,
+      "h": 0.8,
+      "role": "hall",
+      "roofStyle": "groin",
+      "shape": "hall",
+      "w": 0.8,
+      "x": 0.55,
+      "y": 0.35
+    },
+    {
+      "clearance": 6,
+      "columnOrder": "ionic",
+      "floor": 2,
+      "h": 0.8,
+      "role": "chamber",
+      "roofStyle": "ribbed",
+      "shape": "hall",
+      "w": 0.8,
+      "x": 0.3,
+      "y": 0.45
+    },
+    {
+      "clearance": 5,
+      "columnOrder": "doric",
+      "floor": 3,
+      "h": 0.8,
+      "role": "hall",
+      "roofStyle": "barrel",
+      "shape": "hall",
+      "w": 0.8,
+      "x": 0.65,
+      "y": 0.5
+    },
+    {
+      "clearance": 7,
+      "columnOrder": "corinthian",
+      "floor": 3,
+      "h": 0.8,
+      "role": "chamber",
+      "roofStyle": "coffered",
+      "shape": "hall",
+      "w": 0.8,
+      "x": 0.15,
+      "y": 0.6
+    },
+    {
+      "clearance": 6,
+      "columnOrder": "ionic",
+      "floor": 2,
+      "h": 0.8,
+      "role": "chamber",
+      "roofStyle": "ribbed",
+      "shape": "hall",
+      "w": 0.8,
+      "x": 0.35,
+      "y": 0.7
+    },
+    {
+      "clearance": 5,
+      "columnOrder": "doric",
+      "floor": 3,
+      "h": 0.8,
+      "role": "hall",
+      "roofStyle": "barrel",
+      "shape": "hall",
+      "w": 0.8,
+      "x": 0.05,
+      "y": 0.8
+    },
+    {
+      "clearance": 7,
+      "columnOrder": "corinthian",
+      "floor": 3,
+      "h": 0.8,
+      "role": "chamber",
+      "roofStyle": "coffered",
+      "shape": "hall",
+      "w": 0.8,
+      "x": 0.7,
+      "y": 0.2
+    },
+    {
+      "clearance": 6,
+      "columnOrder": "ionic",
+      "floor": 2,
+      "h": 0.8,
+      "role": "chamber",
+      "roofStyle": "ribbed",
+      "shape": "hall",
+      "w": 0.8,
+      "x": 0.85,
+      "y": 0.4
+    },
+    {
+      "clearance": 5,
+      "columnOrder": "doric",
+      "floor": 3,
+      "h": 0.8,
+      "role": "hall",
+      "roofStyle": "barrel",
+      "shape": "hall",
+      "w": 0.8,
+      "x": 0.9,
+      "y": 0.65
+    }
+  ],
+  "corridors": [
+    {
+      "fromRoom": 0,
+      "ramp": false,
+      "style": "L",
+      "toRoom": 3,
+      "width": 3
+    },
+    {
+      "fromRoom": 3,
+      "ramp": false,
+      "style": "L",
+      "toRoom": 1,
+      "width": 3
+    },
+    {
+      "fromRoom": 1,
+      "ramp": false,
+      "style": "L",
+      "toRoom": 6,
+      "width": 3
+    },
+    {
+      "fromRoom": 6,
+      "ramp": true,
+      "style": "L",
+      "toRoom": 4,
+      "width": 3
+    },
+    {
+      "fromRoom": 4,
+      "ramp": false,
+      "style": "L",
+      "toRoom": 7,
+      "width": 3
+    },
+    {
+      "fromRoom": 7,
+      "ramp": false,
+      "style": "L",
+      "toRoom": 9,
+      "width": 3
+    },
+    {
+      "fromRoom": 0,
+      "ramp": false,
+      "style": "L",
+      "toRoom": 2,
+      "width": 3
+    },
+    {
+      "fromRoom": 2,
+      "ramp": false,
+      "style": "L",
+      "toRoom": 8,
+      "width": 3
+    },
+    {
+      "fromRoom": 8,
+      "ramp": false,
+      "style": "L",
+      "toRoom": 9,
+      "width": 3
+    },
+    {
+      "fromRoom": 9,
+      "ramp": false,
+      "style": "L",
+      "toRoom": 5,
+      "width": 3
+    }
+  ],
+  "modules": [
+    {
+      "height": 9,
+      "roofStyle": "groin",
+      "room": 0,
+      "type": "temple",
+      "width": 3,
+      "x": 0.1,
+      "y": 0.1
+    },
+    {
+      "height": 8,
+      "roofStyle": "coffered",
+      "room": 1,
+      "type": "temple",
+      "width": 3,
+      "x": 0.1,
+      "y": 0.3
+    },
+    {
+      "height": 9,
+      "roofStyle": "ribbed",
+      "room": 2,
+      "type": "temple",
+      "width": 3,
+      "x": 0.3,
+      "y": 0.55
+    }
+  ],
+  "heightLevels": [
+    3,
+    2
+  ]
+};
+  const spec={indoor:true,biome:'temple',architecture:'temple',source:{roomName:'Ruined Temple Entrance',description:"The observer stands within a vast, high-ceilinged sanctuary of polished granite and obsidian stone, the air thick with the scent of ancient ash and ozone from unseen magics. Pale columns rise upward from rough, uneven floors of cracked mortar and dust, supporting a heavy, collapsed roof structure of iron-like metal and weathered wood that has slumped from their supports in silent protest. The walls themselves, a tapestry of weathered limestone and black ash-crusted rock, bear grooves that might once have been carved with symbols but instead now serve to channel invisible dark winds. Outside the open doorway that frames this enclosed space, nothing exists but a haze of gray and ochre rolling dunes under a bruised yellow sky; the only external presence beyond the threshold is the roaring, unbidden wind sweeping up the endless sands of Tartarus."},exits:['north','east','down']};
+  const d={layout:{width:64,height:64},start:{x:32,y:48},cells:{},tiles:{},generation:{seed:"dungeon-v1:9390ccfa-6474-44d9-976f-21f510dd16ad:0,0,0"},classification:{indoor:true,biome:'temple'},sceneSpec:spec,blueprint:{indoorPlan:plan}};
+  B.build(d,plan,{floor:3,ceil:3,architecture:'temple'});
+  assert.equal(d.indoorRooms.length,11);
+  assert.ok(new Set(d.indoorRooms.map(r=>r.w+'x'+r.h)).size>1);
+  assert.ok(d.indoorRooms.slice(0,3).every(r=>r.w>=21&&r.h>=25));
+  assert.ok(Object.values(d.cells).some(c=>c.architectureModuleReserved));
+  const architecture=applySceneArchitecture(d,spec);
+  assert.equal(architecture.modules.length,3);
+  assert.ok(architecture.modules.every(m=>m.status==='built'),JSON.stringify(architecture.modules));
+  const roof=applySceneRoofs(d,spec);
+  assert.ok(roof.coverage.covered>1000);assert.ok(roof.coverage.ratio>=.75,JSON.stringify(roof.coverage));
+  assert.ok(roof.coverage.openZones.some(z=>z.role==='ruined-opening'));
+  const roofs=require('../retort/indoorRoofPlan');roofs.assertRoofCoverage(d,spec);B.assertDistinctLayout(d);
+  for(const cell of Object.values(d.cells))delete cell.roof;
+  assert.throws(()=>roofs.assertRoofCoverage(d,spec),/no ceiling-covered floor/);
 });

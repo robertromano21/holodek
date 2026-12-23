@@ -107,7 +107,7 @@ function transportFixture(message, { remoteEngine = false } = {}) {
   const profile = f.models.profile('gpt-4.1-mini'), models = { ...f.models,
     getLocalClient(value) { routed.push(value); return f.models.getLocalClient(value); } };
   const transport = load('modelTransport', { './gameModels': models, './settingLayer': { applyBody: body => body },
-    './generationDiagnostics': { report: (...args) => reports.push(args) } }, f.processFake);
+    './generationDiagnostics': { report: (...args) => reports.push(args), workerProgress() {} } }, f.processFake);
   return { ...f, models, profile, transport, requests, routed, reports };
 }
 

@@ -1,10 +1,16 @@
 'use strict';
 
-function whollyRoofless(spec = {}) {
-  return String(spec.source?.description || '').toLowerCase().split(/[.!?;]/).some(clause =>
-    /roofless|unroofed|no roof|without (?:a )?roof|collapsed roof|fallen roof/.test(clause) &&
-    (/\b(?:roofless|unroofed) (?:temple|hall|castle|church|chamber|room)\b/.test(clause) ||
-      !/courtyard|section|wing|part of|some of|opening|breach/.test(clause)));
+function whollyRoofless(spec = {}, plan) {
+  if (plan?.roofPolicy === 'covered') return false;
+  if (plan?.roofPolicy === 'open') return true;
+  const text=String(spec.source?.description || '').toLowerCase();
+  // An enclosed or vaulted building can have a collapsed roof section. Only a
+  // clear statement that the building itself is unroofed removes every ceiling.
+  if (/\b(?:high[- ]ceilinged|roofed (?:room|chamber|hall|sanctuary)|(?:vaulted|covered|enclosed) (?:room|chamber|hall|sanctuary|space)|ceiling (?:covers|spans|overhead))\b/.test(text)) return false;
+  return text.split(/[.!?;]/).some(clause =>
+    /\b(?:roofless|unroofed) (?:temple|hall|castle|church|chamber|room|building|sanctuary|gallery|chapel|crypt|nave|basilica|rotunda)\b/.test(clause) ||
+    !/courtyard|section|wing|part of|some of|opening|breach/.test(clause) &&
+    /\b(?:has no roof|without (?:a )?roof|(?:entire|whole) roof (?:has |is )?(?:collapsed|fallen|gone|missing)|no roof (?:remains|survives))\b/.test(clause));
 }
 
 function inside(zone, x, y) {
@@ -15,7 +21,7 @@ function inside(zone, x, y) {
 function planIndoorRoofs(dungeon, spec, connected, occupied = []) {
   const { width, height } = dungeon.layout;
   const indoor = spec.indoor === true || spec.indoor !== false && dungeon.classification?.indoor === true;
-  if (!indoor || whollyRoofless(spec)) return { indoor, zones: [], open: [], eligible: 0, target: 0 };
+  if (!indoor || whollyRoofless(spec,dungeon.blueprint?.indoorPlan)) return { indoor, zones: [], open: [], eligible: 0, target: 0 };
   const text = `${spec.source?.roomName || ''} ${spec.source?.description || ''}`;
   const architecture = dungeon.sceneArchitecture;
   const open = (architecture?.zones || []).filter(z => z.role === 'courtyard' &&
@@ -74,4 +80,13 @@ function planIndoorRoofs(dungeon, spec, connected, occupied = []) {
   return { indoor, zones, open, eligible, target: 0.75, limitReached: zones.length === 192 };
 }
 
-module.exports = { planIndoorRoofs, whollyRoofless, inside };
+function assertRoofCoverage(dungeon, spec = dungeon.sceneSpec || {}) {
+  const plan=dungeon.blueprint?.indoorPlan;
+  const indoor=spec.indoor===true||spec.indoor!==false&&dungeon.classification?.indoor===true;
+  if(!indoor||whollyRoofless(spec,plan)||dungeon.sceneArchitecture?.reason==='disabled')return;
+  if(!dungeon.sceneRoof?.coverage&&!plan?.strictDistinctRooms&&plan?.roofPolicy!=='covered')return;
+  const covered=Object.values(dungeon.cells||{}).some(cell=>cell.tile==='floor'&&cell.roof);
+  if(!covered)throw Error('Roofed indoor room has no ceiling-covered floor cells.');
+}
+
+module.exports = { planIndoorRoofs, whollyRoofless, assertRoofCoverage, inside };

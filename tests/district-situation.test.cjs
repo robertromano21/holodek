@@ -233,6 +233,25 @@ test('coverage matrix: different worlds use different mechanics', () => {
 
 // ---------- Validation, failure paths, saves, flags and scoping ----------
 const issuesOf = (plan, caps, w) => S.check(plan, { caps, planNames: S.planNames(w.reg().district.plan) }).map(i => i.path);
+
+test('local work orders bind the move to a valid destination and resolve colliding command names in one answer', async t => {
+  const models=require('../retort/gameModels'), previous=models.current().id;
+  t.after(()=>models.restore(previous));
+  const w=campaign(['fantasy'], 'local-situation-first-pass'), caps=capsOf(w);
+  const plan=situationFor(caps, 112);
+  const planNames=['wickhaven chime'];
+  const wire={...plan, move:plan.move+'|'+plan.moveTarget, leadName:'The wickhaven chime!'};
+  delete wire.moveTarget;
+  models.restore('qwen3.5-2b');
+  const fake=model({'district-situation':[wire]});
+  const accepted=await S.author(fake.$,{caps,planNames},{request:fake.request,dir:tmp});
+  assert.equal(accepted.move,plan.move);
+  assert.equal(accepted.moveTarget,plan.moveTarget);
+  assert.equal(accepted.leadName,'wickhaven chime lead');
+  assert.equal(fake.log.length,1);
+  assert.ok(fake.log[0].parameters.move.enum.includes(wire.move));
+  assert.equal(fake.log[0].parameters.moveTarget,undefined);
+});
 test('invalid and unreachable plans are rejected with precise issues', () => {
   const w = campaign(['western'], 41), caps = capsOf(w), good = situationFor(caps, 101);
   assert.deepEqual(issuesOf(good, caps, w), []);

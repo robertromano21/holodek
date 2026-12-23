@@ -106,6 +106,7 @@ function apply(dungeon, volume, options = {}) {
   }
   const candidateCount = Math.min(candidates.length, maxColumns);
   report.cap ||= candidates.length > maxColumns;
+  const centerAisle = new Set(Array.isArray(dungeon.spatialAnchors?.centerAisleKeys) ? dungeon.spatialAnchors.centerAisleKeys : []);
   const spawn = Number.isFinite(dungeon.start?.x) && Number.isFinite(dungeon.start?.y) ?
     { x: Math.floor(dungeon.start.x), y: Math.floor(dungeon.start.y) } : null;
   const reject = reason => {
@@ -117,8 +118,9 @@ function apply(dungeon, volume, options = {}) {
     // Spread a capped count across the entire footprint rather than filling only its first rows.
     const { x, y } = candidates[Math.floor(i * candidates.length / candidateCount)], cell = cellAt(x, y);
     if (!cell) { reject('missing'); continue; }
-    if (cell.navigationReserved || cell.reserved || cell.pathReserved ||
-        (spawn && Math.abs(x - spawn.x) <= 2 && Math.abs(y - spawn.y) <= 2)) { reject('reserved'); continue; }
+    if (cell.navigationReserved || cell.reserved || cell.pathReserved || cell.architectureModuleReserved ||
+        centerAisle.has(x + ',' + y) ||
+        (spawn && Math.abs(x - spawn.x) <= 2 && Math.abs(y - spawn.y) <= 2)) { reject(centerAisle.has(x + ',' + y) ? 'sightline' : 'reserved'); continue; }
     if (protectedCell(cell)) { reject('protected'); continue; }
     const floor = heightOf(cell), ceil = floor == null ? null : floor + columnHeight;
     if (ceil == null || !Number.isFinite(ceil)) { reject('height'); continue; }

@@ -27,5 +27,5 @@
     timelines.set(dungeon, map); return map.size > 0;
   }
   function active(dungeon, now = time()) { return [...(timelines.get(dungeon)?.values() || [])].some(row => now < row.at + DURATION); }
-  return { begin, pose, active, DURATION, STEPS };
+  return { begin, pose, active, clear: dungeon => timelines.delete(dungeon), DURATION, STEPS };
 });

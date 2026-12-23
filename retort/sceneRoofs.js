@@ -176,7 +176,7 @@ function applySceneRoofs(dungeon, spec = {}) {
   }
   const idiom = genreRoof ? approved.genre : architecturalStyle(spec), order = genreRoof ? 'plain' : columnOrder(spec);
   const text = `${spec.source?.roomName || ''} ${spec.source?.description || ''}`;
-  const explicitlyRoofless = whollyRoofless(spec);
+  const explicitlyRoofless = whollyRoofless(spec,dungeon.blueprint?.indoorPlan);
   const declaredStyle = genreRoof ? approved.roofs[0] : roofStyle(spec);
   const defaults = { temple: idiom === 'gothic' ? 'ribbed' : 'coffered', castle: architecture?.variant === 'stone-keep' ? 'groin' : 'timber',
     bathhouse: 'barrel', catacomb: 'barrel', rotunda: 'domed', basilica: 'coffered', forum: 'coffered',
@@ -243,6 +243,17 @@ function applySceneRoofs(dungeon, spec = {}) {
   zones.push(...sites);
   if (sites.length < remainingShrines) rejected.push({ role: 'shrine', reason: 'no-safe-connected-site',
     requested: remainingShrines, candidates: sites.length });
+  let approachAisle = null;
+  try {
+    if (Array.isArray(dungeon.indoorRooms) && dungeon.indoorRooms.length) {
+      const anchors = dungeon.spatialAnchors?.indoor ? dungeon.spatialAnchors : require('./blueprintSpatialComposition').resolveSpatialAnchors(dungeon);
+      if (anchors?.indoor && Array.isArray(anchors.centerAisleKeys) && anchors.centerAisleKeys.length) {
+        approachAisle = new Set(anchors.centerAisleKeys);
+        for (const key of anchors.sightline?.aisleCells || []) approachAisle.add(key);
+      }
+    }
+  } catch { approachAisle = null; }
+  const aisleSupportShifts = [];
   let coveragePlan;
   let porticoRetried = false;
   let additionalWallSupports = 0;
@@ -279,8 +290,31 @@ function applySceneRoofs(dungeon, spec = {}) {
     }));
     const patch = new Map(), supportKeys = [], supportCaps = new Map();
     const support = (x, y, wallRepair = false) => {
-      const key = `${x},${y}`, c = dungeon.cells[key];
+      let key = `${x},${y}`, c = dungeon.cells[key];
       if (!c || c.exit || c.door || c.interactable) return false;
+      // Keep structural roof supports out of the main approach center aisle / sightline:
+      // shift a would-be aisle support to the nearest safe floor cell outside the aisle, else skip it.
+      if (approachAisle && approachAisle.has(key) && c.architectureRole !== 'roof-support' && c.tile !== 'wall' && c.tile !== 'torch') {
+        let shifted = null;
+        for (let r = 1; r <= 2 && !shifted; r++) {
+          const ring = [];
+          for (let oy = -r; oy <= r; oy++) for (let ox = -r; ox <= r; ox++) {
+            if (Math.max(Math.abs(ox), Math.abs(oy)) !== r) continue;
+            ring.push([ox, oy]);
+          }
+          ring.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
+          for (const [ox, oy] of ring) {
+            const nk = (x + ox) + ',' + (y + oy), nc = dungeon.cells[nk];
+            if (!nc || approachAisle.has(nk) || patch.has(nk) || nc.tile !== 'floor' || nc.feature || nc.navigationReserved ||
+                nc.door || nc.exit || nc.complexExit || nc.interactable || nc.puzzleFixture) continue;
+            if (Math.hypot(x + ox - dungeon.start.x, y + oy - dungeon.start.y) <= 2) continue;
+            shifted = { key: nk, cell: nc, x: x + ox, y: y + oy }; break;
+          }
+        }
+        aisleSupportShifts.push({ from: key, to: shifted ? shifted.key : null });
+        if (!shifted) return false;
+        x = shifted.x; y = shifted.y; key = shifted.key; c = shifted.cell;
+      }
       if (c.architectureRole === 'roof-support' && c.structureHeight && c.ceilHeight >= spring) {
         // Adjacent shrine and nave bays can share an already-grounded column.
         patch.set(key, c);
@@ -535,7 +569,8 @@ function applySceneRoofs(dungeon, spec = {}) {
         !coveragePlan.open.some(z => inside(z, x, y))) covered++;
   }
   const coverageRatio = coveragePlan?.eligible ? covered / coveragePlan.eligible : 0;
-  return (dungeon.sceneRoof = { version: VERSION, status: bays.length ? 'built' : 'skipped', style,
+  return (dungeon.sceneRoof = {
+    approachAisleSupportShifts: aisleSupportShifts, version: VERSION, status: bays.length ? 'built' : 'skipped', style,
     idiom, columnOrder: order, coveredCells: count, bays, rejected, parts: parts.length, skyDefault: true,
     dimensions, gateways, rejectedGateways, facadeParts,
     roofEvidence: declaredStyle ? roofStyle({ source: { description: spec.source?.description } }) ? 'description' : 'room-name' :

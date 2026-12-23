@@ -62,9 +62,11 @@ function rememberDialogue(state, population, rows, source = 'turn-dialogue', bro
   if (population) rememberProfiles(state, Object.values(population.actors || {}).map(actor => actor.profile).filter(Boolean), broadcast);
   for (const row of rows || []) {
     if (!context.audible.includes(row.speaker)) continue;
+    const recipient=row.recipient==='PC'?'PC':context.audible.includes(row.recipient)&&row.recipient!==row.speaker?row.recipient:null;
+    const addressed=recipient==='PC'?context.pc:recipient;
     for (const [i, text] of M.chunks(row.line).entries()) records.push({ ...origin,
       id: `speech:${origin.roomKey}:${origin.turn}:${M.hash(row.speaker + text)}:${i}`, kind: 'dialogue', authority: 'statement',
-      source, speaker: row.speaker, text, actors: [row.speaker], witnesses: context.witnesses });
+      source, speaker: row.speaker, ...(recipient?{recipient}:{}), text, actors: addressed?[row.speaker,addressed]:[row.speaker], witnesses: context.witnesses });
   }
   return add(state, records, broadcast);
 }
@@ -339,7 +341,7 @@ function dialogueContext(state, characters, query, maxChars) {
       if (ids.has(record.id) || texts.has(record.text)) continue;
       const excerpt = small ? I.splitSpeech(record.text, 220, 44).find(text => keywords.some(word => text.toLowerCase().includes(word))) || record.text : record.text;
       const compact = { id: record.id, roomKey: record.roomKey, kind: record.kind, authority: record.authority,
-        turn: record.turn, ...(record.speaker ? { speaker: record.speaker } : {}),
+        turn: record.turn, ...(record.speaker ? { speaker: record.speaker } : {}), ...(record.recipient?{recipient:record.recipient}:{}),
         ...(recent.some(item => item.id === record.id) || outcomes.some(item => item.id === record.id) ? { recent: true } : {}),
         excerpt: '' };
       const available = perActor - JSON.stringify(row).length - JSON.stringify(compact).length - 1;

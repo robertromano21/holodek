@@ -96,6 +96,82 @@ Schema scaffold (replace generic prose and names with the room's story; you may 
 sequence and harmonics: order is a permutation of ALL ids, suffix button/chime, options engine-supplied. channels and interlock: suffix lever, initial/goal 0=closed,1=open; interlock additionally needs couplings: one array per control listing ALL control ids toggled by that lever, including itself. Supply a reachable goal, not a contradictory linkage. alignment: suffix dial, three distinct image options. sliding: suffix block, three track positions (e.g. Near/Middle/Far); not free room-wide movement. balance: suffix weight; indexes 0,1,2 correspond to count of reusable stones; target is SUM of goals, initial SUM must differ. All nonordered controls use valid indexes and start unsolved. Custom glyphs are optional {name,pixels:[seven strings of seven binary digits]}; use for new named symbols, not built-in symbols. IDs match [a-z][a-z0-9_]{0,23}. Labels unique, plain words ending with kind's suffix. Marks unique. No coordinates: safe placement and solvability are engine-verified. Keep every clue visual/readable and action grammar literal.
 FINAL SCHEMA CHECK BEFORE ANSWERING: Nonempty title, context and lore. roomArt requires label, description, motifs; pigments is one string. Exact toolbox enums; solvable controls.${require('./worldFlags').on('STATUE_VARIETY')?'\nSTATUES: deity aspect "dragon" (engine-varied) or "avatar" (Greco-Roman human form, deity weapon); mix both.':''}${require('./mythSelector').promptBlock(seed, geoKey, mythCounts, runId)}`;
 }
+function qwenParameters(brief) {
+  const tools = Puzzles.toolbox(), mechanic = tools.mechanics[brief.kind];
+  const positions = Array.from({ length: mechanic.positions }, (_, i) => i);
+  const str = () => ({ type: String, minLength: 1 });
+  const controls = {
+    id: str(), label: str(), mark: str(),
+    options: { type: [str()], minItems: mechanic.positions, maxItems: mechanic.positions },
+    initial: { type: Number, enum: mechanic.ordered ? [0] : positions },
+    goal: { type: Number, enum: mechanic.ordered ? [1] : positions }
+  };
+  const out = {
+    kind: Contracts.choice([brief.kind]),
+    moduleKit: Contracts.choice([brief.moduleKit]),
+    title: str(), context: str(), lore: str(),
+    controls: { type: Contracts.list(controls), minItems: brief.controls.length, maxItems: brief.controls.length },
+    order: { type: [str()], minItems: mechanic.ordered ? brief.controls.length : 0, maxItems: mechanic.ordered ? brief.controls.length : 0 },
+    arrangement: Contracts.choice(tools.arrangements),
+    clueStyle: Contracts.choice(tools.clueStyles),
+    material: Contracts.choice(tools.materials),
+    outputLabel: str(), storyLead: str(),
+    readables: { type: Contracts.list({
+      kind: Contracts.choice(['book', 'scroll']), name: str(), title: str(), backstory: str(),
+      role: Contracts.choice(['mechanism_clue', 'lore']),
+      chapters: { type: Contracts.list({ title: str(), text: str() }), minItems: 1, maxItems: 1 }
+    }), minItems: 1, maxItems: 1 }
+  };
+  if (brief.kind === 'interlock') {
+    out.couplings = { type: [{ type: [str()], minItems: 1, maxItems: brief.controls.length }], minItems: brief.controls.length, maxItems: brief.controls.length };
+  }
+  return out;
+}
+function qwenDesignPrompt(context, brief, direction) {
+  const tools = Puzzles.toolbox(), mechanic = tools.mechanics[brief.kind];
+  return [
+    'Design a solvable physical puzzle mechanism for room: ' + (context.roomName || 'Unknown') + '.',
+    'Room description: ' + String(context.roomDescription || context.description || '').slice(0, 600),
+    'Fixed engine kind: ' + brief.kind + ', moduleKit: ' + brief.moduleKit + ', exact control count: ' + brief.controls.length + '.',
+    'Every control id must be lowercase snake_case (e.g. north_lever). Every control label must end with space + ' + mechanic.suffix + ' (no <> or newlines).',
+    'Each control has exactly ' + mechanic.positions + ' option strings, initial/goal integers (initial != goal for at least one control).',
+    mechanic.ordered ? 'order must be a permutation of all control ids.' : 'order must be an empty array [].',
+    brief.kind === 'interlock' ? 'couplings must have ' + brief.controls.length + ' arrays (one per control), each listing control ids toggled by that control (include its own id) so the goal state is reachable from initial.' : '',
+    'Include 1 readable (role: mechanism_clue) whose chapter text clearly explains the marks and solution without breaking setting tone.',
+    'Stage the gate/receiver, clue plaque/relief, and controls together at the room\'s shared approach threshold so the player can see and reach them from the main approach.',
+    'Structural seed (replace names/lore with original room fiction): ' + JSON.stringify({ controls: brief.controls, order: brief.order, couplings: brief.couplings, arrangement: brief.arrangement, material: brief.material }),
+    direction ? String(direction).slice(0, 300) : ''
+  ].filter(Boolean).join('\n');
+}
+// Qwen often returns readable names such as 'Guardian Inscription' (capitals, no kind word) or lore with
+// line breaks; the engine requires lowercase names containing the kind word and single-line lore.
+function normalizeQwenReadables(rows) {
+  if (!Array.isArray(rows)) return rows;
+  const kinds = ['book', 'spellbook', 'scroll', 'map'];
+  const words = { book: /\b(?:book|tome|codex|ledger|journal|chronicle)\b/, spellbook: /\b(?:spellbook|grimoire)\b/, scroll: /\bscroll\b/, map: /\bmap\b/ };
+  const add = { book: 'book', spellbook: 'spellbook', scroll: 'scroll', map: 'map' };
+  const line = v => typeof v === 'string' ? v.replace(/[<>\r\n]+/g, ' ').replace(/\s+/g, ' ').trim() : v;
+  const used = new Set();
+  return rows.map((r, i) => {
+    if (!r || typeof r !== 'object') return r;
+    const out = { ...r };
+    const kind = kinds.includes(out.kind) ? out.kind : 'scroll';
+    out.kind = kind;
+    let name = String(out.name || '').toLowerCase().replace(/[^a-z '-]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^[^a-z]+/, '');
+    if (!name) name = 'inscribed';
+    if (!words[kind].test(name)) name = (name + ' ' + add[kind]).trim();
+    if (!/^[a-z][a-z '-]+$/.test(name)) name = 'inscribed ' + add[kind];
+    let unique = name, n = 2;
+    while (used.has(unique)) unique = name + ' ' + 'abcdefghijklmnopqrstuvwxyz'[n++];
+    used.add(unique);
+    out.name = unique.slice(0, 65).trim();
+    if (typeof out.title === 'string') out.title = line(out.title);
+    if (typeof out.backstory === 'string') out.backstory = line(out.backstory);
+    if (!['lore', 'mechanism_clue', 'route_notes', 'spell_reference'].includes(out.role)) out.role = 'mechanism_clue';
+    if (Array.isArray(out.chapters)) out.chapters = out.chapters.map(c => c && typeof c === 'object' ? { ...c, title: line(c.title), text: line(c.text) } : c);
+    return out;
+  });
+}
 async function generateDesign($, context) { return Policy.scope(() => generateDesignScoped($, context)); }
 async function generateDesignScoped($, context) {
   $.model = 'gpt-4.1-mini'; $.temperature = .85;
@@ -127,6 +203,31 @@ async function generateDesignScoped($, context) {
               glyphs: { min: 0, max: 2, batch: 1 }, figures: { min: 0, max: 3, batch: 1 }, chapters: { min: 1, max: 3, batch: 1 } } } });
         if (!planned.value) throw planned.error || Error('Local mechanism chain returned no accepted design.');
         response = { content: planned.response };
+      } else if (require('./gameModels').isQwen35Model(require('./gameModels').snapshot().id) || require('./gameModels').snapshot().id === 'minicpm5-2b') {
+        const Runtime = require('./gameRetort');
+        const planned = await Runtime.run(Runtime.retort(async agent => {
+          await agent.system('Design a solvable physical puzzle mechanism for this dungeon room. Preserve the fixed engine kind, moduleKit, and exact control count. Make every mark, option, and readable clue unambiguously convey the solution. Return ONLY valid JSON matching the schema.');
+          await agent.user(qwenDesignPrompt(context, brief, direction));
+          if (failure) await agent.user('The previous design was rejected: ' + failure + '. Return a corrected complete design.');
+          return Contracts.request(agent, { component: 'physical-puzzle', context: { geoKey: context.geoKey },
+            budget, parameters: qwenParameters(brief), delegated: true });
+        }), null, { shouldSaveToLog: false });
+        if (!planned.value) throw planned.error;
+        const suffix = Puzzles.toolbox().mechanics[brief.kind].suffix;
+        const stripBad = v => String(v || "").trim().replace(/[<>\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+        const controls = Array.isArray(planned.value.controls) ? planned.value.controls.map((c, idx) => {
+          const id = String(c.id || "control_" + idx).trim().toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^[^a-z]+/, "c_").slice(0, 24);
+          let label = stripBad(c.label || ("Control " + (idx + 1)));
+          const sufTail = " " + String(suffix).toLowerCase();
+          while (label.toLowerCase().endsWith(sufTail)) label = label.slice(0, -sufTail.length).trim();
+          label = (label + " " + suffix).trim();
+          return { ...c, id, label, mark: stripBad(c.mark), options: (c.options || []).map(stripBad) };
+        }) : planned.value.controls;
+        const fixed = { ...planned.value, controls };
+        for (const f of ['title', 'context', 'lore', 'outputLabel', 'storyLead']) if (typeof fixed[f] === 'string') fixed[f] = stripBad(fixed[f]);
+        if (Array.isArray(fixed.readables)) fixed.readables = normalizeQwenReadables(fixed.readables);
+        const merged = { glyphs: [], roomArt: [], sculptures: [], shrines: [], inscriptions: [], ...fixed };
+        response = { content: JSON.stringify(merged) };
       } else {
         const planned = await Contracts.request($, { component: 'physical-puzzle', context: { geoKey: context.geoKey },
           budget, parameters: PuzzleContract.parameters(brief), maxTokens: 4200 });

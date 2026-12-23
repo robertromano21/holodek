@@ -7,6 +7,8 @@ const Lore = require('./underworldLore');
 const Policy = require('./generationPolicy');
 const Balance = require('./encounterBalance');
 const CotgAuthoring = require('./cotgPopulationAuthoring');
+const Grounding = require('./dialogueGrounding');
+const Profiles = require('../assets/characterProfiles');
 const { RetortMessage } = require('retort-js/dist/message');
 const BATCH_SIZE = 4;
 const NAME_LENGTH = 70;
@@ -41,7 +43,10 @@ async function generateInhabitantsScoped($, { roomName, roomDescription, geoKey,
   const starting = !encounter && geoKey === '0,0,0' && !rooms[geoKey]?.cityFloorContext;
   const venue=starting?null:rooms[geoKey]?.cityRoom?.venue||campaignSetting?.city?.venue;
   const market = !starting && !encounter && require('./serviceRoles').market(rooms[geoKey], campaignSetting);
-  const local = require('./graveMasterStoryPrompts').isHolodek1(), batchSize = local ? 1 : BATCH_SIZE;
+  const Models = require('./gameModels');
+  const qwen = Models.isQwen35Model(Models.snapshot().id);
+  const fineTuned = require('./graveMasterStoryPrompts').isHolodek1();
+  const local = fineTuned || qwen, batchSize = fineTuned ? 1 : BATCH_SIZE;
   const cotg = !require('./settingLayer').current() && rooms['0,0,0']?.setting?.kind !== 'homebrew';
   const catalogBound = !!encounter && !(cotg && encounter.cotgAuthorship && !encounter.identity);
   const floorProgram=rooms[geoKey]?.cityRoom?.floorProgram;
@@ -97,10 +102,10 @@ async function generateInhabitantsScoped($, { roomName, roomDescription, geoKey,
   const originalLore = $.messages?.find(message => message instanceof RetortMessage &&
     ['user', 'system'].includes(message.role) && message.content.startsWith('Instructions for the Grave Master:'));
   async function requestBatch(agent, batch, retryReason) {
-    const $ = agent, count = batch.length, slots = batch.map(slot=>({...slot}));
+    const $ = agent, count = batch.length, slots = batch.map(slot=>({...slot,creativeSuggestions:Grounding.angles(`${geoKey}:${roomName}`,slot.slot).slice(0,fineTuned?1:2)}));
     const usedNames = [...accepted.map(row => row.name), ...originalUsedNames];
-    const promptUsedNames=local?[...accepted.slice(-8).map(row=>row.name),...originalUsedNames.slice(-12)]:usedNames;
-    const promptAccepted=local?accepted.slice(-3):accepted;
+    const promptUsedNames=local?[...accepted.slice(fineTuned?-4:-8).map(row=>row.name),...originalUsedNames.slice(fineTuned?-6:-12)]:usedNames;
+    const promptAccepted=local?accepted.slice(fineTuned?-1:-3).map(row=>fineTuned?{name:row.name,race:row.race,job:row.job,slot:row.slot}:row):accepted;
     const reservedNames=[...partyNames,...usedNames];
     for(const slot of slots){
       if(encounter?.identity)continue;
@@ -121,9 +126,10 @@ async function generateInhabitantsScoped($, { roomName, roomDescription, geoKey,
     $.model = 'gpt-4.1-mini';
     $.temperature = 0.85;
     if(cotg&&!encounter?.identity){
-      await $.user`${CotgAuthoring.foundation(roomName)}`;
+      await $.user`${CotgAuthoring.foundation(roomName,{resident:true})}`;
       if(slots.some(slot=>slot.cotgAuthorship))await $.user`${CotgAuthoring.guidance(slots)}`;
     }
+    if (!fineTuned) await $.user`${require('./holodekRoomWork').creativeGuidance('resident')}`;
     const encounterGuidance = Balance.guidance(slots, accepted);
     if (encounterGuidance) await $.user(encounterGuidance);
     if(budget)await $.user('SAVED ENCOUNTER DISPOSITIONS: '+JSON.stringify({profile:budget.profile,groups:budget.groups})+
@@ -136,10 +142,15 @@ async function generateInhabitantsScoped($, { roomName, roomDescription, geoKey,
       'ENGINE-BOUND SERVICE ROLE: slot.serviceRole is fixed. shop=exchange operator, temple=healer through this world\'s established powers or technology. No invented transactions.':
       'ENGINE-BOUND SERVICE ROLE: '+JSON.stringify(slots.filter(s => s.serviceRole))+'. Author each operator as an individual with a distinct history, job and voice who works at the actual venue: shop means an exchange operator; temple means a healer described through this world\'s technology or established powers. Preserve their fixed allegiance. The engine supplies stock, prices and currency separately; do not invent transactions. Other residents need not be merchants.');
     const populationSetting=local&&venue?{...campaignSetting,city:{name:campaignSetting?.city?.name,districtName:campaignSetting?.city?.districtName,establishmentType:venue.type}}:campaignSetting;
-    if (require('./settingLayer').current()) await $.user(require('./homebrewStoryPrompts').population({ roomName, roomDescription, campaignSetting:populationSetting,
+    // A resident's agenda is authored from the room's function and the world,
+    // without letting a long literary landscape become their speaking voice.
+    const physical=rooms[geoKey]?.environmentIntent?.physicalDescription||rooms[geoKey]?.sceneSpec?.architecture;
+    const prose=String(roomDescription||'');
+    const placeReference=String(physical||(prose.length<=250?prose:local?'Use the named place, its indoor/outdoor status and the regional or venue facts.':prose)).slice(0,local?520:1200);
+    if (require('./settingLayer').current()) await $.user(require('./homebrewStoryPrompts').population({ roomName, roomDescription:placeReference, campaignSetting:populationSetting,
       slots, quest, questSeed, encounter, partyNames, usedNames:promptUsedNames, accepted:promptAccepted, starting, hostileTemple, homeSites,
       recent: require('./inhabitantVariety').brief(rooms, geoKey, { includeCurrent: !!encounter }) }));
-    else if (local) await $.user(require('./holodekPopulationPrompt').prompt({ roomName, roomDescription, indoor, campaignSetting,
+    else if (local) await $.user(require('./holodekPopulationPrompt').prompt({ roomName, roomDescription:placeReference, indoor, campaignSetting,
       slots, quest, questSeed, encounter, partyNames, usedNames:promptUsedNames, accepted:promptAccepted, starting, hostileTemple, homeSites,
       recent: require('./inhabitantVariety').brief(rooms, geoKey, { includeCurrent: !!encounter }) }));
     else {
@@ -148,7 +159,7 @@ ${Lore.GUIDANCE}
 ${require('./cityCompletion').populationGuidance(campaignSetting)}
 ${require('./planarPortals').describe(campaignSetting?.planarRealm)}
 ${encounter ? `SUPPLEMENTAL RANDOM ENCOUNTER, not the regular cast: ${encounter.theme || 'Choose a coherent local encounter theme that contrasts with the existing residents.'}. ${encounter.required||encounter.identity?'Author exactly the requested individuals; this selected encounter cannot be skipped.':`You may decline by returning skip:true and inhabitants:[]. Otherwise skip:false and exactly ${count} individuals.`} ${catalogBound?`Choose race ONLY from the exact catalog enum. Creature metadata (data): ${JSON.stringify(encounter.catalog || [])}. Use each selected creature's description to derive suitable anatomy, intelligence, behavior, history, personality, voice, motivations and activities.`:'Author races and custom classes through the original CotG foundation and this group\'s secondary-influence plan; no fixed race enum applies.'} A beast can express itself through calls or simple impressions, not an incongruous learned biography; an intelligent native can have culture and personal stakes. Do not assign every creature its stereotype or invent SRD special mechanics: petrification, domination, teleporting and other catalog traits are descriptive unless supported by existing engine spells. This is an extra small local encounter, never a replacement quest cast or a raid on the whole level.` : ''}
-Room: ${roomName}. Description: ${roomDescription}. Current quest: ${quest || 'None'}.
+Room: ${roomName}. Physical setting reference: ${placeReference}. Current quest: ${quest || 'None'}.
 These are fantasy races for an intelligent or unintelligent animal, monster, spirit or other NPC including ordinary residents from the underworld plane, Tartarus, a vast wasteland with a yellowish sky and vast mountains, consumed by hellish sandstorms and other winds, dark magics, ferocious monsters, dragons (celestial and otherwise) high magical beings and other entities of pure energy and form, angels, powerful demons, never gods or goddesses. The engine alone stages persistent divine visitors; do not use names or aliases from this reserved pantheon: ${Pantheon.names.join(', ')}. Arithus never appears outside the final throne-room encounter.
 Regional community facts (read-only): ${JSON.stringify(campaignSetting || {})}. These are BACKGROUND, not a script for every individual's occupation or worry. Respect actual ecology, institutions and allegiances while inventing distinct local lives and interests. Regional trades are possibilities, not a closed profession list; a regional pressure is not every room's scenario. Residents of a settled place are not automatically enemies; the engine's allegiance slots below are authoritative. Never invent a payable contract, money, shop inventory or quest outcome; the engine supplies these separately.
 ${campaignSetting?.planarRealm ? 'This plane has its own native creatures, local factions and cosmology from PLANAR-REALM. Do not turn its hostiles into automatic Arithus servants or give unaware natives knowledge of the underworld war. New local gods are background beliefs, not spawned residents. Choose individuals from this plane\'s saved population concept.' : `When the faction is explicitly Hostile, its non-service guards and cult members follow ${campaignSetting?.hostilePatron || 'Arithus'}. Use that evil patron for their oaths, symbols and loyalties, rather than making them servants of an unrelated benevolent god. The three neutral slots remain neutral regardless of occupation; they need not be workers or business owners. A friendly slot in such territory may be a dissident. In peaceful communities, hostiles are outside threats, not the government. Temples follow the saved religion patron; do not invent another patron or physically summon one.`}
@@ -164,8 +175,8 @@ ${village ? `This is a settled community: a majority must be Neutral, with optio
 Neutrals have work or business of their own, tolerate looting and stand aside during combat. Friendlies help the party against hostiles; only recruited companions follow the player. Hostiles guard, patrol or hunt locally and threaten intruders, not the entire level at once.
 Invent occupations and ways of life from this particular place, each individual's nature, interests, relationships and history, not a fixed list of trades. Sacred architecture does not require maintenance workers; open country does not require resource disputes. Use the quest as context without inventing quest completion, new keys, rewards, exits or facts the speaker cannot know.
 ${questSeed ? 'Slot 0 is the single NEUTRAL or FRIENDLY quest contact near the arrival path. For this slot only, you may include "allegiance":"Friendly" if their role calls for an ally; otherwise they remain Neutral. Their first greeting introduces the EXISTING quest trouble and invites the player to ask about it. Explain a useful next lead supported by the given quest; do not invent prerequisites, rewards, keys, a new boss or completed tasks.' : 'No quest is being newly introduced here. Residents continue their own activities; do not stage an automatic quest-giver welcoming committee.'}
-Nearby hostiles confront intruders with threatening, scornful trash talk in their own distinct voices. A warning or taunt is dialogue, not an automatic attack or a combat outcome.
-Provide exactly three nonempty dialogue remarks per individual. Let each remark use the words it needs to convey its greeting, threat, personal detail or existing quest lead clearly; there is no word-count limit. No combat stats, items, geometry, markdown or extra prose.`;
+Nearby hostiles confront intruders in their own distinct voices, with intimidating trash talk, contempt, territorial warning or another response that reveals why they care. A warning or taunt is dialogue, not an automatic attack or a combat outcome.
+Before dialogue, use concern to develop a specific subject on this individual's mind today; freely choose a desire, opinion, problem, pleasure, choice or tie. Each slot's creativeSuggestions are possibilities only; choose them, combine them or invent better ones. A sensation alone is scenery; show what the individual values or what choice or opinion it informs. Provide exactly three nonempty, distinct dialogue remarks: a first greeting or threat, an aspect of the speaker's own life here and another personal observation, opinion or emotion. Use the words the speaker needs; there is no word-count limit. A local remark should reveal the individual, not restate room prose. No combat stats, items, geometry, markdown or extra prose.`;
     await $.user`Population contract: return exactly ${count} inhabitants with slot IDs ${slots.map(s => s.slot).join(', ')}, each used once, no extra residents or duplicate slots.${encounter ? ' Only skip:true may return an empty inhabitants array.' : ''}
 Each individual needs a UNIQUE short history and personality that suit their race, occupation and allegiance. Write as much relevant personal history as needed; there is no history word-count limit. Connect it to a personal relationship, choice, regret or achievement, not an identical death story for everyone. Native creatures need not have been human or mortal. These are character background memories, not completed campaign events, current inventory, puzzle answers or privileged knowledge about the party.`;
     const Variety = require('./inhabitantVariety');
@@ -178,7 +189,7 @@ Each individual needs a UNIQUE short history and personality that suit their rac
       if(require('./settingLayer').current())await $.user`${GeneratedNames.instructions}`;
       if(slots.some(s=>s.nameSuggestion))await $.user`OPTIONAL PROCEDURAL NAME SUGGESTIONS: ${JSON.stringify(slots.filter(s=>s.nameSuggestion).map(s=>({slot:s.slot,name:s.nameSuggestion})))}. You may use or improve these unused names for NEW random individuals. They do not replace fixed quest contacts, saved identities, species names or the cultivated campaign cast. Author each individual's own history, personality and voice; no prefab biography is implied.`;
     }
-    if (!local) await $.user`This is one bounded batch of a ${totalCount}-resident population. Return ONLY slot IDs ${slots.map(s => s.slot).join(', ')}; do not restart numbering or generate other batches. Previously accepted residents (read-only, never repeat or replace): ${JSON.stringify(accepted.map(row => ({ slot: row.slot, name: row.name, race: row.race, job: row.job, allegiance: row.allegiance, encounterId: row.encounterId })))}.`;
+    if (!local) await $.user`This is one bounded batch of a ${totalCount}-resident population. Return ONLY slot IDs ${slots.map(s => s.slot).join(', ')}; do not restart numbering or generate other batches. Previously accepted residents (read-only, never repeat or replace): ${JSON.stringify(accepted.map(row => ({ slot: row.slot, name: row.name, race: row.race, job: row.job, allegiance: row.allegiance, encounterId: row.encounterId, motivation: row.motivation?.slice(0,120), voice: row.voice?.slice(0,80) })))}. Give the new people independent concerns and recognizable voices even where their work overlaps.`;
     if (majorityBudgets.length) await $.user`Whole-population majority budget for ONLY this batch: ${majorityBudgets.map(budget => `at least ${budget.minimum} of these ${count} residents must be ${budget.label}`).join('; ')}. This is the minimum needed to keep the original room-wide majority achievable after the remaining batches, not a new fixed role or allegiance for any slot. Keep all starting-temple, evil-temple and quest-contact protections. Previously accepted residents cannot be replaced.`;
     if (retryReason) await $.user`The previous attempt for ONLY slots ${slots.map(s => s.slot).join(', ')} timed out before a valid batch was accepted. Retry only this batch from this fresh conversation within its remaining recovery budget. Reason: ${retryReason}. Preserve every original world, race, allegiance and quest rule. Do not regenerate the ${accepted.length} already accepted residents or invent fallback NPCs.`;
     if(slots.some(s=>s.regionalIdentity))await $.user(require('./livingRegion').slotGuidance(slots));
@@ -190,6 +201,7 @@ Each individual needs a UNIQUE short history and personality that suit their rac
         race: catalogBound ? Contracts.choice(encounter.races) : Contracts.nonblankText(undefined, 'A concise race or species name only. Put ancestry and personal details in history, not race.'), class: Contracts.nonblankText(80), combatRole: Contracts.choice(['Warrior', 'Spellcaster']),
         combatArchetype: Contracts.choice(SpellRules.archetypes), spellPreferences: [String],
         job: Contracts.nonblankText(70), activity: Contracts.nonblankText(140), personality: Contracts.nonblankText(220), voice: Contracts.nonblankText(140),
+        concern:{...Contracts.nonblankText(undefined,'A specific personal concern before dialogue. No invented quest, present actor or completed action.'),optional:true},
         history: Contracts.nonblankText(), motivation: Contracts.nonblankText(), routine: Contracts.choice(['guard', 'patrol', 'work', 'forage', 'wander', 'rest']),
         dialogue: { type: [Contracts.nonblankText()], minItems: 3, maxItems: 3 }, allegiance: Contracts.choice(encounter?.allegiance?[encounter.allegiance]:['Friendly', 'Neutral', 'Hostile']),
         encounterId: Contracts.nonblankText(40), homeSite: Contracts.choice(homeSites) }), minItems: encounter && !encounter.required ? 0 : count, maxItems: count } },
@@ -213,7 +225,9 @@ Each individual needs a UNIQUE short history and personality that suit their rac
           const regionalProblem = require('./livingRegion').slotProblem(slot, row);
           if (regionalProblem) throw Error(regionalProblem);
           for (const field of ['race', 'class', 'job', 'activity', 'personality', 'voice', 'history', 'motivation'])
-            if (typeof row[field] !== 'string' || !row[field].trim()) throw Error(`Slot ${row.slot}.${field} must be nonempty text.`);
+            if (typeof row[field] !== 'string' || !row[field].trim() ||
+              /\[(?:CHILDREN-OF-THE-GRAVE|CAMPAIGN-SETTING|ENVIRONMENT-INTENT)\]|^(?:ADJUDICATION WORK ORDER|OUTPUT SCHEMA|SYSTEM PROMPT)/i.test(row[field]))
+              throw Error(`Slot ${row.slot}.${field} must be nonempty authored text.`);
           if (!Array.isArray(row.dialogue) || row.dialogue.length !== 3 || row.dialogue.some(line =>
             typeof line !== 'string' || !line.trim()))
             throw Error(`Slot ${row.slot}.dialogue requires three nonempty remarks; received ${Array.isArray(row.dialogue) ? row.dialogue.length + ' entries' : typeof row.dialogue}. Author 3 separate nonblank entries, not one combined remark.`);
@@ -246,16 +260,23 @@ Each individual needs a UNIQUE short history and personality that suit their rac
         for (const slot of slots) {
           const row = bySlot.get(slot.slot);
           const group = Balance.constraint(slot, [...accepted, ...descriptors]);
-          if (group.allegiance && row.allegiance && row.allegiance !== group.allegiance)
-            throw Error(`Slot ${slot.slot} must preserve its routine cohort allegiance: ${group.allegiance}.`);
-          if (slot.peaceful && row.allegiance === 'Hostile') throw Error(`Slot ${slot.slot} is a peaceful resident, not an unrelated solo hostile.`);
+          if (group.allegiance && row.allegiance && row.allegiance !== group.allegiance) {
+            if (!qwen) throw Error(`Slot ${slot.slot} must preserve its routine cohort allegiance: ${group.allegiance}.`);
+            row.allegiance = group.allegiance;
+          }
+          if (slot.peaceful && row.allegiance === 'Hostile') {
+            if (!qwen) throw Error(`Slot ${slot.slot} is a peaceful resident, not an unrelated solo hostile.`);
+            row.allegiance = 'Neutral';
+          }
           const fixed = starting || hostileTemple || !encounter && slot.slot < 3;
           const allegiance = !hostileTemple && questSeed && slot.slot === 0 && row.allegiance === 'Friendly' ? 'Friendly' :
             group.allegiance || (fixed ? slot.allegiance : row.allegiance || (slot.peaceful ? 'Neutral' : slot.allegiance));
-          descriptors.push({ ...row, ...slot, encounterId: slot.serviceRole ? slot.encounterId : group.encounterId ||
+          const concern=typeof row.concern==='string'&&!/\[\[|\]\]|^\s*(?:OUTPUT SCHEMA|SYSTEM PROMPT)/i.test(row.concern)?row.concern.trim():'';
+          const motivation=concern&&!row.motivation.toLowerCase().includes(concern.toLowerCase())?`${concern} ${row.motivation}`:row.motivation;
+          descriptors.push({ ...row, ...slot, motivation, encounterId: slot.serviceRole ? slot.encounterId : group.encounterId ||
             (slot.cohort ? `${slot.cohort}:${row.encounterId || slot.encounterId}` : row.encounterId || slot.encounterId),
             homeSite: group.homeSite || row.homeSite || 'commons', allegiance, state: allegiance, profile: { name: row.name,
-            personality: row.personality, voice: row.voice, history: row.history, motivation: row.motivation, source: 'llm' } });
+            personality: row.personality, voice: row.voice, history: row.history, motivation, source: 'llm' } });
         }
         for (const budget of majorityBudgets) if (descriptors.filter(budget.qualifies).length < budget.minimum)
           throw Error(`This batch needs at least ${budget.minimum} ${budget.label} residents to preserve a majority of ${budget.label} residents in the complete population.`);
@@ -294,6 +315,21 @@ Each individual needs a UNIQUE short history and personality that suit their rac
     throw new Error(`Inhabitant generation failed in ${roomName}: ${error.message}`, { cause: error });
   }
   const normalized = Inhabitants.normalizeDescriptors(descriptors, { limit: starting ? 4 : budget ? count : indoor ? Math.max(10,routineResidents) : 20, starting, excluded: partyNames });
+  // Repair the creative source before any greeting is installed in the room.
+  // This is a separate positive authoring task, independent of room prose;
+  // healthy casts need no additional inference.
+  const weakVoices=normalized.filter(Profiles.needsPersonalTopics);
+  if(weakVoices.length){
+    const cards=await Grounding.authorTopics($,weakVoices,{geoKey});
+    for(const card of cards){
+      const actor=normalized.find(row=>row.name===card.speaker);if(!actor)continue;
+      const voice=actor.voice===actor.name?actor.personality:actor.voice;
+      actor.voice=voice;actor.profile=Profiles.create(actor,geoKey,{...actor.profile,voice,conversationTopics:card.conversationTopics});
+      const retainFirst=actor.allegiance==='Hostile'||questSeed&&actor===normalized[0];
+      const original=actor.dialogue.filter((line,index)=>retainFirst&&index===0||!Profiles.atmosphericRemark(line));
+      actor.dialogue=[...new Set([...(retainFirst?original.slice(0,1):[]),...card.lines,...original])].slice(0,3);
+    }
+  }
   const characters = [], equipment = [];
   for (const descriptor of normalized) {
     const level = rules.level(descriptor), hp = Array.from({ length: level }, () => rules.random(1, SpellRules.nativeHp[descriptor.combatArchetype] + 1)).reduce((a,b) => a+b, 0);

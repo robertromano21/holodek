@@ -2,6 +2,9 @@
 const fs = require('node:fs'), path = require('node:path');
 const { Worker } = require('node:worker_threads');
 const { EventEmitter } = require('node:events');
+function isLocalModel(models, id) {
+  return !!(models.current?.()?.local || models.catalog?.find(row => row.id === id)?.local);
+}
 function create({ file = path.join(__dirname, '../.retort-data/room-helpers/config.json'),
   spawn = data => new Worker(path.join(__dirname, 'roomBuildWorker.js'), {
     workerData: data, stdout: true, stderr: true, resourceLimits: { maxOldGenerationSizeMb: 768 }
@@ -23,7 +26,9 @@ function create({ file = path.join(__dirname, '../.retort-data/room-helpers/conf
   }
   function pump() {
     while (active.size < 3 && queue.length) {
-      const entry = queue.shift(); if (entry.stopped) continue;
+      const index = queue.findIndex(entry => !entry.stopped && (!entry.local || ![...active].some(row => row.local)));
+      if (index < 0) return;
+      const [entry] = queue.splice(index, 1);
       active.add(entry);
       const finish = () => { active.delete(entry); setImmediate(pump); };
       try {
@@ -36,7 +41,8 @@ function create({ file = path.join(__dirname, '../.retort-data/room-helpers/conf
     }
   }
   function local(job, snapshot) {
-    const emitter = new EventEmitter(), entry = { data: { job, snapshot }, emitter, stopped: false };
+    const emitter = new EventEmitter(), entry = { data: { job, snapshot }, emitter, stopped: false,
+      local: isLocalModel(require('./gameModels'), job.model) };
     emitter.terminate = async () => {
       entry.stopped = true;
       const index = queue.indexOf(entry); if (index >= 0) queue.splice(index, 1);
@@ -55,4 +61,4 @@ function policy(website) {
   const remote = website?.view?.().remoteBuild ?? website?.remoteBuildEnabled?.();
   return { enabled: website?.backgroundEnabled?.() === true, location: remote ? 'website' : 'local', revision: 0 };
 }
-module.exports = { create, service, policy };
+module.exports = { create, service, policy, isLocalModel };

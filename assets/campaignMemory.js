@@ -52,6 +52,7 @@
       at: Number.isFinite(raw.at) && raw.at >= 0 ? raw.at : 0, taskBinding: clean(raw.taskBinding, 160),
       evidenceIds: names(raw.evidenceIds).slice(0, 8) };
     if (clean(raw.topic)) record.topic = clean(raw.topic);
+    if (clean(raw.recipient)) record.recipient = clean(raw.recipient);
     if (raw.excerpted === true) record.excerpted = true;
     if (raw.profile && typeof raw.profile === 'object') record.profile = {
       personality: clean(raw.profile.personality), voice: clean(raw.profile.voice),

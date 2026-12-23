@@ -3,9 +3,9 @@ const { unit } = require('./encounterPolicy');
 const Ecology = require('./settingEcology'), Catalog = require('../assets/monsterRaces');
 const UNRESTRICTED = .65, INFORMED = .35;
 
-function foundation(roomName) {
+function foundation(roomName, {resident=false}={}) {
   return `CHILDREN OF THE GRAVE: ORIGINAL CREATURE AUTHORING FOUNDATION.
-Generate a fantasy race and class for an intelligent or unintelligent animal, monster, spirit or other NPC in ${roomName} from the underworld plane, Tartarus, a vast wasteland with a yellowish sky and vast mountains, consumed by hellish sandstorms and other winds, dark magics, ferocious monsters, dragons (celestial and otherwise) high magical beings and other entities of pure energy and form, angels, powerful demons.
+Generate a fantasy race and class for an intelligent or unintelligent animal, monster, spirit or other NPC in ${roomName} from ${resident?'the inhabited underworld plane Tartarus, home to souls, monsters, dragons, spirits, angels, demons, magical entities and native peoples. Their everyday lives and cultures are individual; authorship is about the inhabitants rather than describing the landscape.':'the underworld plane, Tartarus, a vast wasteland with a yellowish sky and vast mountains, consumed by hellish sandstorms and other winds, dark magics, ferocious monsters, dragons (celestial and otherwise) high magical beings and other entities of pure energy and form, angels, powerful demons.'}
 Author race and custom class in JSON. CotG lore governs; references are inspiration, never a replacement setting or closed roster. Invent individual names and lives. Import no SRD mechanics. Saved planar identities and engine constraints remain authoritative.`;
 }
 

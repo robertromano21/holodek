@@ -35,6 +35,7 @@ function providerRetry(error) {
   const category = [error?.code,error?.type,error?.error?.code,error?.error?.type].join(' ');
   if (/quota|billing|credit.balance|spending.limit/i.test(category)) return false;
   if (status === 429 && /insufficient (?:quota|credits?|balance)|exhausted (?:quota|credits?)|credit balance|^quota$/i.test(error?.message || '')) return false;
+  if (/raise_exception|System message must be at the beginning|chat template|peg-native format/i.test(String(error?.message || ''))) return false;
   if (status == null) {
     // SDK connection errors expose the socket error on their cause, with no HTTP status.
     for (let cause = error, depth = 0; cause && depth < 5; cause = cause.cause, depth++) {
@@ -44,6 +45,8 @@ function providerRetry(error) {
   return status === 408 || status >= 500 && status <= 599 || status === 429;
 }
 const ownsTransport = () => !!owners.getStore();
+const currentOwner = () => owners.getStore()?.key || null;
+const currentAttempt = () => owners.getStore()?.used || 0;
 const withTransportOwner = (unit, work) => owners.run(unit, work);
 const backoff = attempt => new Promise(resolve => setTimeout(resolve, Math.min(4000, 500 * 2 ** (attempt - 1))));
 function recoverable(error, phase = 'validation') {
@@ -52,9 +55,9 @@ function recoverable(error, phase = 'validation') {
   const code = String(error?.code || ''), message = String(error?.message || '');
   if (/CANCEL|ABORT|REFUS|QUOTA|AUTH|STALE|CONTEXT_BUDGET|UNAVAILABLE|QUEUE_FULL/.test(code) ||
       error?.fatal === true || error?.name === 'AbortError' || [401, 403, 429].includes(error?.status) ||
-      /(?:provider|model|client)[^.!?]*(?:declined|refused|refusal|unavailable)|exhausted quota|invalid api key|ECONNREFUSED|ENOTFOUND|Connection error|no (?:OpenAI|xAI).*(?:client|key)|cancelled|canceled|stale (?:run|task)|unsupported.*schema|invalid.*schema/i.test(message)) return false;
+      /(?:provider|model|client)[^.!?]*(?:declined|refused|refusal|unavailable)|exhausted quota|invalid api key|ECONNREFUSED|ENOTFOUND|Connection error|no (?:OpenAI|xAI).*(?:client|key)|cancelled|canceled|stale (?:run|task)|unsupported.*schema|invalid.*schema|raise_exception|System message must be at the beginning/i.test(message)) return false;
   if (phase !== 'transport') return true;
   return ['PC_MODEL_EMPTY', 'MODEL_EMPTY_FINAL', 'MODEL_OUTPUT_LIMIT', 'PC_MODEL_OUTPUT_LIMIT', 'MODEL_SCHEMA'].includes(code) ||
     /structured|schema|function call|returned text/i.test(message);
 }
-module.exports = { RETRIES, ATTEMPTS, scope, budget, batches, claim, recoverable, providerRetry, ownsTransport, withTransportOwner, backoff };
+module.exports = { RETRIES, ATTEMPTS, scope, budget, batches, claim, recoverable, providerRetry, ownsTransport, currentOwner, currentAttempt, withTransportOwner, backoff };

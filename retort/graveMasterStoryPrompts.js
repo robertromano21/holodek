@@ -17,9 +17,10 @@ function settingOnce($) { // returns the block the first time per conversation o
   return '\n' + SHORT_SETTING;
 }
 function isHolodek1() { try { return require('./gameModels').snapshot().id === 'holodek-1'; } catch { return false; } }
+function isLocalPlay() { try { return !!require('./gameModels').profile('gpt-4.1-mini').local; } catch { return false; } }
 function appendOriginal($, { full = false, canonical = false } = {}) {
   if (!canonical && !cotgPlay()) { require('./homebrewStoryPrompts').appendOriginal($); return; }
-  if (!full && isHolodek1()) { $.user`${SHORT_GM}${settingOnce($)}`; return; }
+  if (!full && isLocalPlay()) { $.user`${SHORT_GM}${settingOnce($)}`; return; }
   $.user`${require('./underworldLore').GUIDANCE}`;
   $.user`Instructions for the Grave Master:
             
@@ -97,7 +98,7 @@ function appendStory($, { roomName, activeTask = null, questUpdate = '', current
       updatedGameConsole, sharedState, parseNpcPartyNamesFromConsole });
     return;
   }
-  if (!full && isHolodek1()) { // holodek-1 only: compact turn rules; relevant long sections are retrieved by holodekPromptRecall.
+  if (!full && isLocalPlay()) { // Local turn rules; relevant long sections are retrieved by holodekPromptRecall.
     let task = activeTask, party = '';
     try { if (!task && questJustSeeded) task = (sharedState.getCurrentTasks() || [])[sharedState.getCurrentTaskIndex()] || null; } catch {}
     try { party = (parseNpcPartyNamesFromConsole(updatedGameConsole) || []).join(', '); } catch {}
@@ -263,5 +264,5 @@ Write an interactive fiction adventure without using any *'s and let's play in C
 
 // holodek-1 only: retrieved long-prompt sections (see holodekPromptRecall.js).
 const injectRecall = ($, options) => require('./holodekPromptRecall').inject($, options);
-module.exports = { appendOriginal, appendStory, isHolodek1, SHORT_GM, SHORT_SETTING, settingOnce, cotgPlay, injectRecall };
+module.exports = { appendOriginal, appendStory, isHolodek1, isLocalPlay, SHORT_GM, SHORT_SETTING, settingOnce, cotgPlay, injectRecall };
 

@@ -446,3 +446,140 @@ test('room-image console and scenery clicks share the unlit viewer; disabled DAL
   assert.ok(viewer.includes('SurfaceArt.paint') && !viewer.includes('rendererWebGL'));
   assert.ok(!retort.includes('sanitizeImage') && !retort.includes('images/generations'));
 });
+
+test('grounded portrait harness gives every model a clear roofed room with actual architecture and three depth bands', async () => {
+  const target={geoKey:'0,0,0',name:'The Vault of the Vigil',description:'A roofed temple with paired columns, a high dome and inner threshold.',
+    builtVisuals:{ roofed:true,natural:false,architecture:'temple',roofStyle:'domed',roomShape:'round',columns:4,modules:['colonnade','rotunda'],
+      hasThreshold:true,hasDoor:true,windows:false,channel:false,lightShaft:true,ruined:true,breach:false,
+      stone:'#67585b',ground:'#302c30',highlight:'#c2ad8e',light:'#d0b476',lightSource:'sun',floorTreatment:'flagstone',
+      features:[{id:'feature_0',kind:'statue',label:'A deity statue',color:'#aabbcc'}],ornaments:[{kind:'fresco',surface:'wall',pigment:'#b58d4b'}]}};
+  const Models=require('../retort/gameModels'),previous=Models.current().id;
+  try{
+    for(const model of ['qwen3.5-2b','qwen3.5-4b','qwen3.5-9b','qwen3.5-hybrid','gpt-6-luna','grok-4.20-0309-non-reasoning']){
+      Models.restore(model);let calls=0;
+      const plan=await Service.generate({user(){},assistant:{generation:async options=>{
+        calls++;assert.ok(options.parameters.camera.enum.includes('rotunda'));
+        return {content:JSON.stringify({camera:'axial_nave',focus:'threshold',lightSide:'left',accent:'#b58d4b'})};
+      }}},target);
+      assert.equal(calls,1);assert.equal(plan.view,'interior');
+      assert.ok(plan.layers.some(l=>l.kind==='dome'));assert.ok(plan.layers.some(l=>l.kind==='arch'));
+      assert.ok(plan.layers.filter(l=>l.kind==='pillar').length>=4);
+      assert.deepEqual(new Set(plan.layers.map(l=>l.depth)),new Set(['far','mid','foreground']));
+      assert.ok(plan.layers.every(l=>!['pyramid_stepped','dunes','palm','statue','fresco'].includes(l.kind)));
+      assert.ok(render(plan).toBuffer().length>1000);
+    }
+    const axial=Service.composeInterior(target,{camera:'axial_nave',focus:'threshold'}),oblique=Service.composeInterior(target,{camera:'oblique_nave',focus:'architecture'});
+    assert.notDeepEqual(render(axial).toBuffer(),render(oblique).toBuffer());
+  }finally{Models.restore(previous);}
+});
+test('grounded portrait evidence excludes puzzle clues and distinguishes natural caverns from roofed architecture',()=>{
+  const dungeon={layout:{width:16,height:16},cells:{'1,1':{tile:'floor'}},tiles:{},classification:{indoor:true,biome:'cave'},
+    sceneSpec:{indoor:true,architecture:'cave',source:{description:'A cavern with stalactites.'},palette:{primary:'#526478'}},
+    sceneRoof:{coveredCells:90,style:'rock'},surfaceArt:[{kind:'mosaic',surface:'floor',key:'1,1',label:'Clue',puzzleClue:true}]};
+  const built=Service.builtVisuals(dungeon);
+  assert.equal(built.roofed,true);assert.equal(built.natural,true);assert.equal(built.ornaments.length,0);
+  const plan=Service.composeInterior({builtVisuals:built},{camera:'cavern_passage',focus:'cavern_depth'});
+  assert.equal(plan.view,'cavern');assert.ok(plan.layers.some(l=>l.kind==='ceiling'&&l.ink));assert.ok(plan.layers.some(l=>l.kind==='ridge'));assert.ok(!plan.layers.some(l=>l.kind==='arch'));
+});
+
+test('parallel portrait and geometry helpers share stable room identity and the architecture-first contract', async () => {
+  const fixture=state();fixture.db()['0,0,0'].populationComplete=true;
+  let dungeon=null;fixture.getRoomDungeonForSimulation=()=>dungeon;
+  const before=Service.context(fixture,'0,0,0');
+  assert.equal(before.builtVisuals.roofed,true);
+  const direction={camera:'vaulted_hall',focus:'architecture',lightSide:'center',accent:before.builtVisuals.light};
+  const plan=await Service.generate({user(){},assistant:{generation:async()=>({content:JSON.stringify(direction)})}},before);
+  assert.equal(plan.view,'interior');assert.ok(plan.layers.some(l=>l.kind==='ceiling'));
+  dungeon={layout:{width:16,height:16},cells:{'1,1':{tile:'floor'}},tiles:{},classification:{indoor:true,biome:'temple'},
+    sceneSpec:{indoor:true,architecture:'temple',source:{description:'A different installed vault.'}},sceneRoof:{coveredCells:96,style:'domed'}};
+  const after=Service.context(fixture,'0,0,0');
+  assert.equal(after.builtVisuals.roofStyle,'domed');
+  assert.equal(Service.fingerprint(before),Service.fingerprint(after));
+  assert.ok(Service.accepted({version:1,source:Service.fingerprint(before),plan},Service.fingerprint(after)));
+});
+
+test('terrain and building profiles choose different native portrait compositions and keep open sky open',async()=>{
+  const base={roofed:false,natural:false,architecture:'ruins',genre:'fantasy',metal:false,roofStyle:'stone',roomShape:'open',
+    columns:0,modules:[],hasThreshold:false,hasDoor:false,windows:false,channel:false,ruined:true,breach:false,
+    stone:'#6e5c4e',ground:'#886b4e',highlight:'#d8c99e',light:'#d5b37b',sky:'#b39f78',lightSource:'sun',floorTreatment:'stone',
+    features:[],ornaments:[]};
+  const baseTerrain={profile:'wasteland',landforms:[],city:false,court:false,buildings:[],forest:false,fertile:false,sand:false,
+    water:false,river:false,lava:false,road:false,weather:null,sun:false,moon:false};
+  const fixtures=[
+    {camera:'ridge_view',terrain:{profile:'badlands',landforms:['mesa','canyon','cliff'],road:true},expected:'landscape',kind:'ridge'},
+    {camera:'volcanic_basin',terrain:{profile:'volcanic',landforms:['caldera','terraces'],lava:true,weather:'smoke'},expected:'landscape',kind:'lava'},
+    {camera:'wooded_path',terrain:{profile:'forest',landforms:['hill','ridge'],forest:true,fertile:true,road:true},expected:'landscape',kind:'tree'},
+    {camera:'riverbank',terrain:{profile:'garden',water:true,river:true,fertile:true,forest:true},expected:'landscape',kind:'river'},
+    {camera:'court_axis',terrain:{city:true,court:true,buildings:['temple']},extra:{columns:3,hasThreshold:true},expected:'courtyard',kind:'pillar'},
+    {camera:'street_corner',terrain:{profile:'urban',city:true,road:true,buildings:['warehouse','tower','shop']},expected:'landscape',kind:'granary'}
+  ];
+  const hashes=new Set();
+  for(const entry of fixtures){
+    const scene={...base,...entry.extra,terrain:{...baseTerrain,...entry.terrain}};
+    const target={geoKey:'1,0,0',name:'Authored site',description:'An established open place.',builtVisuals:scene};
+    let calls=0;
+    const plan=await Service.generate({user(){},assistant:{generation:async o=>{
+      calls++;assert.ok(o.parameters.camera.enum.includes(entry.camera));
+      return{content:JSON.stringify({camera:entry.camera,focus:'terrain',lightSide:'left',accent:base.highlight})};
+    }}},target);
+    assert.equal(calls,1);assert.equal(plan.view,entry.expected);
+    assert.ok(plan.layers.some(l=>l.kind===entry.kind),JSON.stringify(plan.layers.map(l=>l.kind)));
+    assert.ok(!plan.layers.some(l=>['ceiling','vault','coffered_ceiling'].includes(l.kind)));
+    if(entry.kind==='lava')assert.ok(plan.layers.find(l=>l.kind==='lava').ink);
+    assert.deepEqual(new Set(plan.layers.map(l=>l.depth)),new Set(['far','mid','foreground']));
+    hashes.add(render(plan).toBuffer().toString('base64'));
+  }
+  assert.equal(hashes.size,fixtures.length);
+  const industrial=Service.composeInterior({builtVisuals:{...base,roofed:true,metal:true,architecture:'ship',genre:'sci-fi',use:'service',
+    features:[{id:'console',kind:'machine_console',label:'pressure console'}],hasDoor:true}},{camera:'industrial_axis',focus:'architecture'});
+  assert.equal(industrial.view,'interior');assert.ok(industrial.layers.some(l=>l.kind==='screen_panel'));
+  assert.ok(!industrial.layers.some(l=>l.kind==='pillar'||l.kind==='dome'));
+});
+
+test('grounded portrait lets the artist draw original off-axis silhouettes and choose its tonal palette',async()=>{
+  const scene={roofed:false,natural:false,architecture:'ruins',genre:'fantasy',columns:3,modules:['colonnade'],hasThreshold:true,hasDoor:false,ruined:true,
+    stone:'#725947',ground:'#675440',highlight:'#dbc08c',light:'#e3b878',sky:'#b58b5a',features:[],ornaments:[],
+    terrain:{profile:'badlands',landforms:['canyon'],court:true,city:false,buildings:[],colonnade:true,weather:'cloud'}};
+  const target={geoKey:'2,1,0',name:'The Burning Colonnade',description:'A roofless colonnade overlooks a canyon where great flames rise beneath rolling clouds.',builtVisuals:scene};
+  const brief={camera:'court_corner',focus:'monument',lightSide:'right',palette:'custom',accent:scene.light,vanishing:70.625,horizon:44.5,
+    pigments:{sky:'#e9ad39',shadow:'#160c24',stone:'#a16430',light:'#fff2a0'},draw:[
+      {kind:'flame',x:56.25,y:11,w:23,h:56,depth:'mid',color:'#ef7623',ink:'stipple 0,100 12,70 31,43 39,69 57,2 73,46 100,100'},
+      {kind:'cloud',x:-12.5,y:-10,w:70,h:41,depth:'far',color:'#80322b'},
+      {kind:'grave',x:1,y:75,w:9,h:24,depth:'foreground',color:'#a99a84'}]};
+  let calls=0;
+  const plan=await Service.generate({user(){},assistant:{generation:async o=>{
+    calls++;assert.ok(o.parameters.draw.type[0].type.kind.enum.includes('flame'));
+    assert.ok(!o.parameters.draw.type[0].type.kind.enum.includes('grave'));
+    assert.ok(o.parameters.palette.enum.includes('crimson_amber')&&o.parameters.palette.enum.includes('custom'));
+    return{content:JSON.stringify(brief)};
+  }}},target);
+  assert.equal(calls,1);assert.equal(plan.vanishing,226);assert.equal(plan.horizon,89);assert.equal(plan.shadow,'#160c24');
+  assert.ok(plan.layers.some(l=>l.kind==='flame'&&l.x===180&&l.ink));
+  assert.ok(plan.layers.some(l=>l.kind==='cloud'&&l.x===-40));assert.ok(!plan.layers.some(l=>l.kind==='grave'||l.kind==='ceiling'));
+  const fallback=Service.composeExterior(target);
+  assert.ok(fallback.layers.some(l=>l.kind==='flame'&&l.h>=60));
+  assert.notDeepEqual(render(plan).toBuffer(),render(fallback).toBuffer());
+  assert.equal(Art.rasterVersion(plan),12);
+  const oldDensity={...plan,framing:{emphasis:plan.framing.emphasis,distance:plan.framing.distance}};
+  const tonalStats=painting=>{
+    const data=render(painting).getContext('2d').getImageData(0,0,320,200).data;
+    let shadow=0,light=0,different=0,chroma=0;
+    for(let i=0;i<data.length;i+=4){
+      const luma=(data[i]*54+data[i+1]*183+data[i+2]*19)>>8;
+      if(luma<40)shadow++;if(luma>205)light++;
+      chroma+=Math.max(data[i],data[i+1],data[i+2])-Math.min(data[i],data[i+1],data[i+2]);
+      if(i%8===0&&(data[i]!==data[i+4]||data[i+1]!==data[i+5]||data[i+2]!==data[i+6]))different++;
+    }
+    return{shadow,light,different,chroma};
+  };
+  const fine=tonalStats(plan),coarse=tonalStats(oldDensity);
+  assert.ok(fine.shadow+fine.light>coarse.shadow+coarse.light&&fine.light>=coarse.light*.75,JSON.stringify({fine,coarse}));
+  assert.ok(fine.different>1000&&coarse.different===0,JSON.stringify({fine,coarse}));
+  assert.ok(fine.chroma>coarse.chroma,JSON.stringify({fine,coarse}));
+  const cemetery={...target,name:'The Forgotten Cemetery',description:'Gravestones rise along a misty canyon path under a lavender sky.',builtVisuals:{...scene,columns:0,modules:[],terrain:{...scene.terrain,court:false,colonnade:false,graveyard:true,road:true,weather:'mist'}}};
+  const graves=Service.composeExterior(cemetery,{camera:'valley_view',vanishing:86});
+  assert.equal(graves.vanishing,86);assert.equal(graves.sky,'#a58bc9');assert.ok(graves.layers.filter(l=>l.kind==='grave').length>=4);
+  const blue=Service.composeExterior(cemetery,{camera:'valley_view',vanishing:86,palette:'cobalt_moon'});
+  assert.equal(blue.sky,graves.sky);assert.notEqual(blue.stone,graves.stone);assert.notEqual(blue.accent,graves.accent);
+  assert.notDeepEqual(render(graves).toBuffer(),render(plan).toBuffer());
+});

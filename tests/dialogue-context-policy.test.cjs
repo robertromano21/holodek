@@ -20,6 +20,17 @@ test('holodek-1 alone retains compact profiles and bounded public recall',()=>{
   try{assert.equal(P.compact(),true);assert.equal(P.limits().memoryChars,6000);assert.equal(P.limits().locales,4);assert.ok(P.background(profile).history.length<=300);}
   finally{Models.restore(prior);}
 });
+test('local Qwen retains more of the authored personal stakes and legacy resident history without inventing a profile',()=>{
+  const prior=Models.current().id;Models.restore('qwen3.5-2b');
+  try{
+    const history='Worked with the same family for years. '.repeat(8)+'Promised a final repair to her sister.';
+    const actor={name:'Guide',type:'monster',hp:5,job:'repairer',voice:'Wry questions.',history,motivation:'Keep the last promise.'};
+    const described=require('../retort/characterDialogue').describeCharacters([actor],null)[0];
+    assert.match(described.background.history,/final repair to her sister/);
+    assert.equal(described.background.voice,actor.voice);
+    assert.equal(described.background.motivation,actor.motivation);
+  }finally{Models.restore(prior);}
+});
 test('explicit memory budgets are still honored and remote evidence stays witness-scoped',()=>{
   const prior=Models.current().id;Models.restore('gpt-6-luna');
   try{

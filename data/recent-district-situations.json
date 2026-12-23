@@ -63,6 +63,97 @@
       "move": "withhold-service",
       "early": "redirect-crew",
       "late": "recover-part"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"verify-evidence\",\"earn-favor\",\"witness-gone\",\"veyra wants her eyewitness account protected as an independent record, not dismissed as mere fear or folded into orren's measurements, before the choir commits its scarce labor.\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "verify-evidence",
+      "late": "earn-favor"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"challenge-filed-account\",\"recover-part\",\"witness-gone\",\"the broken wind-harp from elara stoneweaver and the sunken ledger from torin black scabbard must be obtained to restore the chime, activate the control, and move toward the safer archive before the next gale strikes wickhaven.\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "challenge-filed-account",
+      "late": "recover-part"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"protect-testimony\",\"recover-part\",\"notice-posted\",\"protect-testimony\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "protect-testimony",
+      "late": "recover-part"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"file-competing-record\",\"protect-testimony\",\"recover-part\",\"notice-posted\",\"obtain the shard of obsidian glass and the vial of dried river sediment to repair the grate and restore the mourning ritual.\"]",
+      "genre": "children-of-the-grave",
+      "move": "file-competing-record",
+      "early": "protect-testimony",
+      "late": "recover-part"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"recover-part\",\"challenge-filed-account\",\"service-withheld\",\"the cracked lens must be realigned\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "recover-part",
+      "late": "challenge-filed-account"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"challenge-filed-account\",\"recover-part\",\"record-defaced\",\"proven by kaelen\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "challenge-filed-account",
+      "late": "recover-part"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"protect-testimony\",\"redirect-crew\",\"hazard-appears\",\"complete the district board task\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "protect-testimony",
+      "late": "redirect-crew"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"protect-testimony\",\"recover-part\",\"notice-posted\",\"repair-arch\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "protect-testimony",
+      "late": "recover-part"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"withhold-service\",\"redirect-crew\",\"recover-part\",\"service-withheld\",\"ilyan rusk wants the exposed workers' warning interval entered into the flats working roll before anyone treats a repaired bell as trustworthy; he fears a false signal will send neighbors into the ashwind.\"]",
+      "genre": "children-of-the-grave",
+      "move": "withhold-service",
+      "early": "redirect-crew",
+      "late": "recover-part"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"protect-testimony\",\"recover-part\",\"notice-posted\",\"stop elara from blowing the whistle until she dies\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "protect-testimony",
+      "late": "recover-part"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"protect-testimony\",\"recover-part\",\"notice-posted\",\"deliver a fragment of obsidian glass to elara to align the great circle and a coil of braided linen rope to kaelen to reinforce the gates.\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "protect-testimony",
+      "late": "recover-part"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"protect-testimony\",\"recover-part\",\"witness-gone\",\"bring-proof|shattered-dust-cap to elara-the-chronometer\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "protect-testimony",
+      "late": "recover-part"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"protect-testimony\",\"recover-part\",\"service-withheld\",\"provide the 'flawed sigil of ash-bound kin' and the 'dust-filtered seed capsule' to lysa and kael to repair the beacon and scrubber.\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "protect-testimony",
+      "late": "recover-part"
     }
   ]
 }

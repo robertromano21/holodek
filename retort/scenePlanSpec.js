@@ -79,8 +79,8 @@ async function completion(model, phase, prompt, image, schema, problems) {
     const response = await fetch(localOllamaURL().replace(/\/v1$/, '') + '/api/chat', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(180000),
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: model.apiModel, messages, stream: false, think: 'low', format: schema,
-        options: { num_ctx: 32768, num_predict: 16384 } }),
+      body: JSON.stringify({ model: model.apiModel, messages, stream: false, think: model.reasoningEffort === 'none' ? false : 'low', format: schema,
+        options: { ...(/^(?:qwen3\.5-|minicpm5-)/.test(String(model.apiModel || model.id || '')) ? {} : { num_ctx: 32768 }), num_predict: 16384 } }),
     });
     if (!response.ok) throw Error('Ollama returned HTTP ' + response.status + '.');
     const result = await response.json();
@@ -89,7 +89,8 @@ async function completion(model, phase, prompt, image, schema, problems) {
       error.problems = [error.message];
       throw error;
     }
-    return JSON.parse(result.message.content);
+    const answer = String(result.message.content ?? '');
+    return JSON.parse(model.stripThink ? answer.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<\/?think>/gi, '').trim() : answer);
   }
   const client = image ? Models.getDirectOpenAIClient()
     : Models.providerOf(model) === 'groq' ? Models.getGroqClient()

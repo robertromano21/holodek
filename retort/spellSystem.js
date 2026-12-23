@@ -1,6 +1,7 @@
 'use strict';
 const Contracts = require('./generationContracts');
 const Diagnostics = require('./generationDiagnostics');
+const Repair = require('./generationRepair');
 const { randomUUID, randomInt } = require('node:crypto');
 const I = require('../assets/dungeonInhabitants'), Inventory = require('../assets/inventoryUi');
 const Rules = require('./genreAbilities').rules, Reach = require('./dungeonReach');
@@ -95,29 +96,34 @@ async function developRecipes($, state, { constructionKey } = {}) {
     $.model = 'gpt-4.1-mini'; $.temperature = .9;
     await $.user`${require('./genreAbilities').language() ? 'Invent original ability names and brief lore for this world’s equipment, consistent with its saved ability system and setting. '+JSON.stringify(require('./genreAbilities').language()) : 'Invent original underworld spell names and brief lore for the magical equipment below, consistent with the Children of the Grave system prompt.'} Return JSON only: {"items":[{"name":"exact item name","spells":[{"id":"exact supplied effect id","name":"short spell name","lore":"authored effect description"}]}]}. Mechanics, charge costs, ranges, targets and dice are FIXED by the engine. Name and describe only the supplied effects; no summons, resurrection, teleportation, new items, quest completion or arbitrary mechanics. Do not use a name shared by another spell on the same item. Equipment and effects: ${JSON.stringify(pending.map(o => ({ name: o.name, magic: o.magic, spells: Rules.recipe(o) })))}`;
     const effects = [...new Set(pending.flatMap(item => Rules.recipe(item).map(spell => spell.id)))];
-    const result = await Contracts.request($, { component: 'spell-flavor', context: { runId: pool.runId, geoKey: key }, maxTokens: Math.min(3000, 200 * pending.length),
-      parameters: { items: Contracts.list({ name: Contracts.choice(pending.map(o => o.name)), spells: Contracts.list({
-        id: Contracts.choice(effects), name: Contracts.text(70), lore: Contracts.text(220, 'Authored flavor only, no new mechanical effects.') }) }) },
-      validate(parsed) {
-        if (!Array.isArray(parsed?.items) || parsed.items.length !== pending.length) throw Error(`items: expected ${pending.length} equipment rows.`);
-        const seen = new Set();
-        for (const row of parsed.items) {
-          const item = pending.find(o => o.name === row?.name);
-          if (!item || seen.has(row.name)) throw Error('items.name: unknown or duplicate equipment name.');
-          seen.add(row.name);
-          const expected = Rules.recipe(item).map(s => s.id), ids = new Set(), names = new Set();
-          if (!Array.isArray(row.spells) || row.spells.length !== expected.length) throw Error(`${row.name}.spells: expected ${expected.length} fixed effects.`);
-          for (const spell of row.spells) {
-            if (!expected.includes(spell?.id) || ids.has(spell.id)) throw Error(`${row.name}.spells.id: unknown or duplicate effect.`);
-            ids.add(spell.id);
+    const slotParams = Object.fromEntries(pending.map((item, i) => {
+      const expected = Rules.recipe(item);
+      return ['item_' + i, Contracts.object(Object.fromEntries(expected.map((s, j) => ['spell_' + j, Contracts.object({ name: Contracts.text(42), lore: Contracts.text(180) })])))];
+    }));
+    await $.user('Return authored name and lore for each fixed slot key (data): ' + JSON.stringify(pending.map((item, i) => ({ slot: 'item_' + i, item: item.name, spells: Rules.recipe(item).map((s, j) => ({ slot: 'spell_' + j, id: s.id })) }))));
+    const result = await Contracts.request($, { component: 'spell-flavor', context: { runId: pool.runId, geoKey: key }, maxTokens: 1600,
+      parameters: slotParams,
+      validate: parsed => {
+        const assembled = pending.map((item, i) => {
+          const slot = parsed?.['item_' + i];
+          const expected = Rules.recipe(item);
+          const spells = expected.map((s, j) => ({ id: s.id, name: slot?.['spell_' + j]?.name, lore: slot?.['spell_' + j]?.lore }));
+          return { name: item.name, spells };
+        });
+        const issues = [];
+        assembled.forEach((row, i) => {
+          const names = new Set();
+          row.spells.forEach((spell, j) => {
+            const slotPath = '$.item_' + i + '.spell_' + j;
             if (typeof spell.name !== 'string' || !spell.name.trim() || names.has(Rules.key(spell.name)))
-              throw Error(`${row.name}.${spell.id}.name: required unique authored text.`);
-            names.add(Rules.key(spell.name));
+              issues.push({ path: slotPath + '.name', message: row.name + '.' + spell.id + '.name: required unique authored text.' });
+            else names.add(Rules.key(spell.name));
             if (typeof spell.lore !== 'string' || !spell.lore.trim())
-              throw Error(`${row.name}.${spell.id}.lore: required authored text.`);
-          }
-        }
-        return parsed.items;
+              issues.push({ path: slotPath + '.lore', message: row.name + '.' + spell.id + '.lore: required authored text.' });
+          });
+        });
+        if (issues.length) throw Repair.invalid(issues);
+        return assembled;
       } });
     rows = result.value || [];
   if (state.getDungeonRunId() !== pool.runId) return;

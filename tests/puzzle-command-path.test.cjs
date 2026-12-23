@@ -129,3 +129,19 @@ test('completion narration failure returns the committed mechanical result rathe
   assert.match(response.content, /250 XP/); assert.match(response.console, /XP: 350/);
   assert.equal(f.state.database['0,0,0'].puzzleMechanism.state.status, 'complete');
 });
+
+test('a reachable dial previews instantly, rolls back on rejection, and retains an acknowledged server delta', () => {
+  const f = fixture(), d = f.state.dungeon, fixtureWest = d.physicalPuzzle.fixtures.find(row => row.id === 'west');
+  const [x, y] = fixtureWest.key.split(',').map(Number);
+  const position = [[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy]) => ({ x: x+dx+.5, y: y+dy+.5 }))
+    .find(p => P.inReach(d,p,fixtureWest));
+  assert.ok(position);
+  const initial = d.physicalPuzzle, stamp = d._geometryStamp;
+  const predicted = P.previewAction(d, 'set West dial to Moon', position);
+  assert.ok(predicted); assert.equal(d.physicalPuzzle.state.values[0], 1);
+  assert.equal(d._geometryStamp, stamp); assert.equal(f.state.database['0,0,0'].puzzleMechanism.state.revision, 0);
+  assert.equal(predicted.rollback(), true); assert.equal(d.physicalPuzzle, initial);
+  const second = P.previewAction(d, 'set West dial to Moon', position);
+  d.physicalPuzzle = structuredClone(second.delta.physicalPuzzle);
+  assert.equal(second.rollback(), false); assert.equal(d.physicalPuzzle.state.revision, 1);
+});

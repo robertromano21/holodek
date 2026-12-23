@@ -18,6 +18,8 @@ const PERCUSSION = ['none','sparse','backbeat','driving'];
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const enumField = values => ({ type:String, enum:values });
 const numbers = values => [{ type:Number, enum:values }];
+// Rhythm bars hold 5-9 events, so every authored contour holds 5-9 degrees (exact length is validated).
+const contourNumbers = values => ({ type:numbers(values), minItems:5, maxItems:9 });
 const BASE_STYLES=['modal_procession','chamber_counterpoint','folk_dance','sparse_lament','driving_ostinato','crystal_arpeggio','shadow_groove'];
 const ALL_STYLES=[...BASE_STYLES,...Grammar.PROFILE_STYLES];
 const HARMONY_GENRES=[...new Set(Object.values(Theory.PROGRESSIONS).map(path=>path.genre).filter(Boolean))];
@@ -38,15 +40,15 @@ const motifFields = {
   phraseForm:enumField(spec.phraseForms), texture:enumField(spec.textures), percussion:enumField(PERCUSSION),
   register:enumField(['middle','high']), sequenceStep:{ type:Number, enum:[-2,-1,1,2] },
   frameArp:{type:Boolean}, picardy:{type:Boolean}, leitmotif:enumField(['none','vary','quote']),
-  motifRhythm:numbers([4,8,16]), motifContour:numbers(Array.from({length:12},(_,i)=>i-4)),
+  motifRhythm:numbers([4,8,16]), motifContour:contourNumbers(Array.from({length:12},(_,i)=>i-4)),
   answerRhythm:numbers([4,8,16]), contrastRhythm:numbers([4,8,16]),
-  contrastContour:numbers(Array.from({length:12},(_,i)=>i-4)),
+  contrastContour:contourNumbers(Array.from({length:12},(_,i)=>i-4)),
   answerTransform:enumField(TRANSFORMS), contrastTransform:enumField(TRANSFORMS),
-  developmentPath:[enumField(TRANSFORMS)], arrangementArc:enumField(spec.arrangementArcs)
+  developmentPath:{type:[enumField(TRANSFORMS)],minItems:2,maxItems:6}, arrangementArc:enumField(spec.arrangementArcs)
 };
 const performanceField = {
   groove:enumField(Grammar.GROOVES), harmonicRhythm:enumField(['bar','two_bars']),
-  bassVariation:enumField(['steady','answering','interlock']), rhythmicDevelopment:[enumField(Grammar.RHYTHMIC_OPS)]
+  bassVariation:enumField(['steady','answering','interlock']), rhythmicDevelopment:{type:[enumField(Grammar.RHYTHMIC_OPS)],minItems:2,maxItems:4}
 };
 const parameters = {
   title:Contracts.nonblankText(), rationale:Contracts.nonblankText(), style:enumField(ALL_STYLES),
@@ -85,9 +87,11 @@ function choice(value,choices,label){if(!choices.includes(value))throw Error(lab
 function validateEpisodes(theme, path) {
   const rows=theme.episodes;
   const count=path==='$'?Episodes.PATHS_PER_EPISODE:Episodes.SIDE_PATHS_PER_EPISODE;
-  const fail=(suffix,message)=>{throw Repair.invalid([{path:path+'.episodes'+suffix,message}]);};
+  // Collect every episode issue so one surgical repair can fix all episodes at once instead of one episode per attempt.
+  const found=[];
+  const fail=(suffix,message,extra={})=>{found.push({path:path+'.episodes'+suffix,message,...extra});};
   if(!Array.isArray(rows)||rows.length!==Episodes.ROLES.length||rows.some((row,i)=>row?.role!==Episodes.ROLES[i]))
-    fail('', 'Author departure, development, climax and release in that order.');
+    throw Repair.invalid([{path:path+'.episodes',message:'Author departure, development, climax and release in that order.'}]);
   let previous=theme;
   let previousPaths=[Theory.PROGRESSIONS[theme.progression].A,Theory.PROGRESSIONS[theme.contrastProgression].B].map(path=>path.join(','));
   for(const [i,row] of rows.entries()){
@@ -102,7 +106,7 @@ function validateEpisodes(theme, path) {
       return typeof value==='string'&&!extra.length&&['A','B'].includes(part)&&path?.modes?.includes(row.scale)?path[part].join(','):null;
     }):[];
     if(signatures.length!==count||signatures.includes(null)||new Set(signatures).size!==signatures.length)
-      fail(rowPath+'.paths','Choose '+count+' different compatible paths in '+row.scale+' and put them in musical order.');
+      fail(rowPath+'.paths','Choose '+count+' different compatible paths in '+row.scale+' and put them in musical order. Paths compatible with '+row.scale+': '+(Array.isArray(row.paths)?JSON.stringify(row.paths)+' was rejected; ':'')+Object.keys(Theory.PROGRESSIONS).filter(k=>Theory.PROGRESSIONS[k].modes.includes(row.scale)).flatMap(k=>[k+'/A',k+'/B']).join(', ')+'.', {length:count,choices:Object.keys(Theory.PROGRESSIONS).filter(k=>Theory.PROGRESSIONS[k].modes.includes(row.scale)).flatMap(k=>[k+'/A',k+'/B'])});
     if(previous.scale===row.scale && (previous.keyShift??0)===row.keyShift &&
       signatures.every(value=>previousPaths.includes(value)))
       fail(rowPath+'.paths','Give this episode at least one new harmonic path.');
@@ -111,12 +115,13 @@ function validateEpisodes(theme, path) {
     const c=row.motifContour;
     if(!Array.isArray(c)||c.length!==row.motifRhythm.length||c[0]!==0||new Set(c).size<3||
       c.some((n,j)=>!Number.isInteger(n)||n < -4||n>7||j>0&&Math.abs(n-c[j-1])>5)||Math.max(...c)-Math.min(...c)>8)
-      fail(rowPath+'.motifContour','Write a singable contour with three distinct degrees and one degree per rhythm event.');
+      fail(rowPath+'.motifContour','Write a singable contour with exactly '+(Array.isArray(row.motifRhythm)?row.motifRhythm.length:'one')+' integer degrees, one per motifRhythm event'+(Array.isArray(row.motifRhythm)?' ('+row.motifRhythm.join(',')+')':'')+'; the first degree is 0; use at least three different degree values within -4..7 and no leap wider than five.', Array.isArray(row.motifRhythm) ? { length: row.motifRhythm.length } : {});
     if(i>0&&i<3&&[previous,theme].some(other=>motifSignature(other)===motifSignature(row)))
       fail(rowPath+'.motifContour','Write a distinct melodic shape for this episode.');
     previous=row;
     previousPaths=signatures;
   }
+  if(found.length)throw Repair.invalid(found);
 }
 function validateTheme(p,label,revision){
   const errors=[];
@@ -128,8 +133,8 @@ function validateTheme(p,label,revision){
       check(p.performance[field],choices,label+'.performance.'+field);
     const ops=p.performance.rhythmicDevelopment;
     if(!Array.isArray(ops)||ops.length<2||ops.length>4||new Set(ops).size!==ops.length||ops.some(op=>!Grammar.RHYTHMIC_OPS.includes(op)))
-      fail(label+'.performance.rhythmicDevelopment: 2-4 distinct executable rhythm operations required.');
-    if(Array.isArray(ops)&&ops.includes('diminish_repeat')&&p.motifRhythm?.includes(16))fail(label+': diminish_repeat needs a motif without sixteenths.');
+      fail(label+'.performance.rhythmicDevelopment: 2-4 distinct executable rhythm operations required. Choose 2, 3 or 4 DIFFERENT operations from '+Grammar.RHYTHMIC_OPS.join(', ')+'; never repeat one and never return an empty list.');
+    if(Array.isArray(ops)&&ops.includes('diminish_repeat')&&p.motifRhythm?.includes(16))fail(label+'.performance.rhythmicDevelopment: diminish_repeat needs a motif without sixteenths; replace diminish_repeat with another rhythm operation, or choose a motifRhythm without 16.');
   }
   for(const [field,choices]of Object.entries({mood:spec.moods,scale:spec.scales,progression:Object.keys(spec.progressions),bassStyle:spec.bassStyles,
     arpStyle:spec.arpStyles,phraseForm:spec.phraseForms,texture:spec.textures,percussion:PERCUSSION,register:['middle','high'],
@@ -152,15 +157,15 @@ function validateTheme(p,label,revision){
   errors.push(...rhythmErrors);
   const c=p.motifContour;
   if(!Array.isArray(c)||c.length!==p.motifRhythm?.length||!c.every(n=>Number.isInteger(n)&&n>=-4&&n<=7)||c[0]!==0||new Set(c).size<3)
-    fail(label+'.motifContour: match rhythm length, start at 0, use three distinct integer degrees within -4..7.');
+    fail(label+'.motifContour: write exactly '+(Array.isArray(p.motifRhythm)?p.motifRhythm.length:'one')+' integer degrees, one per motifRhythm event'+(Array.isArray(p.motifRhythm)?' ('+p.motifRhythm.join(',')+')':'')+'; the first degree is 0; use at least three different degree values within -4..7.');
   const intervals=Array.isArray(c)?c.slice(1).map((n,i)=>Math.abs(n-c[i])):[];
-  if(intervals.some(n=>n>5)||intervals.filter(n=>n>=3).length>2)fail(label+'.motifContour: mostly steps, optionally one or two expressive leaps of 3-5 scale steps.');
+  if(intervals.some(n=>n>5)||intervals.filter(n=>n>=3).length>2)fail(label+'.motifContour: mostly steps, optionally one or two expressive leaps of 3-5 scale steps. Your contour '+JSON.stringify(c)+' has '+intervals.filter(n=>n>=3).length+' leaps of 3 or more (moves: '+c.slice(1).map((v,i)=>v-c[i]).join(',')+'). Keep exactly '+(Array.isArray(p.motifRhythm)?p.motifRhythm.length:'the rhythm')+' degrees.'+" Build it as a walk from 0: each next degree is the previous degree plus -2, -1, 0, 1 or 2, and at most two moves may be a leap of 3, 4 or 5.");
   if(Array.isArray(c)&&(Math.max(...c)-Math.min(...c)>8||intervals.filter(n=>n===0).length>Math.floor(intervals.length/2)))fail(label+'.motifContour: keep within eight scale steps and avoid excessive repeated notes.');
   if(p.contrastContour!==undefined){
     const b=p.contrastContour;
     if(!Array.isArray(b)||b.length!==p.contrastRhythm?.length||b[0]!==0||new Set(b).size<3||
       b.some((n,i)=>!Number.isInteger(n)||n < -4||n>7||i>0&&Math.abs(n-b[i-1])>5)||Math.max(...b)-Math.min(...b)>8)
-      fail(label+'.contrastContour: a singable second cell must start at zero, match contrastRhythm and stay within -4..7.');
+      fail(label+'.contrastContour: write exactly '+(Array.isArray(p.contrastRhythm)?p.contrastRhythm.length:'one')+' integer degrees, one per contrastRhythm event'+(Array.isArray(p.contrastRhythm)?' ('+p.contrastRhythm.join(',')+')':'')+', a singable second cell whose first degree is 0, using at least three different degree values within -4..7 and no leap wider than five.');
   }
   if(errors.length)throw Error(errors.join('\n'));
 }
@@ -212,27 +217,38 @@ function validate(raw,recent=[],revision){
   if(raw.percussion === 'none' && raw.extensions && raw.extensions.transients !== 'off')errors.push('extensions.transients must be off for a drumless score.');
   const wanted=spec.suiteForms[raw.suiteForm];
   if(!Array.isArray(raw.themes)||raw.themes.length!==wanted.length||new Set(raw.themes.map(t=>t?.role)).size!==wanted.length||raw.themes.some(t=>!wanted.includes(t?.role)))
-    throw Repair.invalid([{path:'$.themes',message:'Supply exactly the roles required by suiteForm, with no duplicates. Required roles: '+JSON.stringify(wanted)}]);
+    throw Repair.invalid([{path:'$.themes',length:wanted.length,message:'Supply exactly the roles required by suiteForm, with no duplicates. Required roles: '+JSON.stringify(wanted)}]);
   for(const t of raw.themes){
     check(()=>validateTheme(t,t.role,revision));
     if(t.style!==undefined)check(()=>choice(t.style,parameters.style.enum,t.role+'.style'));
     if(!Number.isInteger(t.keyShift)||t.keyShift < -6||t.keyShift>7)errors.push(t.role+'.keyShift: -6..7 required.');
   }
+  const ambienceIssue=()=>(!Array.isArray(raw.ambience)||raw.ambience.length<1||raw.ambience.length>3||new Set(raw.ambience.map(a=>a.tag)).size!==raw.ambience.length||
+    raw.ambience.some(a=>!parameters.ambience[0].type.tag.enum.includes(a.tag)||typeof a.level!=='number'||!Number.isFinite(a.level)||a.level<0||a.level>1))?[{path:'$.ambience',message:'ambience: 1-3 distinct valid tags with level 0..1. Quiet layers such as 0.1 are valid.',minItems:1,maxItems:3}]:[];
   if(errors.length) {
     const issues=errors.flatMap(error=>error.split('\n')).map(message=>{
       const field=/^(\w+)\.([\w.]+): (.*)$/.exec(message);
-      if(!field)return {path:'$.'+message.split(':')[0],message};
-      const index=raw.themes.findIndex(theme=>theme.role===field[1]);
-      return {path:(index<0?'$':'$.themes['+index+']')+'.'+field[2],message:field[3]};
+      const need=/exactly (\d+) (?:integer )?degrees/.exec(message);
+      const sized=need?{length:Number(need[1])}:{};
+      if(!field)return {path:'$.'+message.split(':')[0],message,...sized};
+      const index=Array.isArray(raw.themes)?raw.themes.findIndex(theme=>theme.role===field[1]):-1;
+      // 'room.<field>' names the root theme; any other root object prefix (expression, extensions) keeps its own path.
+      if(index<0&&field[1]!=='room'&&raw[field[1]]!==undefined&&typeof raw[field[1]]==='object')
+        return {path:'$.'+field[1]+'.'+field[2],message:field[3],...sized};
+      return {path:(index<0?'$':'$.themes['+index+']')+'.'+field[2],message:field[3],...sized};
     });
-    throw Repair.invalid(issues);
+    throw Repair.invalid([...issues,...ambienceIssue()]);
   }
   if(revision>=Grammar.VERSION){
-    validateEpisodes(raw,'$');
-    raw.themes.forEach((theme,i)=>validateEpisodes(theme,'$.themes['+i+']'));
+    const episodeIssues=[];
+    for(const [index,theme] of [raw,...raw.themes].entries()){
+      try{validateEpisodes(theme,index===0?'$':'$.themes['+(index-1)+']');}
+      catch(error){if(!Array.isArray(error?.issues))throw error;episodeIssues.push(...error.issues);}
+    }
+    if(episodeIssues.length)throw Repair.invalid([...episodeIssues,...ambienceIssue()]);
   }
   if(!Array.isArray(raw.ambience)||raw.ambience.length<1||raw.ambience.length>3||new Set(raw.ambience.map(a=>a.tag)).size!==raw.ambience.length||
-    raw.ambience.some(a=>!parameters.ambience[0].type.tag.enum.includes(a.tag)||typeof a.level!=='number'||!Number.isFinite(a.level)||a.level<0||a.level>1))throw Error('ambience: 1-3 distinct valid tags with level 0..1. Quiet layers such as 0.1 are valid.');
+    raw.ambience.some(a=>!parameters.ambience[0].type.tag.enum.includes(a.tag)||typeof a.level!=='number'||!Number.isFinite(a.level)||a.level<0||a.level>1))throw Repair.invalid([{path:'$.ambience',message:'ambience: 1-3 distinct valid tags with level 0..1. Quiet layers such as 0.1 are valid.',minItems:1,maxItems:3}]);
   for(const p of recent)if(motifSignature(raw)===motifSignature(motifOf(p.song||p)))throw Error('The room motif repeats a recent song, even ignoring transposition. Compose a different rhythmic/interval cell, not just a new key or title.');
   Diversity.check(raw,recent);
   if(motifSignature(raw)===motifSignature({motifRhythm:Theory.LEITMOTIF.rhythm,motifContour:Theory.LEITMOTIF.contour}))throw Error('Do not replace this room\'s identity with the shared Mortacia motif. Use a new motif; a lore quote can appear separately.');
@@ -325,17 +341,19 @@ async function author($,{description='',roomKey='',runId='',context={},recent=[]
   const guide=styleGuide(context);
   const offered=Choices.progressionsFor(guide.genres);
   const roomHistory=recentSummaries(recent);
+  const local=!!require('./gameModels').profile($.model || 'gpt-4.1-mini').local;
+  const forms=suiteChoices(context);
   const localSetting=JSON.stringify({campaign:context.campaign,genre:context.genre,roomName:context.roomName,
     plane:context.plane?.name,portal:context.portal?.kind,
     aspiration:String(context.aspiration||'').slice(0,220),task:String(context.task||'').slice(0,120)});
   const direction=state.direction=await Direction.generate($,{description,context,localSetting,roomKey,runId,guide,
-    parameters:DIRECTION_PARAMETERS,recent:roomHistory});
+    parameters:local?{...DIRECTION_PARAMETERS,suiteForm:enumField(forms)}:DIRECTION_PARAMETERS,recent:roomHistory});
   if (context.plane || context.portal) await $.user`PORTAL / PLANAR SUITE WORK ORDER. This room must receive a complete, original multi-movement SID exploration suite. Choose suiteForm only from ${suiteChoices(context).join(', ')}. Use the three-voice 8580 core and optional 10582 layer.
 Score the actual supplied room and realm: an arch may suggest a threshold gesture, while local terrain, inhabitants and concerns determine the body, contrast and return. Choose mode, timbres, rhythm, themes and arc; do not make every portal an identical crystalline arpeggio. Plane data takes precedence over the originating campaign's lore. For an approach room without plane data, score only the established local setting.`;
   await $.system`Compose original, coherent Commodore-64-style room music, not imitations of an existing tune. ${guide.text} Score this place and the current aspiration. A portal/planar suite work order requires a multi-movement form from its narrowed enum; ordinary rooms keep every form choice.
 The proven arranger owns chord-tone anchoring, voice ranges, synchronized tracker cells, gate articulation, bass/arp execution and motif development. You compose the room's short rhythmic/scale-degree cell, harmony and explicit development enums. NEVER write assembly, every note of a ten-minute song, or prose instructions for the arranger to interpret. Rationale is display/log metadata, never executable music.
 Use the nostalgic range of SID writing: modal processions, chamber counterpoint, folk dances, spare lament, driving ostinato, crystalline arpeggios and syncopated shadow grooves. Original melodies only; do not borrow a game's tune. Use the pulse and triangle patches for distinct tonal roles. Build a memorable statement, an answer and contrast from it, not random unrelated bars. A rest still occupies the shared grid.
-Durations are denominators: 4=quarter=4 units, 8=eighth=2, 16=sixteenth=1. EACH rhythm totals exactly 16, 5-9 events, with at least two lengths. Contour starts at zero, mostly steps, optionally one or two leaps of 3-5 scale steps, offsets -4..7. Make the first bar singable and recognizable after one hearing: a weak-beat anticipation carried across the next beat, a clear contour high point, and a landing note. Give that displaced note a distinct pitch rather than doubling the bass's pulse. The answer may return to the beat for contrast. Use a well-placed leap and stepwise recovery when the room's character calls for it; a strong stepwise cell is also valid. Let the answer echo the hook while the contrast changes its direction or rhythmic weight. Choose answer/contrast transforms ONLY from the enumerated set. They are executed directly, never parsed as sentences.
+Durations are denominators: 4=quarter=4 units, 8=eighth=2, 16=sixteenth=1. EACH rhythm totals exactly 16, 5-9 events, with at least two lengths. Contour starts at zero, mostly steps, optionally one or two leaps of 3-5 scale steps, offsets -4..7. Build it as a walk from 0: each next degree is the previous degree plus -2, -1, 0, 1 or 2, and at most two moves may be a leap of 3, 4 or 5. Each contour has exactly as many degrees as its rhythm has events. Make the first bar singable and recognizable after one hearing: a weak-beat anticipation carried across the next beat, a clear contour high point, and a landing note. Give that displaced note a distinct pitch rather than doubling the bass's pulse. The answer may return to the beat for contrast. Use a well-placed leap and stepwise recovery when the room's character calls for it; a strong stepwise cell is also valid. Let the answer echo the hook while the contrast changes its direction or rhythmic weight. Choose answer/contrast transforms ONLY from the enumerated set. They are executed directly, never parsed as sentences.
 Modes: minor sorrow/resolve; Dorian noble/modal; Phrygian menace; Lydian wonder; Mixolydian communal/folk; major warmth or triumph. Key and tempo choices are honored. Choose a vetted A path and B contrast in the mode. Use the cadence to shape the story: V can leave a phrase open, V to vi can defer the answer, ii-V-I makes a decisive arrival, and IV-I or a modal turn can close without a dominant. The arranger keeps the selected phrase endings until the movement returns home. Match the chord motion to the room rather than defaulting to the same four-chord loop. Keep the motif mostly stepwise with a recognizable rhythm. Use a close transformation for the answer; reserve inversion/retrograde or fragmentation for stronger contrast.
 Noise accents use short slots on voice 3 in any texture. Honor the direction's percussion choice for the room theme and decide independently how much each additional movement needs. Sparse hits mark turns and crests. Counterpoint is a delayed, harmonically re-anchored imitation. Keep the chosen bass figure recognizable across the accompaniment grooves.
 Arrangement can carry a fantasy score with a simple timbral palette: a clear foreground, interlocking rhythmic parts, articulated short notes and strategically changing density. Shape the harmonic contrast toward an audible crest, then let the original hook return as a resolution. Choose the two harmonic paths for tension and release, not merely compatible chords. Do not confuse constant fast arpeggios, extra noise hits or complicated contours with better composition. Give the foreground space to be heard, and make the contrast lead somewhere before returning home. Do not reproduce melodies from reference games.
@@ -358,19 +376,21 @@ Provide title and a concise rationale tied to THIS room. All musical choices mus
   const fixed=Object.fromEntries(DIRECTION_FIELDS.map(field=>[field,{...parameters[field],enum:[direction[field]]}]));
   const themedParameters={...parameters,...fixed,leitmotif:enumField(guide.motif),
     themes:parameters.themes.map(row=>({...row,type:{...row.type,leitmotif:enumField(guide.motif),style:enumField(guide.styles)}}))};
-  const contract=Choices.create(themedParameters,seed,guide.genres,{direction});
+  const contract=Choices.create(themedParameters,seed,guide.genres,{direction},suiteChoices(context));
   const episodePaths=Object.keys(offered).flatMap(name=>['A','B'].map(part=>name+'/'+part));
   const episodeSchema=count=>({type:Contracts.list({
     role:enumField(Episodes.ROLES), weight:{type:Number,enum:Episodes.WEIGHTS}, scale:enumField(spec.scales),
     keyShift:{type:Number,enum:Episodes.KEY_SHIFTS},
     paths:{type:[enumField(episodePaths)],minItems:count,maxItems:count},
-    motifRhythm:enumField(contract.bars),motifContour:numbers(Array.from({length:12},(_,i)=>i-4)),
+    motifRhythm:enumField(contract.bars),motifContour:contourNumbers(Array.from({length:12},(_,i)=>i-4)),
     groove:enumField(Grammar.GROOVES),bassStyle:enumField(spec.bassStyles),texture:enumField(spec.textures)
   }),minItems:Episodes.ROLES.length,maxItems:Episodes.ROLES.length});
   await $.user`STRUCTURED CHOICES: harmony is one complete mode/progression/contrastProgression enum. orchestration is one complete texture/percussion/framing/transients enum (themes omit transients). Choose each as a unit; do not return those individual fields. Each rhythm is a STRING enum containing a complete valid bar, not an array to invent or add up. Choose the statement from its motifRhythm enum, whose cells carry a weak onset across a beat; answerRhythm and contrastRhythm also offer straight cells for contrast. Count comma-separated events to match each contour. You still author every contour, development and performance choice. Drumless transients are already off in the orchestration choice.`;
+  const themeRows=contract.parameters.themes.map(row=>({...row,type:{...row.type,episodes:episodeSchema(Episodes.SIDE_PATHS_PER_EPISODE)}}));
+  const chosenRoles=local?spec.suiteForms[direction.suiteForm]:null;
   const roomParameters={...contract.parameters,episodes:episodeSchema(Episodes.PATHS_PER_EPISODE),
-    themes:contract.parameters.themes.map(row=>({...row,type:{...row.type,episodes:episodeSchema(Episodes.SIDE_PATHS_PER_EPISODE)}})),
-    suiteForm:enumField(suiteChoices(context)),...Object.fromEntries(Object.entries(diversity.allowed).map(([field,choices])=>[field,enumField(choices)]))};
+    themes:chosenRoles?{type:themeRows,minItems:chosenRoles.length,maxItems:chosenRoles.length}:themeRows,
+    suiteForm:enumField(local?[direction.suiteForm]:forms),...Object.fromEntries(Object.entries(diversity.allowed).map(([field,choices])=>[field,enumField(choices)]))};
   const result=await Contracts.request($,{component:'sid-composition',context:{geoKey:roomKey,runId},parameters:roomParameters,maxTokens:6400,attempts:3,
     localWork:{...LocalWork.rules(episodePaths),leading:['title','rationale','style','key','bpm','suiteForm','leadPatch','bassPatch','arpPatch','harmony','orchestration','motifRhythm','motifContour','answerRhythm','contrastRhythm','contrastContour'],
       brief:`Compose original SID music for ${roomKey}. Room: ${LocalWork.roomBrief(description)}. Setting: ${localSetting}.
@@ -392,6 +412,10 @@ Choose exact enums from the schema. A main hook leads to departure, development,
           }
           return {...row,motifRhythm:row.motifRhythm.split(',').map(Number)};
         });
+      }
+      contract.tidyEpisodes(decoded);
+      if (local) {
+        for (const theme of [decoded, ...(decoded.themes || [])]) Choices.fitLocalEpisodeHarmony(theme, offered);
       }
       const accepted=validate(decoded,recent,Grammar.VERSION);
       const mismatches=DIRECTION_FIELDS.filter(field=>accepted[field]!==direction[field]);
