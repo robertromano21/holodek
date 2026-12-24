@@ -233,6 +233,35 @@ function recruit(state,service,name,mission=null,consent=null,{provisional=false
   console.info('[ResidentFavor]',JSON.stringify({phase:'recruited',id:mission.id,actor:name,origin:consent?'live-dialogue':'invitation-command'}));
   return `${name} joins the party. Their identity, equipment and abilities are preserved.`;
 }
+// Clear-consent rule for accept-invitation: the spoken reply must actually agree to join.
+// The reply needs an affirmative joining statement, and no clause may hedge it (could/might/maybe),
+// make it conditional (if/once/unless/only when...), or refuse joining (can't join, won't come with you).
+// Negations or conditions unrelated to joining ("don't go alone", "I don't want to walk away from the trestle")
+// do not by themselves make a reply unclear, but a reply with no joining statement is not clear consent.
+function invitationConsent(line) {
+  const text = String(line || '').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim();
+  if (!text) return { clear: false, reason: 'empty reply' };
+  const clauses = text.split(/(?<=[.!?;])\s+|\s+(?:but|though|although|however|yet)\s+|[,;]\s*(?:but|though|although|however|yet)\s+/i).map(c => c.trim()).filter(Boolean);
+  const accompany = "(?:join|come|travel|journey|venture|accompany|follow|fight alongside|stay with|go with|walk with|leave with)";
+  const refusal = new RegExp("\\b(?:can(?:'|no)?t|cannot|won(?:'|no)?t|will not|would not|wouldn(?:'|no)?t|shall not|shan(?:'|no)?t|do not|don(?:'|no)?t|never|not)\\b(?:\\s+\\w+){0,3}?\\s+" + accompany + "\\b|" +
+    "\\b(?:refuse|decline)\\b(?:\\s+\\w+){0,3}\\s+(?:invitation|offer|to join)|\\bnot (?:with you|your companion)\\b|\\bcan(?:'|no)?t promise\\b[^.!?]{0,30}\\b(?:join|come|travel|accompany)\\b|" +
+    "\\bmust (?:stay|remain)\\b|\\b(?:stay|remain)(?:ing)? here\\b|\\bnot (?:coming|joining)\\b", 'i');
+  const condition = /\b(?:if|unless|once|until|provided|providing|as long as|only when|only after|after you|when you|not before|not until)\b/i;
+  const hedgeWord = /\b(?:could|might|maybe|perhaps|possibly|probably)\b|\bmay\s+(?:join|come|travel|accompany|go)\b/i;
+  const affirmative = new RegExp(
+    "\\b(?:i|we)(?:'ll|'m|'d| am| are| will| shall| would be (?:glad|happy|honou?red) to| would love to)?\\s+(?:gladly\\s+|happily\\s+)?(?:join|come|travel|journey|venture|accompany|follow|go with|walk with|leave with|stay with|fight alongside)\\b|" +
+    "\\b(?:happy|glad|delighted|honou?red|willing|ready|pleased) to (?:join|come|travel|accompany|go with|leave with|follow)\\b|" +
+    "\\b(?:count me in|i'm in|i am in|let's go|lead the way|with pleasure)\\b|" +
+    "\\b(?:i|we) (?:accept|agree to) (?:your |the )?invitation\\b|\\baccept your invitation\\b", 'i');
+  for (const clause of clauses) if (refusal.test(clause)) return { clear: false, reason: 'negative or refusing reply', clause };
+  const joining = clauses.filter(clause => affirmative.test(clause));
+  for (const clause of joining) if (condition.test(clause) || hedgeWord.test(clause)) return { clear: false, reason: 'hedged or conditional reply', clause };
+  if (!joining.length) {
+    const conditional = clauses.find(clause => condition.test(clause) || hedgeWord.test(clause));
+    return conditional ? { clear: false, reason: 'hedged or conditional reply', clause: conditional } : { clear: false, reason: 'reply without a spoken agreement to join', clause: text };
+  }
+  return { clear: true, reason: null };
+}
 function dialogueOptions(state,names,{invitation=false,userInput,random=Math.random}={}) {
   const options=[],offerGroups=new Set();
   const invitationRequested=invitation || invitationIntent(userInput);
@@ -283,6 +312,10 @@ function dialogueOptions(state,names,{invitation=false,userInput,random=Math.ran
     if(decision?.status==='pending' && decision.outcome==='favor')actions=actions.includes('offer-favor')?['none','offer-favor']:['none','decline-invitation'];
     if(invitationRequested && refusal)actions=actions.filter(a=>a!=='offer-favor');
     if(starterFavor)actions=!contextual || invitationRequested?['none','offer-favor']:['none'];
+    // offer-favor is only offered when the engine can supply at least one verified condition candidate.
+    // An existing contract keeps its recorded conditions, so it is not gated here.
+    if(actions.includes('offer-favor') && !context(state,[name])[0] && !(favorAllowed && candidates(state,ctx).length))
+      actions=actions.filter(a=>a!=='offer-favor');
     if(actions.includes('offer-favor'))offerGroups.add(groupId);
     options.push({name,actions,groupId,...(recruitment?{recruitmentGroupId:recruitment.id}:{}),userInput,playerFavorDecision,invitationRequested,conversationConditions,conversationMissionId:conversationConditions.length?mission.id:null,...(starterFavor?{starterFavor:true}:{}),groupContract:group?{actor:group.recipient,title:group.title,status:group.status,description:missionDescription(group)}:null,
       neutralOutcome:decision?.status==='pending'?(actions.includes('offer-favor')?decision.outcome:'refuse'):null,
@@ -307,6 +340,7 @@ function applyDialogue(state,service,event,option) {
     content=`${event.speaker} remains here.`;
   }else if(action==='accept-invitation'){
     if(!consent.playerInvited && !mission?.invitationPending)throw Error('The player has not invited this resident.');
+    const consentCheck=invitationConsent(event.line);if(!consentCheck.clear)throw Error('accept-invitation needs clear spoken consent; the reply was a '+consentCheck.reason+'.');
     content=option.recruitmentGroupId?`${event.speaker} agrees to accompany the group once its shared conditions are approved and verified.`:recruit(state,service,event.speaker,mission,consent);
   }else if(action==='offer-favor'){
     const conditions=mission?conditionsOf(mission):authoredConditions(event,option);
@@ -661,4 +695,4 @@ function preserveRoster(state,incoming) {
   return JSON.stringify(roster);
 }
 module.exports={ SOURCE, helpIntent, nearby, candidates, prepare, accept, assess, refresh, transact, command, objectiveText, context, recruitedNames, preserveConsole, preserveRoster,
-  recruit,dialogueOptions,applyDialogue,settleConsent,authoredConditions,conditionParameter,conversationParameter,conversationProof,adjudicateConversation,recruitmentRefusal,refusalMessage,invitationIntent,favorDecision,neutralInvitation,presentation,requestDescription,taskPresentation };
+  recruit,dialogueOptions,applyDialogue,invitationConsent,settleConsent,authoredConditions,conditionParameter,conversationParameter,conversationProof,adjudicateConversation,recruitmentRefusal,refusalMessage,invitationIntent,favorDecision,neutralInvitation,presentation,requestDescription,taskPresentation };

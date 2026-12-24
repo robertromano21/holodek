@@ -9,7 +9,7 @@ function guide(file) { // compact Grave Master guide for small/local models (pro
 }
 // gpt-oss (harmony format): keep only the final channel if raw channel markers leak into content.
 // All Qwen3.5 sizes (9B, 4B, 2B, 0.8B) share the same GB-31 transport fixes.
-const QWEN35_IDS = new Set(['qwen3.5-9b', 'qwen3.5-4b', 'qwen3.5-2b', 'qwen3.5-0.8b', 'qwen3.5-hybrid']);
+const QWEN35_IDS = new Set(['qwen3.5-9b', 'qwen3.5-4b', 'qwen3.5-2b', 'qwen3.5-0.8b', 'qwen3.5-hybrid', 'qwen3.5-hybrid-r2', 'qwen3.5-hybrid-pilot']);
 function resolveCallRoute(profile, options = {}) {
   const policy = require('./generationPolicy');
   const component = options.component || policy.currentOwner() || null;
@@ -61,6 +61,7 @@ function localError(profile, error) {
   if (String(error?.code || '').startsWith('PC_MODEL_')) return error;
   const down = /ECONNREFUSED|fetch failed|Connection error|connect/i.test(String(error?.message || error) + String(error?.cause?.code || ''));
   if (down && profile.id === 'holodek-1') return new Error('PC Ollama holodek-1 is unavailable. Check Ollama on this PC; no other model was substituted.');
+  if (down && profile.local === 'llama.cpp') return new Error('Dory 2.0 is unavailable. Start its PC llama.cpp server.', { cause: error });
   return down ? Object.assign(new Error(`The local model ${profile.name} is unavailable. Check the configured Ollama connection or choose another model.`), { cause: error }) : error;
 }
 function emptyAnswer(profile) {
@@ -136,6 +137,21 @@ const localGate = (() => {
     }
   };
 })();
+// Ollama's Qwen3.5 renderer treats a trailing assistant message as a continuation prefix and removes it from
+// the prompt. environment-intent writes its whole prompt as one $.assistant turn, so Ollama then saw zero
+// messages ("Jinja Exception: No messages provided."). A trailing assistant turn followed by a JSON-schema
+// grammar (custom-tiles step 2 continues after the step-1 answer) fails with "400 Failed to initialize
+// samplers" because the grammar root expects the <|im_start|>assistant generation prompt. For local Qwen3.5
+// only, close such a tail with an empty user turn on the wire: every original role and all content stay
+// unchanged, and the assistant instruction/answer becomes ordinary history. Cloud providers are untouched.
+function closeQwenAssistantTail(messages, profile, structured) {
+  if (!Array.isArray(messages) || !messages.length || messages[messages.length - 1]?.role !== 'assistant') return messages;
+  const qwen = profile?.local && (Models.isQwen35Model ? Models.isQwen35Model(profile.id) : QWEN35_IDS.has(profile.id));
+  if (!qwen && profile?.local !== 'llama.cpp') return messages;
+  const hasUserQuery = messages.some(m => m?.role === 'user' || m?.role === 'tool');
+  if (hasUserQuery && !structured) return messages; // plain assistant prefill without grammar keeps working
+  return [...messages, { role: 'user', content: '' }];
+}
 function normalizeLocalTail(messages) {
   if (!Array.isArray(messages) || messages.length < 2) return messages;
   const n = messages.length;
@@ -225,7 +241,7 @@ function strictSchema(schema) {
       else child.type = [...new Set([...(Array.isArray(child.type) ? child.type : [child.type]), 'null'])];
       if (child.enum && !child.enum.includes(null)) child.enum = [...child.enum, null];
     }
-    out.required = Object.keys(out.properties); out.additionalProperties = false;
+    out.required = Object.keys(out.properties); out.additionalProperties = schema.additionalProperties === true ? true : false;
   }
   if (schema.type === 'array') {
     if (!schema.items) throw Error('Strict Retort arrays require a typed item schema.');
@@ -336,10 +352,12 @@ function fitVisualBounds(value, schema) {
 }
 async function completeOnce(c, input, options = {}) {
   const body = requestBody(input, options), profile = (options.models || Models).profile(input.model), clock = deadline(callTimeout(profile, options.timeoutMs));
+  const compRoute = resolveCallRoute(profile, { ...options, component: options.component || input.component, tier: options.tier || input.tier });
   if (profile.hybridRoutes) {
-    const route = resolveCallRoute(profile, { ...options, component: options.component || input.component, tier: options.tier || input.tier });
-    console.info('[HybridModel]', JSON.stringify({ selected: profile.id, resolvedModel: body.model, tier: route.tier, component: route.component || 'default', phase: 'completion' }));
+    console.info('[HybridModel]', JSON.stringify({ selected: profile.id, resolvedModel: body.model, tier: compRoute.tier, component: compRoute.component || 'default', phase: 'completion' }));
   }
+  (options.models?.recordDecisionRoute || Models.recordDecisionRoute)({ selected: profile.id, resolvedModel: body.model, tier: compRoute.tier, component: compRoute.component || 'default', phase: 'completion', structured: !!(body.response_format || body.tools?.length), skippedByEngine: false });
+  if (Array.isArray(body.messages)) body.messages = closeQwenAssistantTail(body.messages, profile, !!body.response_format || !!body.tools?.length);
   if (profile.local || ['xai','groq'].includes(profile.provider) || process.env.HOLODEK_REMOTE_ENGINE === '1') c = clientFor(profile, c, options.models || Models);
   const releaseLocal = await localGate.acquire(!!profile.local, options.background === true, clock.signal);
   try {
@@ -367,10 +385,11 @@ async function* streamOnce(settings, messages, { models = Models, client, timeou
       tool_choice: { type: 'function', function: { name: settings.name || 'answer' } }
     } : {}) }, routeOpts);
   const profile = models.profile(settings.model), c = clientFor(profile, client, models);
+  const streamRoute = resolveCallRoute(profile, routeOpts);
   if (profile.hybridRoutes) {
-    const route = resolveCallRoute(profile, routeOpts);
-    console.info('[HybridModel]', JSON.stringify({ selected: profile.id, resolvedModel: body.model, tier: route.tier, component: route.component || 'default', phase: 'stream', structured: !!settings.parameters }));
+    console.info('[HybridModel]', JSON.stringify({ selected: profile.id, resolvedModel: body.model, tier: streamRoute.tier, component: streamRoute.component || 'default', phase: 'stream', structured: !!settings.parameters }));
   }
+  (models.recordDecisionRoute || Models.recordDecisionRoute)({ selected: profile.id, resolvedModel: body.model, tier: streamRoute.tier, component: streamRoute.component || 'default', phase: 'stream', structured: !!settings.parameters, skippedByEngine: false });
   const thinkFilter = profile.stripThink ? thinkStreamFilter() : null;
   const answerSchema = body.tools?.[0]?.function?.parameters;
   if(profile.provider==='groq'&&answerSchema){
@@ -392,15 +411,16 @@ async function* streamOnce(settings, messages, { models = Models, client, timeou
   if (answerSchema && !profile.local && profile.provider !== 'xai')
     body.tools[0].function.parameters = require('./providerSchema').compact(answerSchema);
   // Legacy local callers retain compatibility repairs; critical authoring opts into raw final JSON.
-  const grammarJson = QWEN35_IDS.has(profile.id) || profile.id === 'minicpm5-2b';
+  const grammarJson = QWEN35_IDS.has(profile.id) || profile.id === 'minicpm5-2b' || profile.local === 'llama.cpp';
   const hk = (profile.id === 'holodek-1' || grammarJson) && !!settings.parameters, H = hk ? require('./holodekStructured') : null; let hkText = '', hkReason = '';
   const strictAnswer = hk && (settings.strictAnswer === true || grammarJson);
-  // Use Ollama's response grammar instead of its unreliable gpt-oss tool-call path.
+  // Use the local server's response grammar for these structured answers.
   const hkSchema = hk ? body.tools[0].function.parameters : null;
   if (hk) {
     body.response_format = { type: 'json_schema', json_schema: { name: settings.name || 'answer', strict: true, schema: hkSchema } };
     delete body.tools; delete body.tool_choice; delete body.parallel_tool_calls;
   }
+  if (Array.isArray(body.messages)) body.messages = closeQwenAssistantTail(body.messages, profile, !!body.response_format || !!body.tools?.length);
   if (hk && !grammarJson && Array.isArray(body.messages)) { const at = body.messages.findIndex(m => m.role !== 'system');
     body.messages.splice(at < 0 ? body.messages.length : at, 0, { role: 'system', content: H.instruction(hkSchema) }); }
   if (!c) throw new Error('The server has no OpenAI API key configured.');
@@ -522,4 +542,4 @@ async function* stream(settings, messages, options = {}) {
     }
   }
 }
-module.exports = { requestBody, normalizeLocalTail, normalizeQwenMessages, complete, stream, strictSchema, finalOnly, callTimeout, matches, issues };
+module.exports = { requestBody, closeQwenAssistantTail, normalizeLocalTail, normalizeQwenMessages, complete, stream, strictSchema, finalOnly, callTimeout, matches, issues };

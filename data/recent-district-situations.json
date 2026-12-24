@@ -2,27 +2,6 @@
   "version": 1,
   "situations": [
     {
-      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"protect-testimony\",\"earn-favor\",\"witness-gone\",\"veyra wants her signed account of the crosswind preserved before anyone treats the ashglass windmast's failure as a simple mechanical break; she fears the repeated gust carries a warning from the ridge route she lost.\"]",
-      "genre": "children-of-the-grave",
-      "move": "relocate-witness",
-      "early": "protect-testimony",
-      "late": "earn-favor"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"protect-testimony\",\"earn-favor\",\"witness-gone\",\"veyra silt wants to keep her signed watch account attached to the cinderwind vane's readings, so that residents can judge safe crossing times from an accountable record rather than rumor.\"]",
-      "genre": "children-of-the-grave",
-      "move": "relocate-witness",
-      "early": "protect-testimony",
-      "late": "earn-favor"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"protect-testimony\",\"earn-favor\",\"witness-gone\",\"veyra wants her eyewitness account preserved as reliable evidence, and wants the ashglass windbreak repaired before another squall drives more grit into the troughs.\"]",
-      "genre": "children-of-the-grave",
-      "move": "relocate-witness",
-      "early": "protect-testimony",
-      "late": "earn-favor"
-    },
-    {
       "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"recover-part\",\"redirect-crew\",\"witness-gone\",\"veyra wants the fold to commit to repairing the ashglass windmill before the next burial preparations, because she believes restoring the airflow is the only durable way to keep burial cloth clean. she also wants her eyewitness account—not merely orrel's measurements—to remain part of the community's decision.\"]",
       "genre": "children-of-the-grave",
       "move": "relocate-witness",
@@ -154,6 +133,41 @@
       "move": "relocate-witness",
       "early": "protect-testimony",
       "late": "recover-part"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"protect-testimony\",\"recover-part\",\"notice-posted\",\"retrieve-the-shattered-seal from the deep cistern's throat\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "protect-testimony",
+      "late": "recover-part"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"withhold-service\",\"protect-testimony\",\"redirect-crew\",\"service-withheld\",\"restore signal at wind-watcher's spire and stabilize bridging arch via the sun-fleck lens and iron-binder's key.\"]",
+      "genre": "children-of-the-grave",
+      "move": "withhold-service",
+      "early": "protect-testimony",
+      "late": "redirect-crew"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"protect-testimony\",\"recover-part\",\"notice-posted\",\"the tuning fork and the wax capsule\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "protect-testimony",
+      "late": "recover-part"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"relocate-witness\",\"protect-testimony\",\"earn-favor\",\"service-withheld\",\"the beacon’s steady flame\"]",
+      "genre": "children-of-the-grave",
+      "move": "relocate-witness",
+      "early": "protect-testimony",
+      "late": "earn-favor"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"file-competing-record\",\"verify-evidence\",\"earn-favor\",\"notice-posted\",\"dorrin quill wants his independently kept silence tally accepted as evidence that the wind's pauses are real, rather than letting veyra's eyewitness account become the only record. he intends to lodge a rival account before the archive closes its late turning settlement.\"]",
+      "genre": "children-of-the-grave",
+      "move": "file-competing-record",
+      "early": "verify-evidence",
+      "late": "earn-favor"
     }
   ]
 }

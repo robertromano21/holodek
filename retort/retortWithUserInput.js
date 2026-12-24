@@ -170,7 +170,10 @@ function finalizeRoomDungeon(geoKey, dungeon, customTiles = []) {
     require('./roomVisualAssets').stamp(dungeon);
     if(dungeon.indoorLayout?.strictDistinct)IndoorBlueprint.assertDistinctLayout(dungeon);
     require('./indoorRoofPlan').assertRoofCoverage(dungeon);
-    try { const sc = require('./blueprintSpatialComposition').validateFinalGrid(dungeon); dungeon.spatialCompositionCheck = sc; console.info('[SpatialComposition]', JSON.stringify({ geoKey, valid: sc.valid, issues: sc.issues.map(i => i.code), metrics: sc.postRepack?.metrics, puzzleThresholdValid: sc.puzzleThreshold?.valid })); } catch (e) { console.warn('[SpatialComposition] check failed:', e.message); }
+    let spatialCheck;
+    try { spatialCheck = require('./blueprintSpatialComposition').validateFinalGrid(dungeon); dungeon.spatialCompositionCheck = spatialCheck; console.info('[SpatialComposition]', JSON.stringify({ geoKey, valid: spatialCheck.valid, issues: spatialCheck.issues.map(i => i.code), metrics: spatialCheck.postRepack?.metrics, puzzleThresholdValid: spatialCheck.puzzleThreshold?.valid })); } catch (e) { console.warn('[SpatialComposition] check failed:', e.message); }
+    if(dungeon.blueprint?.indoorPlan?.mainRoute&&(!spatialCheck?.postRepack?.metrics?.routeClear||!spatialCheck?.approachClearance?.metrics?.viewClear||!spatialCheck?.approachClearance?.metrics?.pathClear))
+      throw Error('The authored main route or chosen reveal is obstructed on the finished grid.');
     if(dungeon.indoorLayout?.strictDistinct&&dungeon.sceneArchitecture?.reason!=='disabled'&&dungeon.sceneSpec?.architecture==='temple'&&dungeon.blueprint?.indoorPlan?.modules?.length&&
       (dungeon.sceneArchitecture?.modules||[]).filter(module=>module.status==='built').length!==dungeon.blueprint.indoorPlan.modules.length)
       throw Error('Temple blueprint contains an architecture module that was not built.');
@@ -3574,8 +3577,10 @@ async function generateDungeonBlueprint($, roomDescription, puzzleDesc, classifi
     return DungeonGeneration.seedBlueprint({base:{floor:0,ceil:plan.clearance},indoorPlan:{rooms:[],corridors:[],modules:[]},
       props:[],designContract:{version:1,source:'saved-city-building-plan',added:[],rejected:[]}},generation);
   }
-  if ((typeof StoryPrompts !== 'undefined' && (StoryPrompts.isHolodek1() || StoryPrompts.isLocalPlay?.())) ||
-      (typeof require === 'function' && require('./genreAssetPolicy').catalog(sceneSpec || {}).strict)) {
+  const selectedBlueprintModel=typeof require==='function'?require('./gameModels')?.snapshot?.().id:null;
+  const traditionalBlueprint=selectedBlueprintModel==='qwen3.5-9b'||selectedBlueprintModel==='dory2.0-4b';
+  if (!traditionalBlueprint && ((typeof StoryPrompts !== 'undefined' && (StoryPrompts.isHolodek1() || StoryPrompts.isLocalPlay?.())) ||
+      (typeof require === 'function' && require('./genreAssetPolicy').catalog(sceneSpec || {}).strict))) {
     const parsed = await require('./holodekBlueprint').generate($, { roomDescription, puzzleDesc, classification, size, customTiles, generation, sceneSpec });
     return BlueprintDesign.enrich(DungeonGeneration.seedBlueprint(parsed, generation), { classification, size, generation, sceneSpec, description: roomDescription });
   }
@@ -10720,7 +10725,7 @@ Respond ONLY {"action":"X"} with X ∈ {"${ACTION_ENUM.join('","')}"}.`;
 
   const localActionWork = typeof StoryPrompts !== 'undefined' && StoryPrompts.isHolodek1();
   const intentResp = localActionWork ? await require('./holodekAdjudication').action($,
-    { userInput, objects: objectsInRoom, puzzle: puzzleInRoom, solution: puzzleSolution, task: activeTask }, ACTION_ENUM) : await $.assistant.generation({ maxTokens: 60,
+    { userInput, objects: objectsInRoom, puzzle: puzzleInRoom, solution: puzzleSolution, task: activeTask }, ACTION_ENUM) : await $.assistant.generation({ maxTokens: 60, component: 'action-kind', tier: 'ordinary',
     parameters: { action: { type: String, enum: ACTION_ENUM } }
   });
 
@@ -10758,7 +10763,7 @@ Respond ONLY {"action":"X"} with X ∈ {"${ACTION_ENUM.join('","')}"}.`;
   const outcomesResponse = localActionWork ? await require('./holodekAdjudication').ranges($, {
     actors: selectedCharacters, action, userInput, consoleText: updatedGameConsole, exhausted: isExhausted,
     task: activeTask, evidenceIds: recalled?.evidence.map(row => row.id) || []
-  }) : await $.assistant.generation({ maxTokens: Math.min(7200, 800 + selectedCharacters.length * 1000) });
+  }) : await $.assistant.generation({ maxTokens: Math.min(7200, 800 + selectedCharacters.length * 1000), component: 'action-outcomes', tier: 'heavy' });
   const decodedMetadata = typeof AdjudicationMetadata !== 'undefined' ? AdjudicationMetadata.extract(outcomesResponse.content) : null;
   let outcomesData = (decodedMetadata?.content ?? outcomesResponse.content ?? "").trim();
   console.log("Raw LLM outcomes response:", outcomesData);
@@ -10938,6 +10943,8 @@ async function generateAdditionalOutcomes($, initialOutcomes, updatedGameConsole
   // Pull action from initial outcomes
   const action = String(initialOutcomes?.Action || initialOutcomes?.action || 'Unknown');
   const localEffects = typeof StoryPrompts !== 'undefined' && StoryPrompts.isHolodek1() ? require('./holodekAdjudication') : null;
+  const hybridXpAdjudicator = localEffects || (typeof require === 'function' && require('./gameModels').isLocalHybrid(require('./gameModels').snapshot().id) ? require('./holodekAdjudication') : null);
+  const getTurnXpLedger = () => (currentRoomData.awardedXpKeys || (currentRoomData.awardedXpKeys = {}));
   const effectLink = (component, parameters, instruction) => localEffects.json($, component, parameters,
     { userInput, room: localEffects.facts(updatedGameConsole, { solution: true }), task: activeTask,
       selectedResults: localEffects.selected(initialOutcomes) }, instruction);
@@ -11254,8 +11261,8 @@ if (typeof currentRoomData.trapTriggered !== "boolean") {
   if (objectToBeDiscovered || exitToBeDiscovered) {
     const xpEligibleCharacters = [...pcs, ...npcs];
     await $.user`For the following characters: ${xpEligibleCharacters.join(", ")}, assign XP for discovering new objects or exits in the room. Award up to 500 XP to each character who contributed to the discovery, based on the initial outcomes: ${serializedInitialOutcomes}. Respond with a JSON object mapping character names to their XP but do not include the word json, just the object, to avoid syntax errors.`;
-    const xpResponse = localEffects ? await localEffects.xp($, xpEligibleCharacters, initialOutcomes,
-      'Assign 0-500 integer discovery XP; only contributors receive XP.') : await $.assistant.generation({ maxTokens: 60 });
+    const xpResponse = hybridXpAdjudicator ? await hybridXpAdjudicator.xp($, xpEligibleCharacters, initialOutcomes,
+      'Assign 0-500 integer discovery XP; only contributors receive XP.', { discovery: true, ledger: getTurnXpLedger(), scope: 'discovery' }) : await $.assistant.generation({ maxTokens: 60 });
     try { xp_awarded = JSON.parse((xpResponse.content || "{}").trim()); }
     catch { xp_awarded = {}; }
     console.log("XP awarded for discoveries:", xp_awarded);
@@ -11385,8 +11392,8 @@ if (typeof currentRoomData.trapTriggered !== "boolean") {
   if (!exhausted || firstPuzzleCompletion) {
     const xpEligibleCharacters = firstPuzzleCompletion ? contributors : [...pcs, ...npcs];
     await $.user`For the following characters: ${xpEligibleCharacters.join(", ")}, decide which characters deserve XP based on their actions in the initial outcomes, excluding discovery-based XP already awarded, and assign up to 500 XP to each deserving character for non-discovery actions. ${firstPuzzleCompletion ? 'This is a verified FIRST puzzle completion: award positive puzzle-solving XP to these living contributors even though the room is now exhausted.' : ''} Respond with a JSON object mapping character names to their XP but do not include the word json, just the object, to avoid syntax errors.`;
-    const xpResponse = localEffects ? await localEffects.xp($, xpEligibleCharacters, initialOutcomes,
-      'Assign 0-500 integer non-discovery XP, excluding discovery XP already awarded. ' + (firstPuzzleCompletion ? 'The engine verified a FIRST full puzzle completion; award positive XP to these living contributors.' : '')) : await $.assistant.generation({ maxTokens: Math.min(500, 60 + xpEligibleCharacters.length * 24) });
+    const xpResponse = hybridXpAdjudicator ? await hybridXpAdjudicator.xp($, xpEligibleCharacters, initialOutcomes,
+      'Assign 0-500 integer non-discovery XP, excluding discovery XP already awarded. ' + (firstPuzzleCompletion ? 'The engine verified a FIRST full puzzle completion; award positive XP to these living contributors.' : ''), { firstPuzzleCompletion, ledger: getTurnXpLedger(), scope: 'non-discovery' }) : await $.assistant.generation({ maxTokens: Math.min(500, 60 + xpEligibleCharacters.length * 24) });
     let additionalXp = {};
     try { additionalXp = JSON.parse((xpResponse.content || "{}").trim()); } catch {}
     if (firstPuzzleCompletion) {
@@ -11510,7 +11517,7 @@ Return ONLY JSON with keys:
 `;
 
   const intentResponse = typeof StoryPrompts !== 'undefined' && StoryPrompts.isHolodek1() ?
-    await require('./holodekAdjudication').gate($, userInput, updatedGameConsole) : await $.assistant.generation({ maxTokens: 120,
+    await require('./holodekAdjudication').gate($, userInput, updatedGameConsole) : await $.assistant.generation({ maxTokens: 120, component: 'action-gate', tier: 'ordinary',
     parameters: {
       engagedInDialogue:   { type: Boolean },
       justLooking:         { type: Boolean },

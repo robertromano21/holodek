@@ -383,7 +383,7 @@
     }
     const primaryRoute = spatialAnchors?.indoor && (spatialAnchors.approachIndex !== spatialAnchors.entranceIndex ||
       spatialAnchors.destinationIndex !== spatialAnchors.entranceIndex);
-    const reservedRoute = new Set(primaryRoute ? spatialAnchors.sightline?.aisleCells || [] : []);
+    const reservedRoute = new Set(primaryRoute ? [...(spatialAnchors.sightline?.aisleCells||[]),...(spatialAnchors.mainRouteKeys||[]),...(spatialAnchors.reveal?.featureSightline||[])] : []);
     const reach = reachable(dungeon), candidates = [], occupied = new Set((dungeon.sceneObjects || []).map(o => `${o.x},${o.y}`));
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
       const k = `${x},${y}`, c = dungeon.cells[k], d = Math.hypot(x - dungeon.start.x, y - dungeon.start.y);

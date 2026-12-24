@@ -3,6 +3,55 @@ const { retortSchemaToJsonSchema } = require('retort-js/dist/tooling');
 
 // Retort's converter omits array cardinality. Preserve it before provider/local validation.
 function toJSON(parameters) {
+  // A root discriminated contract ({type: fields, variants}) converts its field map, then splits into anyOf branches.
+  if (parameters && typeof parameters === 'object' && !Array.isArray(parameters) && (parameters.variants || parameters.alternatives) &&
+      parameters.type && typeof parameters.type === 'object' && !Array.isArray(parameters.type)) {
+    const root = toJSON(parameters.type);
+    bounds(parameters, root);
+    // compactVariants: hoist every subschema shared by all branches to the root, so the wire schema carries
+    // each shared field once and branches keep only what differs (holodek-1 counts schema tokens against its budget).
+    if (parameters.compactVariants && Array.isArray(root.anyOf) && root.anyOf.length > 1 &&
+        root.anyOf.every(b => b && b.type === 'object' && b.properties)) {
+      const branches = root.anyOf, shared = {}, sharedRequired = [];
+      for (const [key, child] of Object.entries(branches[0].properties)) {
+        const text = JSON.stringify(child);
+        if (branches.every(b => Object.hasOwn(b.properties, key) && JSON.stringify(b.properties[key]) === text)) {
+          shared[key] = child;
+          if (branches.every(b => (b.required || []).includes(key))) sharedRequired.push(key);
+        }
+      }
+      if (Object.keys(shared).length) {
+        // Keys that differ between branches must still be declared on the root, otherwise the root's
+        // additionalProperties:false rejects them. Declare the loosest version there (union of enums, smallest
+        // array minimums); each branch still applies its own stricter constraint.
+        const loosest = (a, b) => {
+          if (JSON.stringify(a) === JSON.stringify(b)) return a;
+          if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) || Array.isArray(b)) return {};
+          const out = { ...a };
+          if (Array.isArray(a.enum) && Array.isArray(b.enum)) out.enum = [...a.enum, ...b.enum.filter(v => !a.enum.some(x => JSON.stringify(x) === JSON.stringify(v)))];
+          if (a.minItems !== undefined || b.minItems !== undefined) out.minItems = Math.min(a.minItems ?? 0, b.minItems ?? 0);
+          if (a.properties && b.properties) out.properties = Object.fromEntries(Object.entries(a.properties).map(([k, v]) => [k, Object.hasOwn(b.properties, k) ? loosest(v, b.properties[k]) : v]));
+          if (a.items && b.items) out.items = loosest(a.items, b.items);
+          return out;
+        };
+        for (const b of branches) for (const [key, child] of Object.entries(b.properties)) {
+          if (branches.every(o => Object.hasOwn(o.properties, key) && JSON.stringify(o.properties[key]) === JSON.stringify(branches[0].properties[key]))) continue;
+          shared[key] = Object.hasOwn(shared, key) && shared[key] !== undefined && shared['__seen_' + key] ? loosest(shared[key], child) : child;
+          Object.defineProperty(shared, '__seen_' + key, { value: true, enumerable: false, configurable: true });
+        }
+        root.type = 'object'; root.properties = shared;
+        if (sharedRequired.length) root.required = sharedRequired;
+        if (branches.every(b => b.additionalProperties === false)) root.additionalProperties = false;
+        root.anyOf = branches.map(b => {
+          const properties = Object.fromEntries(Object.entries(b.properties).filter(([key]) => !branches.every(o => Object.hasOwn(o.properties, key) && JSON.stringify(o.properties[key]) === JSON.stringify(branches[0].properties[key]))));
+          const required = (b.required || []).filter(key => !sharedRequired.includes(key));
+          // Branches only constrain the fields that differ; the root owns the full property list.
+          return { type: 'object', properties, ...(required.length ? { required } : {}), additionalProperties: true };
+        });
+      }
+    }
+    return root;
+  }
   const schema = retortSchemaToJsonSchema(parameters);
   function bounds(source, target) {
     if (!source || !target || typeof source !== 'object') return;

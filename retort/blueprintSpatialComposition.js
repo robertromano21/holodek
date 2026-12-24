@@ -8,6 +8,8 @@ const DISTINCTIVE_ROOFS = new Set([
   'ribbed', 'domed', 'fan', 'pendentive', 'squinch', 'groin', 'coffered', 'gold-coffered', 'hammerbeam'
 ]);
 const DESTINATION_ROLES = new Set(['sanctum', 'shrine', 'rotunda', 'keep']);
+const MAX_APPROACH_TURNS = 5;
+const maxApproachLength = (grid = 64) => Math.max(54, Math.round((Number(grid) || 64) * 0.85));
 
 const centerOf = (r) => r.walkableCenter || ({
   x: r.x + Math.floor(r.w / 2),
@@ -31,7 +33,7 @@ function isRoofedInterior(dungeon, options = {}) {
   return true;
 }
 
-function promptGuidance({ indoor, biome, architecture, roofPolicy, venue } = {}) {
+function promptGuidance({ indoor, biome, architecture, roofPolicy, venue, authoredRoute=false } = {}) {
   if (venue) return '';
   if (indoor) {
     const natural = isNaturalUnderground({ indoor: true, architecture, biome });
@@ -40,9 +42,10 @@ function promptGuidance({ indoor, biome, architecture, roofPolicy, venue } = {})
       : 'Give the destination chamber taller clearance and/or a distinctive roof or vault style so the main route ends in a visible architectural climax.';
     return [
       'SPATIAL COMPOSITION:',
+      authoredRoute?'1) Primary route & circulation: Choose a purposeful ordered progression through your rooms (direct or via 1-2 intermediate rooms, at most 4-5 turns — dramatic delayed reveals without overly winding mazes). Use wider main passages (3-4 tiles) and narrower side passages (2 tiles). Attach secondary spaces to the actual rooms they serve.':
       '1) Primary route & circulation: Establish one legible main progression from the entrance through a primary approach/main space toward a focal destination chamber (for example: entrance -> main hall/nave/passage -> destination/sanctum/focal chamber). Attach secondary spaces (chapels, crypts, alcoves, galleries, guardrooms, side chambers) to the intermediate or focal spaces they logically serve rather than radiating nearly all corridors directly off the entrance. Make main spine corridors (entrance -> approach -> destination) wider (3-4 tiles) than side passages (2 tiles).',
       '2) Footprint & shape variety with deliberate symmetry: Vary room widths, heights, shapes (hall, round, irregular), and floor elevations according to each space\'s purpose instead of repeating identical rectangles. Deliberate architectural symmetry (such as paired flanking chapels or twin alcoves on opposite sides of the main axis) is encouraged.',
-      '3) Rhythmic supports & vertical hierarchy: Frame the main approach toward the destination threshold with matched structural supports (columns, pillars, arch piers, or biome-fitting supports) while keeping the center sightline clear; use broken or ruined supports as accents rather than the only supports. Repeat matched intact supports as pairs on both sides of that sightline. ' + roofLine,
+      (natural ? '3) Natural framing & vertical hierarchy: Frame the main subterranean route with organic rock formations, ledges, or irregular cavern chambers while keeping '+(authoredRoute?'the chosen reveal and walking lane clear':'the center sightline clear')+' — skip classical colonnades. ' : '3) Rhythmic supports & vertical hierarchy: Frame the main approach toward the destination threshold with matched structural supports (columns, pillars, arch piers, or biome-fitting supports — e.g. an approach colonnade module in monumental/classical spaces) while keeping '+(authoredRoute?'the chosen reveal and walking lane clear':'the center sightline clear')+'; use broken or ruined supports as accents rather than the only supports. Repeat matched intact supports as pairs on both sides of the approach. ') + roofLine,
       '4) Shared threshold: Keep the transition from the main approach into the destination open and legible so architecture and any physical puzzle mechanism share that same threshold sightline.'
     ].join(' ');
   }
@@ -135,7 +138,10 @@ function buildContract(blueprint, { indoor, biome, architecture, roofPolicy, siz
   if (isIndoor && Array.isArray(blueprint?.indoorPlan?.rooms) && blueprint.indoorPlan.rooms.length) {
     const rooms = blueprint.indoorPlan.rooms;
     const corridors = Array.isArray(blueprint.indoorPlan.corridors) ? blueprint.indoorPlan.corridors : [];
-    const { entranceIndex, approachIndex, destinationIndex } = inferRoomIndices(rooms, corridors);
+    const mainRoute=blueprint.indoorPlan.mainRoute;
+    const indices=mainRoute?.roomIndices;
+    const authored=Array.isArray(indices)&&indices.length>=2&&indices.every(i=>Number.isInteger(i)&&rooms[i])&&new Set(indices).size===indices.length&&rooms[indices[0]].role==='entrance';
+    const { entranceIndex, approachIndex, destinationIndex } = authored?{entranceIndex:indices[0],approachIndex:indices.at(-2),destinationIndex:indices.at(-1)}:inferRoomIndices(rooms, corridors);
     const dest = rooms[destinationIndex] || rooms[approachIndex] || rooms[entranceIndex];
     const approach = rooms[approachIndex] || rooms[entranceIndex];
     const roofed = roofPolicy !== 'open' && !isNaturalUnderground({ indoor: true, architecture, biome });
@@ -145,7 +151,7 @@ function buildContract(blueprint, { indoor, biome, architecture, roofPolicy, siz
       biome: biome || null,
       architecture: architecture || null,
       roofPolicy: roofPolicy || (roofed ? 'covered' : 'open'),
-      primaryRoute: { entranceIndex, approachIndex, destinationIndex },
+      primaryRoute: { entranceIndex, approachIndex, destinationIndex,...(authored?{roomIndices:indices.slice(),focalFeature:mainRoute.focalFeature,reveal:mainRoute.reveal}: {}) },
       sharedThreshold: {
         anchorKind: 'threshold',
         fromRoom: approachIndex,
@@ -256,6 +262,134 @@ function traceSightline(dungeon, from, to, room) {
   };
 }
 
+function featureSightline(dungeon,from,to){
+  const view=traceSightline(dungeon,from,to,null),target=`${to.x},${to.y}`;
+  view.blockedCells=view.blockedCells.filter(cell=>cell.key!==target);
+  view.clear=view.blockedCells.length===0;
+  return view;
+}
+
+function firstVisibleIndex(dungeon,points,target,reach){
+  const {width}=dungeon.layout,cells=dungeon.cells;
+  for(let i=0;i<points.length;i++){
+    const from=points[i],dx=target.x-from.x,dy=target.y-from.y,steps=Math.ceil(Math.hypot(dx,dy));
+    if(!steps||!reach.seen[from.y*width+from.x])continue;
+    let clear=true;
+    for(let j=0;j<steps;j++){
+      const x=Math.round(from.x+dx*j/steps),y=Math.round(from.y+dy*j/steps),cell=cells[`${x},${y}`];
+      if(x===target.x&&y===target.y)continue;
+      if(!cell||cell.tile==='pillar'||!isWalkable(cell)&&!cell.puzzleFixture){clear=false;break;}
+    }
+    if(clear)return i;
+  }
+  return -1;
+}
+
+// Resolve the authored route against the corridor center paths actually carved
+// on the grid. A vista is independent of the walking lane; the player may turn
+// several corners before seeing a focal chamber.
+function authoredAnchors(dungeon, rooms, corridors, route) {
+  const indices=route.roomIndices;
+  const entranceIndex=indices[0],approachIndex=indices.at(-2),destinationIndex=indices.at(-1);
+  const entranceCenter=centerOf(rooms[entranceIndex]),approachCenter=centerOf(rooms[approachIndex]),destinationCenter=centerOf(rooms[destinationIndex]);
+  const points=[],missingLinks=[],legs=[];
+  for(let i=1;i<indices.length;i++){
+    const from=indices[i-1],to=indices[i];
+    const link=corridors.find(c=>c.mainRoute&&linksRooms(corridorRoomPair(c,rooms),from,to));
+    if(!link||!Array.isArray(link.path)||link.path.length<2){missingLinks.push([from,to]);continue;}
+    const start=centerOf(rooms[from]);
+    const segment=link.path[0].x===start.x&&link.path[0].y===start.y?link.path:link.path.slice().reverse();
+    legs.push(segment);
+    for(const p of segment)if(!points.length||points.at(-1).x!==p.x||points.at(-1).y!==p.y)points.push(p);
+  }
+  if(!points.length)points.push(entranceCenter);
+  const nav=makeNavigation(dungeon),reach=reachable(nav,dungeon.start);
+  const first=points[0],firstIndex=first.y*nav.width+first.x;
+  if(reach.seen[firstIndex]&&(first.x!==dungeon.start.x||first.y!==dungeon.start.y)){
+    const lead=[];
+    for(let i=reach.parent[firstIndex];i>=0;i=reach.parent[i])lead.push({x:i%nav.width,y:Math.floor(i/nav.width)});
+    points.unshift(...lead.reverse());
+  }
+  const finalLeg=legs.at(-1)||points;
+  const destinationRoom=rooms[destinationIndex],approachRoom=rooms[approachIndex];
+  const entry=finalLeg.findIndex(p=>insideRoom(destinationRoom,p));
+  const threshold=entry>=0?finalLeg[entry]:destinationCenter;
+  const before=finalLeg[Math.max(0,entry-1)]||approachCenter;
+  const dx=threshold.x-before.x,dy=threshold.y-before.y,len=Math.max(1,Math.hypot(dx,dy));
+  const approachPoints=finalLeg.filter(p=>insideRoom(approachRoom,p));
+  const approachEnd=approachPoints.at(-1)||approachCenter;
+  // Use the final straight portion inside the approach for support placement.
+  let approachStart=approachPoints[0]||approachCenter;
+  for(let i=approachPoints.length-2;i>0;i--){
+    const a=approachPoints[i-1],b=approachPoints[i],c=approachPoints[i+1];
+    if(b.x-a.x!==c.x-b.x||b.y-a.y!==c.y-b.y){approachStart=b;break;}
+  }
+  const approachSightline=traceSightline(dungeon,approachStart,approachEnd,approachRoom);
+
+  const request=route.reveal||{},kind=request.kind||'threshold';
+  let requestedRoom=indices.includes(request.roomIndex)?request.roomIndex:
+    kind==='arrival'?entranceIndex:kind==='gallery'?indices.find(i=>rooms[i].role==='gallery')??approachIndex:approachIndex;
+  const inRequested=points.map((point,i)=>({point,i})).filter(row=>insideRoom(rooms[requestedRoom],row.point));
+  const center=centerOf(rooms[requestedRoom]);
+  let desired=request.position==='entry'?inRequested[0]:request.position==='exit'?inRequested.at(-1):
+    inRequested.slice().sort((a,b)=>Math.hypot(a.point.x-center.x,a.point.y-center.y)-Math.hypot(b.point.x-center.x,b.point.y-center.y))[0];
+  if(kind==='turn'&&inRequested.length){
+    const turns=inRequested.filter(({i})=>i>0&&i<points.length-1&&(points[i].x-points[i-1].x!==points[i+1].x-points[i].x||points[i].y-points[i-1].y!==points[i+1].y-points[i].y));
+    if(turns.length)desired=turns.sort((a,b)=>Math.abs(a.i-(desired?.i||0))-Math.abs(b.i-(desired?.i||0)))[0];
+  }
+  desired ||= {point:approachCenter,i:Math.max(0,points.length-2)};
+  const previous=dungeon.spatialAnchors;
+  const sameRoute=previous?.mainRoute?.join(',')===indices.join(',');
+  // Keep the resolved reveal fixed after architecture and scenery are added so
+  // the final check detects an obstructed view rather than moving its camera.
+  let target=sameRoute&&previous.reveal?.target?previous.reveal.target:destinationCenter;
+  const previousFeature=sameRoute?previous.reveal?.featurePoint:null;
+  const targetIsFeature=previousFeature&&previousFeature.x===target.x&&previousFeature.y===target.y;
+  let view=sameRoute&&previous.reveal?.point?(targetIsFeature?featureSightline(dungeon,previous.reveal.point,target):traceSightline(dungeon,previous.reveal.point,target,null)):null;
+  if(!view){
+    // Find a focal site inside the authored destination whose first actual
+    // visibility best fulfills the selected reveal. Sample bounded positions
+    // within the room; the model's geometry and route are never replaced.
+    const r=destinationRoom,samples=[destinationCenter],sampleKeys=new Set([`${destinationCenter.x},${destinationCenter.y}`]);
+    for(const fx of [.15,.3,.5,.7,.85])for(const fy of [.15,.3,.5,.7,.85]){
+      const p={x:r.x+Math.floor((r.w-1)*fx),y:r.y+Math.floor((r.h-1)*fy)},key=`${p.x},${p.y}`,cell=dungeon.cells[key];
+      if(sampleKeys.has(key)||!isWalkable(cell)||!reach.seen[p.y*nav.width+p.x]||cell.architectureModuleReserved)continue;
+      samples.push(p);sampleKeys.add(key);
+    }
+    const isFeature=route.focalFeature&&route.focalFeature!=='architecture';
+    let best=null,bestScore=Infinity;
+    for(const site of samples){
+      const first=firstVisibleIndex(dungeon,points,site,reach);
+      if(first<0)continue;
+      const cost=Math.abs(first-desired.i)*3+Math.hypot(site.x-destinationCenter.x,site.y-destinationCenter.y)*.25+
+        (isFeature&&dungeon.cells[`${site.x},${site.y}`]?.navigationReserved?12:0);
+      if(cost<bestScore){bestScore=cost;best={site,first};}
+    }
+    if(best){target=best.site;view=traceSightline(dungeon,points[best.first],target,null);}
+    else view=traceSightline(dungeon,desired.point,target,null);
+  }
+  const mainRouteKeys=[...new Set(points.map(p=>`${p.x},${p.y}`))];
+  const featureView=previousFeature?featureSightline(dungeon,view.from,previousFeature):null;
+  const featureKeys=featureView?featureView.aisleCells.slice(0,-1):[];
+  const protectedAisle=new Set([...mainRouteKeys,...view.aisleCells,...approachSightline.aisleCells,...featureKeys]);
+  // A chosen focal prop may occupy its own visible site, but no walking cell.
+  if(route.focalFeature&&route.focalFeature!=='architecture'&&!mainRouteKeys.includes(`${target.x},${target.y}`))protectedAisle.delete(`${target.x},${target.y}`);
+  const firstVisibleStep=firstVisibleIndex(dungeon,points,previousFeature||target,reach);
+  for(const key of approachSightline.aisleCells){
+    const [x,y]=key.split(',').map(Number),horizontal=Math.abs(approachEnd.x-approachStart.x)>=Math.abs(approachEnd.y-approachStart.y);
+    for(const s of [-1,1]){const p={x:x+(horizontal?0:s),y:y+(horizontal?s:0)};if(insideRoom(approachRoom,p))protectedAisle.add(`${p.x},${p.y}`);}
+  }
+  return {version:VERSION,indoor:true,entranceIndex,approachIndex,destinationIndex,entranceCenter,approachCenter,destinationCenter,
+    mainRoute:indices.slice(),mainRouteKeys,mainRoutePoints:points,missingRouteLinks:missingLinks,
+    focalFeature:route.focalFeature||'architecture',threshold:{...threshold,direction:{dx:dx/len,dy:dy/len}},
+    reveal:{kind,requestedRoom,requestedPosition:request.position||'center',requestedPoint:desired.point,
+      roomIndex:rooms.findIndex(r=>insideRoom(r,view.from)),point:view.from,target,clear:view.clear,
+      firstVisiblePoint:firstVisibleStep>=0?points[firstVisibleStep]:null,firstVisibleStep,
+      ...(featureView?{featurePoint:previousFeature,featureSightline:featureKeys,featureVisible:featureView.clear}:{}),
+      adjusted:view.from.x!==desired.point.x||view.from.y!==desired.point.y},
+    sightline:view,approachSightline,centerAisleKeys:[...protectedAisle]};
+}
+
 function resolveSpatialAnchors(dungeon) {
   if (!dungeon || !dungeon.layout || !dungeon.cells) return null;
   const { width: w, height: h } = dungeon.layout;
@@ -264,6 +398,11 @@ function resolveSpatialAnchors(dungeon) {
   const contract = dungeon.blueprint?.spatialComposition || null;
 
   if (rooms.length) {
+    const authored=contract?.primaryRoute;
+    if(Array.isArray(authored?.roomIndices)&&authored.roomIndices.length>=2&&authored.roomIndices.every(i=>rooms[i])){
+      const anchors=authoredAnchors(dungeon,rooms,corridors,authored);
+      dungeon.spatialAnchors=anchors;return anchors;
+    }
     const inferred = inferRoomIndices(rooms, corridors);
     const validIdx = (idx) => Number.isInteger(idx) && idx >= 0 && idx < rooms.length;
     const entranceIndex = validIdx(contract?.primaryRoute?.entranceIndex) ? contract.primaryRoute.entranceIndex : inferred.entranceIndex;
@@ -381,21 +520,22 @@ function linksRooms(pair, i, j) {
   return i !== j && ((a === i && b === j) || (a === j && b === i));
 }
 
-// Processional spine: main-route corridors (entrance -> approach, approach -> destination)
-// should be wider than side passages. Never mutates widths; reports diagnostics for the LLM.
+// Processional spine: every consecutive authored route leg must be wider than
+// secondary passages. Legacy blueprints retain their inferred two-leg check.
 function checkSpineCorridorWidths(dungeon, rooms, corridors, anchors, issues, metrics) {
   metrics.spineCorridorWidths = [];
   metrics.sideCorridorWidths = [];
   if (!anchors || rooms.length < 3 || !corridors.length) return;
   const { entranceIndex, approachIndex, destinationIndex } = anchors;
   if (approachIndex === entranceIndex && destinationIndex === entranceIndex) return;
+  const route=anchors.mainRoute||[entranceIndex,approachIndex,destinationIndex];
   const spine = [], side = [];
   for (const c of corridors) {
-    if (!c || c.repaired) continue;
+    if (!c || c.repaired&&!c.mainRoute) continue;
     const pair = corridorRoomPair(c, rooms);
     if (pair[0] < 0 || pair[1] < 0 || pair[0] === pair[1]) continue;
     const width = Number.isFinite(Number(c.width)) ? Number(c.width) : 2;
-    if (linksRooms(pair, entranceIndex, approachIndex) || linksRooms(pair, approachIndex, destinationIndex)) spine.push(width);
+    if (route.some((room,i)=>i>0&&linksRooms(pair,route[i-1],room))) spine.push(width);
     else side.push(width);
   }
   metrics.spineCorridorWidths = spine;
@@ -410,7 +550,7 @@ function checkSpineCorridorWidths(dungeon, rooms, corridors, anchors, issues, me
       code: 'spine-corridor-not-processional',
       stage: 'connections',
       severity: 'error',
-      message: 'Main spine corridors are not wider than the side passages after repacking: spine widths [' + spine.join(', ') + '] (entrance room ' + entranceIndex + ' -> approach room ' + approachIndex + ' -> destination room ' + destinationIndex + ') vs side passage widths [' + side.join(', ') + ']. Make the main spine corridors wider (3-4 tiles) than the side passages (2 tiles) so the processional axis reads immediately; keep side passages narrower.',
+      message: 'Main spine corridors are not wider than the side passages after repacking: spine widths [' + spine.join(', ') + '] (rooms '+route.join(' -> ')+') vs side passage widths [' + side.join(', ') + ']. Make the main spine corridors wider (3-4 tiles) than the side passages (2 tiles) so the processional axis reads immediately; keep side passages narrower.',
       detail: { spineCorridorWidths: spine, sideCorridorWidths: side, minSpine, maxSide }
     });
   }
@@ -445,8 +585,9 @@ function validateFlankingColonnade(dungeon, options = {}) {
   const approachRoom = rooms[approachIndex];
   if (!approachRoom || (approachIndex === entranceIndex && destinationIndex === entranceIndex)) { metrics.flankingSkipped = 'no-approach-room'; return { issues, metrics }; }
   metrics.flankingChecked = true;
-  const from = anchors.sightline.from || anchors.approachCenter;
-  const to = anchors.sightline.to || anchors.threshold;
+  const line=anchors.approachSightline||anchors.sightline;
+  const from = line.from || anchors.approachCenter;
+  const to = line.to || anchors.threshold;
   const dx = to.x - from.x, dy = to.y - from.y;
   const len = Math.max(1, Math.hypot(dx, dy));
   const ux = dx / len, uy = dy / len;
@@ -520,6 +661,31 @@ function validatePostRepack(dungeon, options = {}) {
   }
 
   const { entranceIndex, approachIndex, destinationIndex } = anchors;
+  if(anchors.mainRoute){
+    const nav=makeNavigation(dungeon),blocked=[],points=anchors.mainRoutePoints;
+    let turns=0;
+    for(let i=0;i<points.length;i++){
+      const p=points[i],at=p.y*nav.width+p.x,prior=points[i-1];
+      if(!nav.passable[at]||prior&&(Math.abs(p.x-prior.x)+Math.abs(p.y-prior.y)!==1||Math.abs(nav.floors[at]-nav.floors[prior.y*nav.width+prior.x])>1.5))blocked.push(`${p.x},${p.y}`);
+      if(i>1&&prior.x-points[i-2].x!==p.x-prior.x||i>1&&prior.y-points[i-2].y!==p.y-prior.y)turns++;
+    }
+    metrics.mainRoute=anchors.mainRoute.slice();metrics.routeLength=points.length;metrics.routeTurns=turns;
+    metrics.routeClear=blocked.length===0&&!anchors.missingRouteLinks.length;
+    metrics.reveal=anchors.reveal;
+    if(!metrics.routeClear)issues.push({code:'authored-route-blocked',stage:'connections',severity:'error',
+      message:`Authored main route ${anchors.mainRoute.join(' -> ')} is missing physical links or has impassable steps: ${JSON.stringify({missing:anchors.missingRouteLinks,blocked:blocked.slice(0,8)})}. Preserve each wide link and a traversable floor transition.`,detail:{blocked,missing:anchors.missingRouteLinks}});
+    const maxLen = maxApproachLength(dungeon?.layout?.width || 64);
+    metrics.approachPacingOk = turns <= MAX_APPROACH_TURNS && points.length <= maxLen;
+    if (!metrics.approachPacingOk) {
+      issues.push({
+        code: 'approach-too-winding',
+        stage: 'connections',
+        severity: 'error',
+        message: 'Main approach route ' + anchors.mainRoute.join(' -> ') + ' is overly winding (' + points.length + ' tiles, ' + turns + ' turns; keep within ' + maxLen + ' tiles and ' + MAX_APPROACH_TURNS + ' turns). Keep delayed reveals purposeful with 1-2 intermediate rooms and direct or single-bend corridors rather than a zig-zagging maze.',
+        detail: { routeLength: points.length, routeTurns: turns, maxRouteLength: maxLen, maxRouteTurns: MAX_APPROACH_TURNS }
+      });
+    }
+  }
 
   // 1) Excessive entrance fan-out check (on final repacked corridors).
   if (rooms.length >= 5 && corridors.length) {
@@ -546,7 +712,7 @@ function validatePostRepack(dungeon, options = {}) {
   }
 
   // 2) Repeated footprint check after repacking (explicitly allowing deliberate symmetric pairs).
-  const coreIndices = new Set([entranceIndex, approachIndex, destinationIndex]);
+  const coreIndices = new Set(anchors.mainRoute||[entranceIndex, approachIndex, destinationIndex]);
   const siblings = rooms.map((r, i) => ({ r, i })).filter(x => !coreIndices.has(x.i));
   metrics.siblingCount = siblings.length;
   if (siblings.length >= 4) {
@@ -596,7 +762,7 @@ function validatePostRepack(dungeon, options = {}) {
       code: 'blocked-approach-sightline',
       stage: 'spaces',
       severity: 'error',
-      message: `The main approach sightline from room ${approachIndex} toward the destination threshold (${anchors.threshold.x},${anchors.threshold.y}) is obstructed at ${anchors.sightline.blockedCells.map(c => c.key).slice(0, 4).join(', ')}. Keep the center aisle clear and flank it with matched supports.`,
+      message: anchors.mainRoute?`The selected reveal from (${anchors.sightline.from.x},${anchors.sightline.from.y}) toward the focal space (${anchors.sightline.to.x},${anchors.sightline.to.y}) is obstructed at ${anchors.sightline.blockedCells.map(c=>c.key).slice(0,4).join(', ')}.`:`The main approach sightline from room ${approachIndex} toward the destination threshold (${anchors.threshold.x},${anchors.threshold.y}) is obstructed at ${anchors.sightline.blockedCells.map(c => c.key).slice(0, 4).join(', ')}. Keep the center aisle clear and flank it with matched supports.`,
       detail: { blockedCells: anchors.sightline.blockedCells.slice(0, 6) }
     });
   }
@@ -678,8 +844,8 @@ function validatePuzzleThreshold(dungeon) {
     const rp = parseKey(receiver.key);
     receiverDist = +Math.hypot(rp.x - threshold.x, rp.y - threshold.y).toFixed(2);
     const maxBudget = Math.max(14, Math.round(Math.min(w || 64, h || 64) * 0.30));
-    const inPrimarySpace = !anchors?.indoor ||
-      insideRoom(approachRoom, rp) || insideRoom(destRoom, rp) || insideRoom(entryRoom, rp);
+    const inPrimarySpace = !anchors?.indoor || (anchors.mainRoute?anchors.mainRoute.some(i=>insideRoom(rooms[i],rp)):
+      insideRoom(approachRoom, rp) || insideRoom(destRoom, rp) || insideRoom(entryRoom, rp));
     if (receiverDist > maxBudget && !inPrimarySpace) {
       issues.push({
         code: 'puzzle-detached-from-threshold',
@@ -771,13 +937,14 @@ function validateApproachClearance(dungeon, options = {}) {
   const to = anchors.sightline.to || anchors.threshold;
 
   // View: straight line of sight from the hall/approach center to the threshold.
-  const view = traceSightline(dungeon, from, to, null);
+  const feature=anchors.reveal?.featurePoint;
+  const view=feature&&feature.x===to.x&&feature.y===to.y?featureSightline(dungeon,from,to):traceSightline(dungeon,from,to,null);
   metrics.viewBlockers = view.blockedCells.map(b => ({ x: b.x, y: b.y, key: b.key, tile: b.tile, object: describeBlocker(dungeon.cells[b.key]) }));
   metrics.viewClear = metrics.viewBlockers.length === 0;
 
   // Path: every center-aisle cell along the approach is walkable, and the threshold is reachable from the approach center.
-  const aisleKeys = Array.isArray(anchors.centerAisleKeys) && anchors.centerAisleKeys.length ? anchors.centerAisleKeys : view.aisleCells;
-  const lineKeys = new Set(view.aisleCells);
+  const aisleKeys = anchors.mainRouteKeys||(Array.isArray(anchors.centerAisleKeys) && anchors.centerAisleKeys.length ? anchors.centerAisleKeys : view.aisleCells);
+  const lineKeys = new Set(anchors.mainRouteKeys||view.aisleCells);
   for (const key of aisleKeys) {
     if (!lineKeys.has(key)) continue; // the walk route itself; side aisle margins may hold nothing blocking the route
     const c = dungeon.cells[key];
@@ -833,6 +1000,12 @@ function validateFinalGrid(dungeon, options = {}) {
   // The finished-grid view check supersedes the post-repack sightline issue (it reports blocker types).
   const baseIssues = clearance.metrics.approachClearanceChecked ? postRepack.issues.filter(i => i.code !== 'blocked-approach-sightline') : postRepack.issues;
   const issues = [...baseIssues, ...puzzleThreshold.issues, ...flanking.issues, ...clearance.issues];
+  const anchors=postRepack.anchors;
+  if(anchors?.mainRoute&&anchors.focalFeature!=='architecture'&&Array.isArray(dungeon.sceneLandmarks)){
+    const feature=anchors.reveal.featurePoint,actual=feature&&dungeon.sceneLandmarks.some(l=>l.type===anchors.focalFeature&&l.x===feature.x&&l.y===feature.y);
+    postRepack.metrics.focalFeatureVisible=!!actual&&anchors.reveal.featureVisible===true;
+    if(!postRepack.metrics.focalFeatureVisible)issues.push({code:'focal-feature-reveal-unresolved',stage:'scenery',severity:actual?'error':'warning',message:`The selected ${anchors.focalFeature} was not verified in view of the authored reveal point.`,detail:{feature:anchors.focalFeature,point:anchors.reveal.point,target:feature||null}});
+  }
   if (clearance.metrics.approachColonnadeAuthored && flanking.metrics.flankingChecked && flanking.metrics.flankingPairs < 1 &&
       !flanking.issues.some(i => i.code === 'missing-flanking-colonnade')) {
     issues.push({ code: 'missing-flanking-colonnade', stage: 'supports', severity: 'warning',
@@ -855,10 +1028,13 @@ function validateFinalGrid(dungeon, options = {}) {
 module.exports = {
   VERSION,
   DISTINCTIVE_ROOFS,
+  MAX_APPROACH_TURNS,
+  maxApproachLength,
   promptGuidance,
   buildContract,
   inferRoomIndices,
   resolveSpatialAnchors,
+  featureSightline,
   validatePostRepack,
   validatePuzzleThreshold,
   validateFinalGrid,

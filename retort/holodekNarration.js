@@ -2,6 +2,37 @@
 const I = require('../assets/dungeonInhabitants'), C = require('./generationContracts'), Work = require('./holodekRoomWork'), Audience = require('../assets/dialogueAudience');
 const Grounding = require('./dialogueGrounding');
 const Profiles = require('../assets/characterProfiles');
+// Display boundary: the renderer prefixes the speaker's name onto the gesture, so a gesture that
+// itself opens with the speaker as a subject (a third-person pronoun, first-person I, or the speaker's own
+// first/full name) would read "Tamsin Briar She gives...". Drop only that redundant leading subject here.
+// Spoken lines are never passed through this function, and the model's raw action is left unchanged.
+function gestureForNamedPrefix(action, name) {
+  if (typeof action !== 'string') return action;
+  const text = action.trim();
+  const pron = text.match(/^(she|he|they)(?:(['\u2019])s)?\s+(?=\S)/i);
+  if (pron) {
+    const rest = text.slice(pron[0].length);
+    // "She's smiling" -> "is smiling"; a bare pronoun is dropped only before a lowercase continuation.
+    if (pron[2]) return 'is ' + rest;
+    return /^[a-z]/.test(rest) ? rest : text;
+  }
+  const self = text.match(/^I(?:(['\u2019])m)?\s+(?=\S)/);
+  if (self) { const rest = text.slice(self[0].length); return self[1] ? 'is ' + rest : rest; }
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  const full = parts.join(' ');
+  if (full && text.toLowerCase() === full.toLowerCase()) return ''; // gesture is only the speaker's own name
+  const lastPart = parts.length > 1 ? parts[parts.length - 1] : null;
+  for (const subject of [full, parts[0], lastPart].filter(Boolean)) {
+    const esc = subject.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const m = text.match(new RegExp('^' + esc + "(?:(['’])s)?\\s+(?=\\S)"));
+    if (m) {
+      const rest = text.slice(m[0].length);
+      if (subject === lastPart && !m[1] && !/^[a-z]/.test(rest)) continue;
+      return m[1] ? 'is ' + rest : rest;
+    }
+  }
+  return text;
+}
 const plain = text => typeof text === 'string' && !/\[\[|\]\]/.test(text);
 // Bind unmistakable invitations before narration; the model still decides consent, conditions or a firm refusal.
 function invitationHint(input) {
@@ -118,7 +149,7 @@ async function contextualEncounter($,{characters,allowed,required,frame,encounte
     return {scene,turns};
   });
   const paragraphs=value.scene?[value.scene]:[];
-  for(const row of value.turns)paragraphs.push(`${row.speaker} ${row.action} "[[SPEECH:${JSON.stringify(row.speaker)}]]${row.line}[[/SPEECH]]"`);
+  for(const row of value.turns)paragraphs.push(`${row.speaker} ${gestureForNamedPrefix(row.action, row.speaker)} "[[SPEECH:${JSON.stringify(row.speaker)}]]${row.line}[[/SPEECH]]"`);
   const spoken=value.turns.map(({speaker,recipient,attention})=>({speaker,recipient,attention}));
   console.info('[HolodekWork]',JSON.stringify({component:'story-response',phase:'compiled',speakers:spoken.map(row=>row.speaker),mode:'approached encounter'}));
   return {content:paragraphs.join('\n\n')+'\n\n[[CHARACTER_DIALOGUE]]'+JSON.stringify({spoken,replies:[],exchanges:[]})+'[[/CHARACTER_DIALOGUE]]'};
@@ -278,6 +309,8 @@ async function generate($, { consoleText, userInput = '', currentSituation = '',
       const used=new Set(pendingSpeech.flatMap(row=>(row.value.taskPlan?.retrieve || []).map(item=>row.social?.candidates.find(c=>c.id===item.target)?.item)));
       const selected=TaskPlan.select(social.candidates.filter(c=>c.kind!=='retrieve'||!used.has(c.item)),{seed:[social.scope?.runId,social.scope?.geoKey,social.scope?.floor,name].join('|')});
       social={...social,candidates:selected.choices,taskPrimaryKind:selected.primary};
+      // offer-favor is offered only when the engine selected at least one verified condition candidate.
+      if(!selected.choices.length || !selected.primary)social={...social,actions:social.actions.filter(action=>action!=='offer-favor')};
     }
     const playerInvited=invited || !encounter&&!!social?.contract?.invitationPending;
     const mustAnswerInvitation=playerInvited&&header.interaction==='recruitment' || social?.starterFavor&&invited;
@@ -307,19 +340,92 @@ async function generate($, { consoleText, userInput = '', currentSituation = '',
     const finalScene=!!adjudicated&&!sceneWritten;
     const committedPolicy=(directReply?'REQUIRED DIRECT REPLY: the player addresses you now. Answer the actual question or request aloud in line, with recipient PC and attention addressing or question. A pause, gesture, atmosphere or future cache alternative is not an answer. You may refuse, admit ignorance or issue a hostile warning of intent, but do not invent an attack result, reveal protected secrets or become friendly. Non-speaking creatures may vocalize without acquiring a new language. ':'') +
       (adjudicated?`ENGINE-COMMITTED CONVERSATION OUTCOME: ${JSON.stringify(committed || adjudicated.outcomes)}. These results already happened before this response call. Acknowledge the actual completion and party membership, or explain the recorded unmet criterion. Do not adjudicate again, undo a result, add conditions or demand another exchange. For not_addressed respond normally without repeating the request. ${finalScene?'sceneProse is the final short scene after these outcomes, not the earlier provisional setup. It must agree with committed state. ':''}`:'');
-    let value;
-    try{value = await Work.request($, 'npc-live-speech', {
+    // Condition contract: when offer-favor must author its own conditions, the wire schema is split by socialAction.
+    // The offer-favor branch requires at least one entry in the engine-selected primary task array (targets are the
+    // engine's candidate enum); every other branch keeps the unused task fields optional/empty. An existing contract
+    // reuses its recorded conditions, so it keeps the flat schema.
+    const favorFields=actions.includes('offer-favor')?{taskPlan:TaskPlan.parameter(social.candidates,{primary:social.taskPrimaryKind,optional:true}),favorTitle:{type:String},
+      joinTiming:C.choice(social.taskPrimaryKind==='puzzle'?['help-here']:social.taskPrimaryKind==='conversation'?['after-task']:['after-task','help-here']),departureLine:{type:String}}:null;
+    const bindFavorContract=fields=>{
+      if(!favorFields || social.contract || !social.candidates?.length || !social.taskPrimaryKind)return fields;
+      // holodek-1's hosted 4096-token budget cannot carry the split schema; it keeps the flat schema and the same validation.
+      if(require('./graveMasterStoryPrompts').isHolodek1())return fields;
+      const cases=Object.fromEntries(actions.map(action=>[action,action==='offer-favor'?{properties:{
+        taskPlan:TaskPlan.parameter(social.candidates,{primary:social.taskPrimaryKind,optional:false})}}:{properties:{}}]));
+      const contract=require('./structuredSchema').discriminated(fields,'socialAction',cases);
+      // Keep the flat field map enumerable for callers that inspect parameters (taskPlan, socialAction, ...),
+      // and carry the discriminated contract on hidden keys that structuredSchema.toJSON reads.
+      const flat={...fields};
+      Object.defineProperty(flat,'type',{value:contract.type,enumerable:false});
+      Object.defineProperty(flat,'variants',{value:contract.variants,enumerable:false});
+      Object.defineProperty(flat,'compactVariants',{value:true,enumerable:false});
+      return flat;
+    };
+    const isHybridModel = require('./gameModels').isLocalHybrid(require('./gameModels').snapshot().id) || require('./gameModels').isLocalHybrid($.model);
+    const nonTrivialSocialActions = actions.filter(a => a !== 'none');
+    const needsRecruitmentRuling = isHybridModel && !!social && playerInvited && nonTrivialSocialActions.length > 1;
+    let resolvedRuling = null;
+    if (needsRecruitmentRuling) {
+      const rulingSchema = bindFavorContract({
+        socialAction: C.choice(actions),
+        playerInvited: { type: Boolean, enum: [playerInvited] },
+        decisionSummary: C.text(240, 'Brief in-character reason for this recruitment choice.'),
+        ...(actions.includes('offer-favor') ? favorFields : {})
+      });
+      const rulingBrief = "CONSEQUENTIAL NPC RECRUITMENT RULING. Decide ONLY " + JSON.stringify(name) + "'s recruitment choice in response to the player's invitation, grounded strictly in their personality, motivation, background, and local favors. " +
+        "Choose socialAction from " + JSON.stringify(actions) + ". " +
+        "Choose accept-invitation ONLY if the character is genuinely ready to join the party immediately with no conditions. " +
+        "Choose offer-favor ONLY if the character wants a specific task/favor done first (and when offer-favor is chosen, taskPlan MUST contain exactly one entry in the primary task array naming a supplied target enum with a natural in-character spoken instruction, plus a short non-empty favorTitle). " +
+        "Choose decline-invitation if the character refuses to join (e.g. bound by duty, wary, or unwilling). " +
+        (mustAnswerInvitation ? "Do NOT choose none; the player directly invited this resident. " : "") +
+        "Character: " + JSON.stringify(actorData(actor)) + ". Player input: " + JSON.stringify(userInput) + ". Local favors: " + JSON.stringify(localFavors.filter(m => m.actor === name)) + ". Social options: " + JSON.stringify({ actions, taskOptions: TaskPlan.catalog(social.candidates), contract: social.contract, groupContract: social.groupContract, playerInvited }) + ".";
+      resolvedRuling = await Work.request($, 'npc-recruitment-ruling', rulingSchema, rulingBrief, raw => {
+        const picked = raw.socialAction || 'none';
+        if (!actions.includes(picked)) throw Error('Choose an available socialAction.');
+        if (mustAnswerInvitation && picked === 'none') throw Error('Answer the invitation: consent, offer a concrete favor, or decline.');
+        if (picked === 'offer-favor' && !social.contract) {
+          if (!raw.favorTitle?.trim() || (!raw.taskPlan && !raw.favorFocus?.trim())) throw Error('A counteroffer needs a title and typed task plan.');
+          let conditions;
+          try { conditions = require('./residentFavors').authoredConditions(raw, social); } catch (err) {
+            const catalog = TaskPlan.catalog(social.candidates || {}), primary = social.taskPrimaryKind;
+            const ids = primary && catalog[primary] ? catalog[primary].map(c => c.id + ' (' + (c.item || c.target || c.participant || c.kind) + ')') : Object.values(catalog).flat().map(c => c.id);
+            throw Error(err.message + ' For socialAction offer-favor, taskPlan.' + (primary || '<kind>') + ' must contain one entry whose target is one of: ' + (ids.join(', ') || 'none') + '.');
+          }
+          const metaInstruction = conditions.find(c => /\b(?:taskPlan|task array|task plan|schema|fix_\d+|json|enum|socialAction|favorTitle|minItems|retriev(?:e|al) task)\b/i.test(String(c.instruction || '')));
+          if (metaInstruction) throw Error('The offered condition instruction must be spoken in character, not schema wording.');
+          if (raw.joinTiming === 'help-here' && (!plain(raw.departureLine) || !raw.departureLine.trim())) throw Error('A room-local helper needs a spoken farewell.');
+          if (raw.joinTiming && !['after-task', 'help-here'].includes(raw.joinTiming)) throw Error('Choose a supported joining time.');
+        }
+        return { ...raw, playerInvited };
+      }, null, { tier: 'heavy' });
+    }
+    const resolvedDirective = resolvedRuling ? ("RESOLVED RECRUITMENT DECISION (already decided; voice this naturally in character): socialAction=" + JSON.stringify(resolvedRuling.socialAction) + ", reason=" + JSON.stringify(resolvedRuling.decisionSummary) +
+      (resolvedRuling.socialAction === 'accept-invitation' ? ". You MUST state plainly in line that you agree to join the player's party right now (for example: I will join your party, I'll come with you, or Count me in) with zero conditions or hedging." :
+       resolvedRuling.socialAction === 'decline-invitation' ? ". Refuse the invitation clearly in your own voice, citing your reason." :
+       resolvedRuling.socialAction === 'offer-favor' ? (". State your condition clearly in character: " + JSON.stringify(resolvedRuling.favorTitle || "")) : "") + " ") : "";
+    const speechActions = resolvedRuling ? [resolvedRuling.socialAction] : actions;
+    const speechSchema = resolvedRuling ? ({
+      ...(finalScene?{sceneProse:C.nonblankText()}:{}),
+      action: immediateEncounter ? C.choice(encounterGestures) : C.text(160, 'Visible gesture and third-person stage directions belong here, never in line.'),
+      focus:{type:String,optional:true,description:'Before line, draft one complete first-person thought about the concrete point this speaker wants to express. Private planning, not a topic label.'},
+      line: C.text(900, "Answer in the speaker's own words. Only the words spoken aloud; no narrator attribution, stage directions or enclosing quotation marks."), remember: { type: String, maxLength: 140 },
+      socialAction: C.choice(speechActions), playerInvited: { type: Boolean, enum: [playerInvited] },
+      ...(social?.conversationConditions?.length?{conversationEvidence:require('./residentFavors').conversationParameter(social)}:{}),
+      recipient: C.choice(directReply ? ['PC'] : ['PC', ...allowed.filter(other => other !== name)]), attention: {...C.choice(directReply ? ['addressing','question'] : ['passing','addressing','question']),
+        description:'passing: a brief remark while continuing an activity; addressing: stop and engage the recipient, including important quest/job introductions; question: wait for an actual reply. Match the authored speech, not every question mark.'}
+    }) : bindFavorContract({
       ...(finalScene?{sceneProse:C.nonblankText()}:{}),
       action: immediateEncounter ? C.choice(encounterGestures) : C.text(160, 'Visible gesture and third-person stage directions belong here, never in line.'),
       focus:{type:String,optional:true,description:'Before line, draft one complete first-person thought about the concrete point this speaker wants to express. Private planning, not a topic label.'},
       line: C.text(900, 'Answer in the speaker\'s own words. Only the words spoken aloud; no narrator attribution, stage directions or enclosing quotation marks.'), remember: { type: String, maxLength: 140 },
       ...(social?{socialAction:C.choice(actions),playerInvited:{type:Boolean,enum:[playerInvited]}}:{}),
-      ...(actions.includes('offer-favor')?{taskPlan:TaskPlan.parameter(social.candidates,{primary:social.taskPrimaryKind,optional:true}),favorTitle:{type:String},
-        joinTiming:C.choice(social.taskPrimaryKind==='puzzle'?['help-here']:social.taskPrimaryKind==='conversation'?['after-task']:['after-task','help-here']),departureLine:{type:String}}:{}),
+      ...(actions.includes('offer-favor')?favorFields:{}),
       ...(social?.conversationConditions?.length?{conversationEvidence:require('./residentFavors').conversationParameter(social)}:{}),
       recipient: C.choice(directReply ? ['PC'] : ['PC', ...allowed.filter(other => other !== name)]), attention: {...C.choice(directReply ? ['addressing','question'] : ['passing','addressing','question']),
-        description:'passing: a brief remark while continuing an activity; addressing: stop and engage the recipient, including important quest/job introductions; question: wait for an actual reply. Match the authored speech, not every question mark.'} },
-      (immediateEncounter ? 'FIRST CONTACT. You are the exact named resident reacting to the player who has just approached. Acknowledge them naturally, greet, introduce yourself, ask a question, warn or react to the words of an actual nearby resident as appropriate. Give one or two spoken sentences in your own voice. Do not write a scene, describe the PC, narrate another resident, or echo room prose. Choose a brief gesture from action. The line is what someone hears aloud. Leave remember empty. ' : '') + committedPolicy + guardianPolicy + starterPolicy + groupPolicy + invitationPolicy + refusalPolicy + neutralPolicy + conversationPolicy + `Write ONLY ${JSON.stringify(name)}'s complete reply. SPEECH BOUNDARY: action holds all visible gestures and third-person stage directions; line holds only spoken words, without a speaker label, narrator attribution or enclosing quotation marks. Respond specifically to the player. ${voice} ${develop} The PC has not chosen another action. Preserve existing localFavors and their exact requirements; offering help is not acceptance. Verified completion fulfills standing conditional consent without another invitation. ${social ? 'Choose a hidden socialAction from the supplied enum. accept-invitation requires explicit spoken consent and respects group approval. offer-favor uses the selected typed taskPlan and favorTitle. decline-invitation needs a meaningful reason. Existing requests may be discussed, accepted, declined or completed. Only engine evidence verifies physical work. Copy engine-bound playerInvited. For other actions leave taskPlan arrays and favorTitle empty. No metadata in speech.' : ''} Do not repeat other speakers, reveal solutions, invent entities or private knowledge, change allegiance, resolve combat or grant rewards. Private background: ${JSON.stringify(conversationalContact||personal?Grounding.personalData(actor):actorData(actor))}. Own witnessed memories (beliefs, not proof): ${JSON.stringify(personal||conversationalContact?personalMemory(name,recollections,personalMemories):ownMemory(name,recollections,personalMemories))}. Authoritative public frame: ${JSON.stringify({ room: speechRoom, userInput, currentSituation:personal||conversationalContact?'':currentSituation, ...(immediateEncounter?{nearbyPeople:frame.characters,encounterGroups:encounterContext?.groups}:{}), ...(actor.partyMember || actor.pendingQuestHook ? { quest, task } : {}), entryQuestContact: entryQuestContact?.speaker === name ? entryQuestContact : null, localFavors: localFavors.filter(m=>m.actor===name), socialOptions:social?{actions,taskOptions:TaskPlan.catalog(social.candidates),contract:social.contract,groupContract:social.groupContract,playerInvited}:null, directions })}. ${adjudicated?'Provisional setup (not an outcome or final prose)':'Scene already written'}: ${personal?'The player is talking to you about your own life.':conversationalContact?'The player has approached you. '+header.prose:header.prose}. Most recent authored replies (not yet delivered): ${JSON.stringify(utterances.slice(-2).map(({ speaker, line }) => ({ speaker, line })))}. ${focusBrief} ${personal?'This is a personal inquiry: answer with what occupies your mind and why it matters, as a person would talk. Optional inspiration: '+JSON.stringify(Grounding.angles(name+userInput+JSON.stringify(personalMemory(name,recollections,personalMemories))))+'. Choose your own subject if better. Choose a personal choice, relationship, opinion or concern. No invented immediate danger or demand for work.':''} remember holds a concrete new personal fact or promise that this character actually discloses aloud in line; leave it empty for an ordinary greeting or already established detail. No backend markers.`,
+        description:'passing: a brief remark while continuing an activity; addressing: stop and engage the recipient, including important quest/job introductions; question: wait for an actual reply. Match the authored speech, not every question mark.'} });
+    let value;
+    try{value = await Work.request($, 'npc-live-speech', speechSchema,
+      resolvedDirective + (immediateEncounter ? 'FIRST CONTACT. You are the exact named resident reacting to the player who has just approached. Acknowledge them naturally, greet, introduce yourself, ask a question, warn or react to the words of an actual nearby resident as appropriate. Give one or two spoken sentences in your own voice. Do not write a scene, describe the PC, narrate another resident, or echo room prose. Choose a brief gesture from action. The line is what someone hears aloud. Leave remember empty. ' : '') + committedPolicy + guardianPolicy + starterPolicy + groupPolicy + invitationPolicy + refusalPolicy + neutralPolicy + conversationPolicy + `Write ONLY ${JSON.stringify(name)}'s complete reply. SPEECH BOUNDARY: action holds all visible gestures and third-person stage directions; line holds only spoken words, without a speaker label, narrator attribution or enclosing quotation marks. Respond specifically to the player. ${voice} ${develop} The PC has not chosen another action. Preserve existing localFavors and their exact requirements; offering help is not acceptance. Verified completion fulfills standing conditional consent without another invitation. ${social ? 'Choose a hidden socialAction from the supplied enum. accept-invitation requires explicit spoken consent and respects group approval. offer-favor uses the selected typed taskPlan and favorTitle: when socialAction is offer-favor, taskPlan MUST contain exactly one entry in the selected primary task array, naming one supplied target enum and its spoken instruction, and favorTitle must be a short non-empty title. Only when socialAction is NOT offer-favor leave taskPlan arrays and favorTitle empty. decline-invitation needs a meaningful reason. Existing requests may be discussed, accepted, declined or completed. Only engine evidence verifies physical work. Copy engine-bound playerInvited. No metadata in speech.' : ''} Do not repeat other speakers, reveal solutions, invent entities or private knowledge, change allegiance, resolve combat or grant rewards. Private background: ${JSON.stringify(conversationalContact||personal?Grounding.personalData(actor):actorData(actor))}. Own witnessed memories (beliefs, not proof): ${JSON.stringify(personal||conversationalContact?personalMemory(name,recollections,personalMemories):ownMemory(name,recollections,personalMemories))}. Authoritative public frame: ${JSON.stringify({ room: speechRoom, userInput, currentSituation:personal||conversationalContact?'':currentSituation, ...(immediateEncounter?{nearbyPeople:frame.characters,encounterGroups:encounterContext?.groups}:{}), ...(actor.partyMember || actor.pendingQuestHook ? { quest, task } : {}), entryQuestContact: entryQuestContact?.speaker === name ? entryQuestContact : null, localFavors: localFavors.filter(m=>m.actor===name), socialOptions:social?{actions,taskOptions:TaskPlan.catalog(social.candidates),contract:social.contract,groupContract:social.groupContract,playerInvited}:null, directions })}. ${adjudicated?'Provisional setup (not an outcome or final prose)':'Scene already written'}: ${personal?'The player is talking to you about your own life.':conversationalContact?'The player has approached you. '+header.prose:header.prose}. Most recent authored replies (not yet delivered): ${JSON.stringify(utterances.slice(-2).map(({ speaker, line }) => ({ speaker, line })))}. ${focusBrief} ${personal?'This is a personal inquiry: answer with what occupies your mind and why it matters, as a person would talk. Optional inspiration: '+JSON.stringify(Grounding.angles(name+userInput+JSON.stringify(personalMemory(name,recollections,personalMemories))))+'. Choose your own subject if better. Choose a personal choice, relationship, opinion or concern. No invented immediate danger or demand for work.':''} remember holds a concrete new personal fact or promise that this character actually discloses aloud in line; leave it empty for an ordinary greeting or already established detail. No backend markers.`,
       raw => {
         if (immediateEncounter && (!raw.socialAction || raw.socialAction === 'none')) raw = firstContactSpeech({...raw}, actor);
         if(personal)raw=personalReply(raw,actor,userInput);
@@ -330,12 +436,25 @@ async function generate($, { consoleText, userInput = '', currentSituation = '',
         if(finalScene && (!plain(raw.sceneProse)||!raw.sceneProse.trim()))throw Error('Write the final scene using the committed conversation result.');
         const action=raw.socialAction || 'none';if(!actions.includes(action))throw Error('Choose only an available social action.');
         if(social && nearbyResidents.length && deniesResidents(raw.line))throw Error('You are a present resident answering the player. Do not claim there are no monsters or residents here.');
+        if(resolvedRuling)raw={...raw,socialAction:resolvedRuling.socialAction,playerInvited,...(resolvedRuling.taskPlan?{taskPlan:resolvedRuling.taskPlan}:{}),...(resolvedRuling.favorTitle?{favorTitle:resolvedRuling.favorTitle}:{}),...(resolvedRuling.joinTiming?{joinTiming:resolvedRuling.joinTiming}:{}),...(resolvedRuling.departureLine?{departureLine:resolvedRuling.departureLine}:{})};
         if(social)raw={...raw,playerInvited};
         if(social && mustAnswerInvitation && action==='none')throw Error('Answer the invitation: consent, offer a concrete favor, discuss the existing bargain, or clearly refuse. Empty reluctance is not a result.');
         if(action!=='none' && raw.recipient!=='PC')throw Error('Social actions must be live replies to the player, not NPC asides.');
         if(action==='accept-invitation' && !raw.playerInvited && !social.contract?.invitationPending)throw Error('Consent requires an actual player invitation.');
-        if(action==='offer-favor' && !social.contract) { if(!raw.favorTitle?.trim() || !raw.taskPlan&&!raw.favorFocus?.trim())throw Error('A counteroffer needs a title and typed task plan.'); const conditions=require('./residentFavors').authoredConditions(raw,social);
+        if(action==='accept-invitation'){
+          const consentCheck=require('./residentFavors').invitationConsent(raw.line);
+          if(!consentCheck.clear)throw Error('accept-invitation requires clear, unconditional spoken consent in line, but the reply is a '+consentCheck.reason+': '+JSON.stringify(consentCheck.clause || raw.line)+'. If the speaker will join only after a condition, use offer-favor with a supplied taskPlan condition when it is available. If the speaker will not join, use decline-invitation or explain-staying when available. Use accept-invitation only when line plainly agrees to join now.');
+        }
+        if(action==='offer-favor' && !social.contract) { if(!raw.favorTitle?.trim() || !raw.taskPlan&&!raw.favorFocus?.trim())throw Error('A counteroffer needs a title and typed task plan.'); let conditions; try { conditions=require('./residentFavors').authoredConditions(raw,social); } catch(error) {
+          const catalog=TaskPlan.catalog(social.candidates||{}), primary=social.taskPrimaryKind;
+          const ids=primary&&catalog[primary]?catalog[primary].map(c=>c.id+' ('+(c.item||c.target||c.participant||c.kind)+')'):Object.values(catalog).flat().map(c=>c.id);
+          throw Error(error.message+' For socialAction offer-favor, taskPlan.'+(primary||'<kind>')+' must contain exactly one entry whose target is one of: '+(ids.join(', ')||'none')+', with a complete spoken instruction. If you are not offering a condition, choose a different available socialAction instead of offer-favor.');
+        }
           // One authored truth: speak the actual typed instructions, not a contradictory second offer.
+          // The spoken request is built from these instructions, so an instruction that restates schema/repair
+          // wording would be spoken aloud. Reject it and let the model author the condition in character.
+          const metaInstruction=conditions.find(c=>/\b(?:taskPlan|task array|task plan|schema|fix_\d+|json|enum|socialAction|favorTitle|minItems|retriev(?:e|al) task)\b/i.test(String(c.instruction||'')));
+          if(metaInstruction)throw Error('The offered condition instruction must be the resident\'s own spoken request to the player, not schema or repair wording: '+JSON.stringify(metaInstruction.instruction)+'. Author what the player should do with the named target, in character.');
           if(raw.taskPlan)raw={...raw,line:TaskPlan.spokenRequest(conditions),remember:''};
           if(raw.joinTiming==='help-here' && (!plain(raw.departureLine)||!raw.departureLine.trim()))throw Error('A room-local helper needs their own spoken farewell if the work is left unfinished.');
           if(raw.joinTiming && !['after-task','help-here'].includes(raw.joinTiming))throw Error('Choose a supported joining time.');
@@ -366,7 +485,7 @@ async function generate($, { consoleText, userInput = '', currentSituation = '',
       marked+=authoredLine.slice(cursor,passage.start)+`"[[SPEECH:${JSON.stringify(name)}]]${passage.line}[[/SPEECH]]"`;
       cursor=passage.end;
     }
-    paragraphs.push(`${name} ${value.action} ${marked+authoredLine.slice(cursor)}`);
+    paragraphs.push(`${name} ${gestureForNamedPrefix(value.action, name)} ${marked+authoredLine.slice(cursor)}`);
     if(socialResults.at(-1)?.actor===name)paragraphs.push(socialResults.at(-1).content);
   }
   for(const outcome of adjudicated?.outcomes || [])if(outcome.content)paragraphs.push(outcome.content);
@@ -381,7 +500,7 @@ async function generate($, { consoleText, userInput = '', currentSituation = '',
   const results=[...(adjudicated?.outcomes || []),...socialResults];
   return { content: paragraphs.filter(Boolean).join('\n\n') + '\n\n[[CHARACTER_DIALOGUE]]' + JSON.stringify(metadata) + '[[/CHARACTER_DIALOGUE]]',...(results.length?{socialResults:results}:{}) };
 }
-module.exports = { facts, actorData, history, ownMemory, taskData, generate, cache, invitationHint, groundedArrival };
+module.exports = { facts, actorData, history, ownMemory, taskData, generate, cache, invitationHint, groundedArrival, gestureForNamedPrefix };
 
 
 

@@ -17,16 +17,20 @@ function ensureRecord(db,hostKey,b){
   return id;
 }
 async function authorFloor(state,snapshot,database,ref,{website=require('./websiteAi').service()}={}){
-  await website.ensureConnected();if(!website.remoteBuildEnabled())throw Error('Reconnect Website AI to author this landmark floor.');
+  const models=require('./gameModels'),model=models.snapshot(),helpers=require('./roomHelpers');
+  const local=models.catalog.some(row=>row.id===model.id&&row.local==='llama.cpp');
+  if(!local){await website.ensureConnected();if(!website.remoteBuildEnabled())throw Error('Reconnect Website AI to author this landmark floor.');}
   const room=F.bundle(database,ref).room,job={id:F.randomUUID(),key:ref.hostKey,name:room.name,coords:coords(ref.hostKey),runId:snapshot.dungeonRunId,
-    model:require('./gameModels').current().id,modelRevision:require('./gameModels').current().revision,entering:true};
+    model:model.id,modelRevision:model.revision,entering:true};
   const projected=F.project(database,ref);delete projected[ref.hostKey].cityFloors;
   const scratch={...snapshot,activeCityFloor:null,roomNameDatabaseString:JSON.stringify(projected),lastCoords:job.coords,
     roomDungeonDatabase:{[ref.hostKey]:{}},roomPopulations:{},roomMusicDatabase:{},
     updatedGameConsole:Build.projectConsole(snapshot.updatedGameConsole,room,ref.hostKey,projected,{pending:!room.populationComplete})};
   return new Promise((resolve,reject)=>{
-    const worker=website.spawnBuild(job,scratch,{background:false}),timer=setTimeout(()=>{worker.terminate();reject(Error('Building floor authoring timed out; the current floor is unchanged.'));},480000);
+    const worker=local?helpers.service().local(job,scratch):website.spawnBuild(job,scratch,{background:false});
+    const timer=setTimeout(()=>{worker.terminate();reject(Error('Building floor authoring timed out; the current floor is unchanged.'));},480000);
     let complete=false;
+    worker.on('error',error=>{clearTimeout(timer);worker.terminate();reject(error);});
     worker.on('message',message=>{
       try{
         if(message.type==='failed')throw Error(message.reason);

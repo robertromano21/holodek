@@ -78,6 +78,22 @@ function validTemplePlan() {
   };
 }
 
+test('the compiled main route may bend through a gallery and keeps its chosen reveal fixed',()=>{
+  const plan=validTemplePlan();plan.rooms[3].role='gallery';
+  plan.mainRoute={roomIndices:[0,3,1,2],focalFeature:'architecture',reveal:{kind:'turn',roomIndex:1,position:'exit'}};
+  plan.corridors=[{fromRoom:0,toRoom:3,style:'H',width:4,mainRoute:true},
+    {fromRoom:3,toRoom:1,style:'H',width:3,mainRoute:true},{fromRoom:1,toRoom:2,style:'V',width:4,mainRoute:true},
+    {fromRoom:1,toRoom:4,style:'H',width:2},{fromRoom:2,toRoom:5,style:'H',width:2},{fromRoom:2,toRoom:6,style:'H',width:2}];
+  const d=makeDungeon(plan),check=Spatial.validatePostRepack(d);
+  assert.deepEqual(check.anchors.mainRoute,[0,3,1,2]);assert.deepEqual(check.metrics.spineCorridorWidths,[4,3,4]);
+  assert.equal(check.metrics.routeClear,true,JSON.stringify(check.issues));assert.equal(check.anchors.reveal.clear,true);
+  assert.deepEqual(check.anchors.reveal.point,check.anchors.reveal.firstVisiblePoint);
+  assert.ok(check.metrics.routeTurns>0);assert.notDeepEqual(check.anchors.reveal.point,d.start);
+  const point={...check.anchors.reveal.point},key=check.anchors.sightline.aisleCells.find(k=>k!==`${point.x},${point.y}`);
+  d.cells[key].tile='pillar';const final=Spatial.validateFinalGrid(d);
+  assert.deepEqual(final.anchors.reveal.point,point);assert.ok(final.issues.some(i=>i.code==='approach-view-blocked'));
+});
+
 test('excessive entrance fan-out is rejected post-repack while spine + branching passes', () => {
   const good = makeDungeon(validTemplePlan());
   const goodCheck = Spatial.validatePostRepack(good);

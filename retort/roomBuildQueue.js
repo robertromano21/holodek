@@ -36,6 +36,7 @@ function createService(state, { models = require('./gameModels'), website = requ
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 3) throw Error('Room build concurrency must be between 1 and 3.');
   if (!Number.isInteger(conflictRetries) || conflictRetries < 0 || conflictRetries > 2 || !Number.isFinite(retryDelayMs) || retryDelayMs < 0) throw Error('Invalid bounded room retry policy.');
   const jobs = new Map(), active = new Set(), terminations = new Set(); let runId = state.getDungeonRunId(), capacityTimer = null, closed = false;
+  const helperPolicy = () => Helpers.policy(website, models.current().id);
   let registry = Coordination.registryFor(state);
   const log = (job, phase, extra = {}) => logger.info('[AdjacentRoomBuild]', JSON.stringify({ phase,
     id: job.id, leaseOwner: job.id, destination: job.key, from: job.fromKey, key: job.key, name: job.name, model: job.model, runId: job.runId,
@@ -53,7 +54,7 @@ function createService(state, { models = require('./gameModels'), website = requ
     active.delete(job);
   }
   function valid(job) {
-    try { return !closed && Helpers.policy(website).enabled && Helpers.policy(website).revision === job.helperRevision && state.getDungeonRunId() === job.runId &&
+    try { const policy = helperPolicy(); return !closed && policy.enabled && policy.revision === job.helperRevision && state.getDungeonRunId() === job.runId &&
       models.current().id === job.model && models.current().revision === job.modelRevision &&
       (website.helperSettings && !job.remote || website.view().revision === job.websiteRevision) && Build.context(state, job.model) === job.context &&
       (!job.remote || website.remoteBuildEnabled?.() === true);
@@ -151,7 +152,7 @@ function createService(state, { models = require('./gameModels'), website = requ
     for (const job of jobs.values()) if (!job.finished && !valid(job)) finish(job, 'cancelled', 'Adventure, model, quest or website connection changed.');
     let remote = false, remoteRequested = false, capacity = 0;
     try {
-      remoteRequested = !spawn && Helpers.policy(website).location === 'website';
+      remoteRequested = !spawn && helperPolicy().location === 'website';
       remote = remoteRequested && website.remoteBuildEnabled?.() === true;
       // capacity() is the total pool ceiling, not the number of currently free slots.
       const local = !remote && Helpers.isLocalModel(models, models.current().id);
@@ -179,19 +180,20 @@ function createService(state, { models = require('./gameModels'), website = requ
   function queueNeighbors({ currentKey, exits, retry = false } = {}) {
     if (closed) return [];
     if (state.getDungeonRunId() !== runId) reset();
-    if (!Helpers.policy(website).enabled) return [];
+    const policy = helperPolicy();
+    if (!policy.enabled) return [];
     const db = JSON.parse(state.getRoomNameDatabase() || '{}'), model = models.current(), queued = [];
     const here = state.getLastCoords();
     if (currentKey !== `${here.x},${here.y},${here.z}` || db[currentKey]?.visited !== true) return [];
     const neighbors = candidates(db, currentKey, exits);
-    if (Helpers.policy(website).location === 'local' && Helpers.isLocalModel(models, model.id))
+    if (policy.location === 'local' && Helpers.isLocalModel(models, model.id))
       neighbors.sort((a, b) => Number(!!db[currentKey].exits?.[a.direction]?.key) - Number(!!db[currentKey].exits?.[b.direction]?.key));
     for (const item of neighbors) {
       const prior = jobs.get(item.key);
       if ((prior && !(retry && prior.finished && prior.retryable)) || [...jobs.values()].filter(j => !j.finished).length >= 16) continue;
       const job = { ...item, fromKey: currentKey, id: randomUUID(), coords: coords(item.key), runId, model: model.id, modelRevision: model.revision,
-        websiteRevision: website.view().revision, helperRevision: Helpers.policy(website).revision,
-        context: Build.context(state, model.id), remote: !spawn && Helpers.policy(website).location === 'website' && website.remoteBuildEnabled?.() === true,
+        websiteRevision: website.view().revision, helperRevision: policy.revision,
+        context: Build.context(state, model.id), remote: !spawn && policy.location === 'website' && website.remoteBuildEnabled?.() === true,
         phase: 'queued', stage: null, attempt: 1, queuedAt: Date.now() };
       job.promise = new Promise(resolve => { job.resolve = resolve; });
       registry.assign(job); jobs.set(job.key, job); queued.push(job.key); log(job, 'queued');
@@ -214,7 +216,7 @@ function createService(state, { models = require('./gameModels'), website = requ
       // Prioritize the requested neighbor without duplicating a running generation.
       const entries = [...jobs.entries()]; jobs.clear(); jobs.set(key, job);
       for (const [k, value] of entries) if (k !== key) jobs.set(k, value);
-      if (Helpers.policy(website).location === 'local' && Helpers.isLocalModel(models, job.model)) {
+      if (helperPolicy().location === 'local' && Helpers.isLocalModel(models, job.model)) {
         for (const other of active) if (other !== job && !other.entering) finish(other, 'cancelled', 'Player requested another room.');
       }
       pump();

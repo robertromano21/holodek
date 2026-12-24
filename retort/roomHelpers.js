@@ -56,9 +56,13 @@ function create({ file = path.join(__dirname, '../.retort-data/room-helpers/conf
 let singleton;
 const service = () => singleton ||= create();
 // Injected legacy transports retain their explicit test/operator policy.
-function policy(website) {
-  if (website?.helperSettings) return website.helperSettings();
-  const remote = website?.view?.().remoteBuild ?? website?.remoteBuildEnabled?.();
-  return { enabled: website?.backgroundEnabled?.() === true, location: remote ? 'website' : 'local', revision: 0 };
+function policy(website, modelId = require('./gameModels').snapshot().id) {
+  const settings = website?.helperSettings ? website.helperSettings() : {
+    enabled: website?.backgroundEnabled?.() === true,
+    location: (website?.view?.().remoteBuild ?? website?.remoteBuildEnabled?.()) ? 'website' : 'local',
+    revision: 0
+  };
+  return settings.location === 'website' && require('./gameModels').catalog.some(row => row.id === modelId && row.local === 'llama.cpp')
+    ? { ...settings, location: 'local' } : settings;
 }
 module.exports = { create, service, policy, isLocalModel };

@@ -565,7 +565,8 @@ function buildApproachColonnadePairs(dungeon, modules) {
     (m.room === approachIndex || overlaps(m)));
   if (!chosen.length) { return null; }
   const report = { trigger: 'llm-colonnade-module', approachIndex, moduleRooms: chosen.map(m => m.room), pairs: [], skipped: [] };
-  const from = anchors.sightline.from || anchors.approachCenter, to = anchors.sightline.to || anchors.threshold;
+  const line=anchors.approachSightline||anchors.sightline;
+  const from = line.from || anchors.approachCenter, to = line.to || anchors.threshold;
   const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy);
   if (!(len >= 3)) { report.reason = 'approach-too-short'; dungeon.approachColonnade = report; return report; }
   const ux = dx / len, uy = dy / len, px = -uy, py = ux;

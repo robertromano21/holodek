@@ -13,8 +13,14 @@ function authoringParameters(value) {
   if (!value || typeof value !== 'object') return value;
   const string = value.type === String || value.type === 'string';
   // Legacy field widths are not creative constraints. Keep exact enums, formats and collection bounds.
-  return Object.fromEntries(Object.entries(value).filter(([key]) => !string || key !== 'maxLength')
+  const authored = Object.fromEntries(Object.entries(value).filter(([key]) => !string || key !== 'maxLength')
     .map(([key, child]) => [key, string && key === 'minLength' ? Math.min(1, child) : authoringParameters(child)]));
+  // A root discriminated contract rides on hidden keys; keep them so structuredSchema.toJSON still splits the branches.
+  for (const key of ['variants', 'alternatives', 'compactVariants']) if (Object.hasOwn(value, key) && !Object.prototype.propertyIsEnumerable.call(value, key))
+    Object.defineProperty(authored, key, { value: value[key], enumerable: false });
+  if (Object.hasOwn(value, 'variants') && !Object.prototype.propertyIsEnumerable.call(value, 'variants') && Object.hasOwn(value, 'type'))
+    Object.defineProperty(authored, 'type', { value: value.type, enumerable: false });
+  return authored;
 }
 function compact(value) {
   if (Array.isArray(value)) return value.map(compact);
@@ -22,7 +28,7 @@ function compact(value) {
   return value;
 }
 async function request($, options) { return Policy.scope(() => requestScoped($, options)); }
-async function requestScoped($, { component, parameters, validate = value => value, context = {}, maxTokens, localWork, strictAnswer, retryHint = '', retryGuidance, budget, delegated = false, visualBounds = false }) {
+async function requestScoped($, { component, parameters, validate = value => value, context = {}, maxTokens, localWork, strictAnswer, retryHint = '', retryGuidance, budget, delegated = false, visualBounds = false, tier = null }) {
   parameters = authoringParameters(parameters);
   if (localWork && require('./graveMasterStoryPrompts').isHolodek1())
     return require('./holodekWork').request($, { component, parameters, validate, context, localWork, strictAnswer: strictAnswer ?? true, retryHint });
@@ -34,7 +40,7 @@ async function requestScoped($, { component, parameters, validate = value => val
     response = '';
     try {
       attempt = Policy.claim(unit);
-      const reply = await Policy.withTransportOwner(unit, () => $.assistant.generation({ maxTokens, parameters: repair?.parameters || parameters, strictParameters: true, ...(strictAnswer ? { strictAnswer: true } : {}), ...(visualBounds ? { visualBounds: true } : {}) }));
+      const reply = await Policy.withTransportOwner(unit, () => $.assistant.generation({ maxTokens, parameters: repair?.parameters || parameters, strictParameters: true, component, ...(tier ? { tier } : {}), ...(strictAnswer ? { strictAnswer: true } : {}), ...(visualBounds ? { visualBounds: true } : {}) }));
       response = String(reply?.content || ''); phase = 'json';
       const parsed = compact(JSON.parse(response)); phase = 'validation';
       let candidate;

@@ -36,8 +36,9 @@ function fitRequirements(rooms,plan,width,height,architecture) {
   }
   return requirements;
 }
-function packDistinct(rooms,width,height,start,requirements,architecture) {
-  if (distinctRooms(rooms)&&rooms.every((r,i)=>r.w>=requirements[i].w&&r.h>=requirements[i].h)) return false;
+function packDistinct(rooms,width,height,start,requirements,architecture,authoredRoute=false) {
+  if (distinctRooms(rooms)&&rooms.every((r,i)=>r.w>=requirements[i].w&&r.h>=requirements[i].h&&
+    (!authoredRoute||rooms.slice(0,i).every(other=>!overlaps(r,other,1))))) return false;
   const main=rooms.findIndex(r=>r.role==='hall');
   const desired=rooms.map((room,i)=>{
     const r=requirements[i],scale=Math.min(width,height)/64;
@@ -148,7 +149,8 @@ function build(dungeon, plan = {}, base = {}) {
     }
   }
   const requirements=strictDistinct?fitRequirements(rooms,plan,width,height,architecture):null;
-  const repacked=strictDistinct&&packDistinct(rooms,width,height,dungeon.start,requirements,architecture);
+  const authoredRoute=strictDistinct&&Array.isArray(plan.mainRoute?.roomIndices)&&plan.mainRoute.roomIndices.length>=2;
+  const repacked=strictDistinct&&packDistinct(rooms,width,height,dungeon.start,requirements,architecture,authoredRoute);
   if(requirements)for(let i=0;i<rooms.length;i++)if(requirements[i].full)rooms[i].shape='hall';
   const reservedModules=new Uint8Array(width*height);
   const moduleSites=[];
@@ -186,8 +188,12 @@ function build(dungeon, plan = {}, base = {}) {
     room.walkableCenter=best;
   }
   const entrance = rooms.find(r => r.role === 'entrance') || rooms.find(r => inside(r, dungeon.start)) || rooms[0];
-  if (!rooms.some(r => inside(r, dungeon.start)) || cells[`${dungeon.start.x},${dungeon.start.y}`]?.tile !== 'floor' ||
+  if (authoredRoute&&!inside(entrance,dungeon.start)||!rooms.some(r => inside(r, dungeon.start)) || cells[`${dungeon.start.x},${dungeon.start.y}`]?.tile !== 'floor' ||
     reservedModules[dungeon.start.y*width+dungeon.start.x]) dungeon.start = center(entrance);
+  // Corridors on an authored route must not cut through unrelated chambers.
+  // Room ownership is bounded build-time scratch storage, never a frame cost.
+  const owners=authoredRoute?new Int16Array(width*height).fill(-1):null;
+  if(owners)for(const [i,r] of rooms.entries())for(let y=r.y;y<r.y+r.h;y++)for(let x=r.x;x<r.x+r.w;x++)owners[y*width+x]=i;
   const corridors = [];
   const endpoint = (value, index) => {
     if (Number.isInteger(index) && rooms[index]) return center(rooms[index]);
@@ -200,10 +206,14 @@ function build(dungeon, plan = {}, base = {}) {
     if(strictDistinct&&from.x===to.x&&from.y===to.y)return;
     const prior=strictDistinct?corridors.find(c=>(c.from.x===from.x&&c.from.y===from.y&&c.to.x===to.x&&c.to.y===to.y)||(c.from.x===to.x&&c.from.y===to.y&&c.to.x===from.x&&c.to.y===from.y)):null;
     if(prior&&!repaired)return;
+    if(prior?.mainRoute&&repaired)request={...request,width:prior.width,mainRoute:true,fromRoom:prior.fromRoom,toRoom:prior.toRoom,style:prior.style};
+    const fromIndex=Number.isInteger(request.fromRoom)?request.fromRoom:rooms.findIndex(r=>inside(r,from));
+    const toIndex=Number.isInteger(request.toRoom)?request.toRoom:rooms.findIndex(r=>inside(r,to));
+    const permitted=i=>!owners||owners[i]<0||owners[i]===fromIndex||owners[i]===toIndex;
     let points = [{ ...from }];
     const horizontal = request.style === 'H' || request.style !== 'V' && rng() < 0.5;
     let { x, y } = from;
-    if(moduleSites.length){
+    if(moduleSites.length||authoredRoute){
       const parent=new Int32Array(width*height).fill(-1),queue=new Int32Array(width*height);
       const first=from.y*width+from.x,last=to.y*width+to.x;
       parent[first]=first;queue[0]=first;let head=0,tail=1;
@@ -212,7 +222,7 @@ function build(dungeon, plan = {}, base = {}) {
         const i=queue[head++],x=i%width,y=Math.floor(i/width);
         for(const [dx,dy] of directions){
           const nx=x+dx,ny=y+dy,j=ny*width+nx;
-          if(nx<1||ny<1||nx>=width-1||ny>=height-1||reservedModules[j]||parent[j]>=0)continue;
+          if(nx<1||ny<1||nx>=width-1||ny>=height-1||reservedModules[j]||parent[j]>=0||!permitted(j))continue;
           parent[j]=i;queue[tail++]=j;
         }
       }
@@ -240,7 +250,7 @@ function build(dungeon, plan = {}, base = {}) {
       for (let dy = -Math.floor(span / 2); dy < Math.ceil(span / 2); dy++) {
         for (let dx = -Math.floor(span / 2); dx < Math.ceil(span / 2); dx++) {
           const px = p.x + dx, py = p.y + dy;
-          if (px < 1 || py < 1 || px >= width - 1 || py >= height - 1 || reservedModules[py*width+px] || !insideEnvelope(px,py)) continue;
+          if (px < 1 || py < 1 || px >= width - 1 || py >= height - 1 || reservedModules[py*width+px] || !insideEnvelope(px,py)||!permitted(py*width+px)) continue;
           const c = cells[`${px},${py}`];
           // A repaired link may cross existing floors at incompatible heights, especially
           // overlapping chambers. Ramp that narrow path too, retaining its headroom.
@@ -252,7 +262,8 @@ function build(dungeon, plan = {}, base = {}) {
         }
       }
     });
-    const roomMeta = { ...(Number.isInteger(request.fromRoom) ? { fromRoom: request.fromRoom } : {}), ...(Number.isInteger(request.toRoom) ? { toRoom: request.toRoom } : {}) };
+    const roomMeta = { ...(Number.isInteger(request.fromRoom) ? { fromRoom: request.fromRoom } : {}), ...(Number.isInteger(request.toRoom) ? { toRoom: request.toRoom } : {}),
+      ...(request.mainRoute?{mainRoute:true,path:points,style:request.style}: {}) };
     if(prior)Object.assign(prior,{width:span,repaired:true,...roomMeta});
     else corridors.push({ from, to, width: span, repaired, ...roomMeta });
   }

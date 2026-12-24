@@ -11,7 +11,7 @@ function load(name, stubs, processFake) {
     (id => Object.hasOwn(stubs, id) ? stubs[id] : nativeRequire(id), module, module.exports, path.dirname(file), processFake);
   return module.exports;
 }
-function fixture({ remote = true, engine = false, pc = ['holodek-1:latest'], web = ['gpt-oss:20b'], failPC = false, failWeb = false, pcClient } = {}) {
+function fixture({ remote = true, engine = false, pc = ['holodek-1:latest'], web = ['gpt-oss:20b'], dory = [], failPC = false, failWeb = false, pcClient } = {}) {
   const calls = [], sdk = [], env = { HOLODEK_OLLAMA_URL: 'http://localhost:11434/v1', ...(engine ? { HOLODEK_REMOTE_ENGINE: '1' } : {}) };
   const processFake = { env, cwd: () => root };
   const pcMarker = pcClient || { source: 'pc' }, webMarker = { source: 'website' };
@@ -19,7 +19,9 @@ function fixture({ remote = true, engine = false, pc = ['holodek-1:latest'], web
     calls.push('website-status'); if (failWeb) throw Error('private website error'); return { worker: { models: web.map(name => ({ name })) } };
   } };
   const fetchImpl = async (url, options) => {
-    calls.push(url); assert.equal(url, 'http://localhost:11434/api/tags'); assert.equal(options.redirect, 'error');
+    calls.push(url); assert.equal(options.redirect, 'error');
+    if (url === 'http://127.0.0.1:11844/v1/models') return { ok: true, json: async () => ({ data: dory.map(id => ({ id })) }) };
+    assert.equal(url, 'http://localhost:11434/api/tags');
     if (failPC) throw Error('private PC error'); return { ok: true, json: async () => ({ models: pc.map(name => ({ name })) }) };
   };
   const models = load('gameModels', {
@@ -66,9 +68,17 @@ test('pinned action profile, not later menu selection, decides the no-argument l
 test('Website discovery merges only PC holodek-1 and website stock gpt-oss, with no inference', async () => {
   const f = fixture({ pc: ['holodek-1:latest', 'gpt-oss:20b'], web: ['gpt-oss:20b', 'holodek-1:latest'] });
   assert.deepEqual((await f.probe()).map(row => row.id), ['holodek-1', 'gpt-oss-20b']);
-  assert.deepEqual(f.calls.sort(), ['http://localhost:11434/api/tags', 'website-status'].sort()); assert.equal(f.sdk.length, 0);
+  assert.deepEqual(f.calls.sort(), ['http://localhost:11434/api/tags', 'http://127.0.0.1:11844/v1/models', 'website-status'].sort()); assert.equal(f.sdk.length, 0);
   const webOnly = fixture({ pc: ['gpt-oss:20b'], web: ['holodek-1:latest'] });
   assert.deepEqual(await webOnly.probe(), []);
+});
+test('Dory discovery and inference stay on the PC with Website AI enabled', async () => {
+  const f = fixture({ dory: ['dory2.0-4b'] });
+  assert.ok((await f.probe()).some(row => row.id === 'dory2.0-4b'));
+  assert.equal(f.models.getLocalClient('dory2.0-4b').options.baseURL, 'http://127.0.0.1:11844/v1');
+  const remote = fixture({ engine: true, dory: ['dory2.0-4b'] });
+  assert.ok(!(await remote.probe()).some(row => row.id === 'dory2.0-4b'));
+  assert.throws(() => remote.models.getLocalClient('dory2.0-4b'), /requires the PC game server/);
 });
 
 test('PC and website discovery failures are independent, and Website off discovers both on PC', async () => {

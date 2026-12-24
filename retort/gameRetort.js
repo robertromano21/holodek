@@ -85,10 +85,11 @@ function createRuntime({ models = Models, client, log = logMessage, timeoutMs, p
             messages = await prepareMessages(messages, { inheritedMessages, settings });
           }
           let local = false; try { local = !!models.profile(settings.model).local; } catch {}
-          if (!local || background) { yield* Transport.stream(settings, messages, { models, client, timeoutMs, signal, background }); return; }
+          const routeMeta = { ...(settings.component ? { component: settings.component } : {}), ...(settings.tier ? { tier: settings.tier } : {}) };
+          if (!local || background) { yield* Transport.stream(settings, messages, { models, client, timeoutMs, signal, background, ...routeMeta }); return; }
           // Mark the PC's Ollama busy for this foreground call so background prefetch yields to it.
           let release; require('./adjacentRooms').foreground(() => new Promise(resolve => { release = resolve; }));
-          try { yield* Transport.stream(settings, messages, { models, client, timeoutMs, signal }); } finally { release(); }
+          try { yield* Transport.stream(settings, messages, { models, client, timeoutMs, signal, ...routeMeta }); } finally { release(); }
         }
         const message = new GameMessage(role, !!settings.parameters, source(), log);
         if (push) conversation.messages.push(message);

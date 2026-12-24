@@ -2,46 +2,6 @@
   "version": 1,
   "plans": [
     {
-      "signature": "[\"children-of-the-grave\",\"dispatch\",\"whether the ashen sluice kin should commit their dwindling shared labor to reopening the cinderwind vent mast or keep the shelter paths usable by clearing them by hand\",\"cinderwind ashfall duty roll\",\"the hanging ash-strand at the district board, which will snap when the next gust begins\"]",
-      "genre": "children-of-the-grave",
-      "proof": "dispatch",
-      "issue": "whether the Ashen Sluice Kin should commit their dwindling shared labor to reopening the Cinderwind Vent Mast or keep the shelter paths usable by clearing them by hand",
-      "record": "Cinderwind Ashfall Duty Roll",
-      "window": "the hanging ash-strand at the district board, which will snap when the next gust begins"
-    },
-    {
-      "signature": "[\"sci-fi\",\"dispatch\",\"whether siltglass queue should commit its limited shift hands to patching the collapsed trough seam now, or keep the wash line moving by rationing stored water and assigning attendants to hand-carry runoff\",\"siltglass morning draw register\",\"the suspended ceramic float on the board, which will drop when the next shift-change draw begins\"]",
-      "genre": "sci-fi",
-      "proof": "dispatch",
-      "issue": "whether Siltglass Queue should commit its limited shift hands to patching the collapsed trough seam now, or keep the wash line moving by rationing stored water and assigning attendants to hand-carry runoff",
-      "record": "Siltglass Morning Draw Register",
-      "window": "the suspended ceramic float on the board, which will drop when the next shift-change draw begins"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"control\",\"the silent warning bell and the safe water-hauling interval\",\"cinderwind bell frame duty roll\",\"the hanging bronze striker, which will slip free of its wedged position when the next hard gust shakes the frame\"]",
-      "genre": "children-of-the-grave",
-      "proof": "control",
-      "issue": "the silent warning bell and the safe water-hauling interval",
-      "record": "Cinderwind Bell Frame Duty Roll",
-      "window": "the hanging bronze striker, which will slip free of its wedged position when the next hard gust shakes the frame"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"supply\",\"grief-strain leak\",\"silent ledger\",\"the district board in the community, a direct stop with a marked hazard and an installed control, and a safer archive further on.\"]",
-      "genre": "children-of-the-grave",
-      "proof": "supply",
-      "issue": "Grief-Strain Leak",
-      "record": "Silent Ledger",
-      "window": "The district board in the community, a direct stop with a marked hazard and an installed control, and a safer archive further on."
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"repair\",\"repair\",\"mortar-capstone-crumb\",\"stable\"]",
-      "genre": "children-of-the-grave",
-      "proof": "repair",
-      "issue": "Repair",
-      "record": "mortar-capstone-crumb",
-      "window": "Stable"
-    },
-    {
       "signature": "[\"children-of-the-grave\",\"witness\",\"the slate of the district of shattered wakes has been scraped and splintered in the hands of the district. this has caused the heavy stone blocks above to become unstable, prone to tipping under the weight of wind-blown debris. the district board, a direct stop with a marked hazard, and an installed control have been moved to a safe archive. the slate is fixed, and the people of kael's district are safe\",\"broken slate\",\"the slate of the district of shattered wakes has been scraped and splintered. this has caused the heavy stone blocks above to become unstable. the district board has been moved. the slate is fixed.\"]",
       "genre": "children-of-the-grave",
       "proof": "witness",
@@ -192,6 +152,46 @@
       "issue": "The broken beacon leaves the community vulnerable. The cracked scrubber kills those who try to help",
       "record": "district requires a witness account of the dying spark and a supply of durable silk-netting",
       "window": "The dying spark flickers. The fumes rise. Lysa and Kael wait for the arrival of the savior to fix what the world has broken."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the fountain cannot deliver the water to the children's resting place; the basin rim is cracked and leaking, unable to hold enough pressure to push water up from the deep underground cistern. the physics of the dying dictate that without the pressure, the basin will snap under its own weight within an hour, burying the children's rites under a tomb of sludge and ash. the community must find a new seal for the cistern's exit valve and a vial of the last preserved rainwater to stabilize the water's cohesion before the gale of tomorrow\",\"basin was once a cathedral of flowing life now a mouth of death the heavy iron shutter of the intake vent warped and stuck prevents the clean air from mingling with the toxic ash but the true killing is here the water that cannot reach kael the apprentice watched the shutter jam unable to fix it while brix counted the hours the valve would have kept them alive but could not now the cracked basin leaks its pressure insufficient to push the water up the children below are too parched to undergo their final rites the district board is a direct stop with a marked hazard the basin's rim is a ticking clock when the pressure fails the community dies the fix requires a new seal and the memory of rain the physics of the dying are clear if the seal holds the river flows if it breaks the tomb grows\",\"the basin leaks. the pressure builds. the seal fails.\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "The fountain cannot deliver the water to the children's resting place; the basin rim is cracked and leaking, unable to hold enough pressure to push water up from the deep underground cistern. The physics of the dying dictate that without the pressure, the basin will snap under its own weight within an hour, burying the children's rites under a tomb of sludge and ash. The community must find a new seal for the cistern's exit valve and a vial of the last preserved rainwater to stabilize the water's cohesion before the gale of tomorrow",
+      "record": "basin was once a cathedral of flowing life now a mouth of death The heavy iron shutter of the intake vent warped and stuck prevents the clean air from mingling with the toxic ash but the true killing is here the water that cannot reach Kael the apprentice watched the shutter jam unable to fix it while Brix counted the hours the valve would have kept them alive but could not Now the cracked basin leaks its pressure insufficient to push the water up The children below are too parched to undergo their final rites The district board is a direct stop with a marked hazard the basin's rim is a ticking clock When the pressure fails the community dies The fix requires a new seal and the memory of rain The physics of the dying are clear if the seal holds the river flows If it breaks the tomb grows",
+      "window": "The basin leaks. The pressure builds. The seal fails."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the twin failures of the wind-watcher's spire and the bridging arch threaten the safety of oakhaven rest. the bronze dial atop the spire has seized, preventing it from rotating to signal the sky's shifting pressure or chime the safe passage of caravans from the east. simultaneously, the gap in the bridging arch traps those who cross it, plunging them into the void below. the district requires immediate intervention: repair the seized bronze dial using the sun-fleck lens, and restore the bridging arch using the iron-binder's key\",\"twin failures of oakhaven rest have been repaired the wind speaks truth the path holds weight\",\"the twin threads of oakhaven rest have been pulled tight. where the wind-watcher's spire once spoke in silence, it now sings the rhythm of the east; where the bridging arch once groaned against the void, it now stands as a solid stone footbridge for those fleeing the abyss. the district is stable. the pressure is released. the record is updated. the district board has been moved to the safe archive in the background. the player moves forward with the weight of the world balanced, ready to face the next hazard. proceed to the next district.\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "The twin failures of the Wind-Watcher's Spire and the Bridging Arch threaten the safety of Oakhaven Rest. The bronze dial atop the spire has seized, preventing it from rotating to signal the sky's shifting pressure or chime the safe passage of caravans from the east. Simultaneously, the gap in the Bridging Arch traps those who cross it, plunging them into the void below. The district requires immediate intervention: repair the seized bronze dial using the Sun-Fleck Lens, and restore the bridging arch using the Iron-Binder's Key",
+      "record": "twin failures of Oakhaven Rest have been repaired The wind speaks truth the path holds weight",
+      "window": "The twin threads of Oakhaven Rest have been pulled tight. Where the Wind-Watcher's Spire once spoke in silence, it now sings the rhythm of the east; where the Bridging Arch once groaned against the void, it now stands as a solid stone footbridge for those fleeing the abyss. The district is stable. The pressure is released. The record is updated. The district board has been moved to the safe archive in the background. The player moves forward with the weight of the world balanced, ready to face the next hazard. Proceed to the next district."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the central intake grate is fractured. the raw, scorching wind bites directly through the breach. the community cannot hear the approach of any other living thing because the raw wind noise drowns everything else in our ears. the fracture allows the unfiltered chaos of the abyss to enter, drowning out the subtle signs of life. without a new grate, the community will either be consumed by the heat of the raw wind or starve from the silence, unaware of the approach of a savior\",\"central intake grate of the wind-touched keepers is fractured the raw scorching wind bites directly through the breach allowing the unfiltered chaos of the abyss to enter the community cannot hear the approach of any other living thing because the raw wind noise drowns everything else in our ears the fracture allows the raw noise to enter drowning out the subtle signs of life without a new grate the community will either be consumed by the heat of the raw wind or starve from the silence unaware of the approach of a savior the tuning fork must be obtained from the silent grove where the wind-drowned birds keep their songs safe the wax capsule must be retrieved from the memory vault deep in the lower caves a place elara once protected both are required to stabilize the grate\",\"the tuning fork and the wax capsule. the tuning fork must be obtained from the silent grove, where the wind-drowned birds keep their songs safe. the wax capsule must be retrieved from the memory vault deep in the lower caves, a place elara once protected. both are required to stabilize the grate.\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "The central intake grate is fractured. The raw, scorching wind bites directly through the breach. The community cannot hear the approach of any other living thing because the raw wind noise drowns everything else in our ears. The fracture allows the unfiltered chaos of the abyss to enter, drowning out the subtle signs of life. Without a new grate, the community will either be consumed by the heat of the raw wind or starve from the silence, unaware of the approach of a savior",
+      "record": "central intake grate of The Wind-Touched Keepers is fractured The raw scorching wind bites directly through the breach allowing the unfiltered chaos of the abyss to enter The community cannot hear the approach of any other living thing because the raw wind noise drowns everything else in our ears The fracture allows the raw noise to enter drowning out the subtle signs of life Without a new grate the community will either be consumed by the heat of the raw wind or starve from the silence unaware of the approach of a savior The Tuning Fork must be obtained from the Silent Grove where the wind-drowned birds keep their songs safe The Wax Capsule must be retrieved from the Memory Vault deep in the lower caves a place Elara once protected Both are required to stabilize the grate",
+      "window": "The Tuning Fork and the Wax Capsule. The Tuning Fork must be obtained from the Silent Grove, where the wind-drowned birds keep their songs safe. The Wax Capsule must be retrieved from the Memory Vault deep in the lower caves, a place Elara once protected. Both are required to stabilize the grate."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the hollow bell\",\"signal keep’s ash-burn ledger\",\"the beacon’s flame has gone dark; without its crossband, mourners cannot read the buried road and the dust threatens to swallow them in the next storm. elara remembers the old signal workshop’s silver windkey, and the community has the mourning beacon’s ash-grain to show it is still kept; the signal keep’s ledger records the failing crossband and the safe archive beyond it.\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "The Hollow Bell",
+      "record": "Signal Keep’s Ash-Burn Ledger",
+      "window": "The Beacon’s flame has gone dark; without its crossband, mourners cannot read the buried road and the dust threatens to swallow them in the next storm. Elara remembers the old signal workshop’s silver windkey, and the community has the Mourning Beacon’s Ash-Grain to show it is still kept; the signal keep’s ledger records the failing crossband and the safe archive beyond it."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"survey\",\"the ash gusts' irregular silences and the jammed ashwind turning frame\",\"vane-watch record\",\"ashglass wind-slip\"]",
+      "genre": "children-of-the-grave",
+      "proof": "survey",
+      "issue": "the ash gusts' irregular silences and the jammed Ashwind Turning Frame",
+      "record": "Vane-Watch Record",
+      "window": "Ashglass Wind-Slip"
     }
   ]
 }

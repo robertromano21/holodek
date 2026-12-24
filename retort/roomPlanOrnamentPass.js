@@ -36,6 +36,7 @@ function buildRoomSummary(rooms = [], anchors = null) {
       if (i === anchors.entranceIndex) hierarchy = 'entrance';
       else if (i === anchors.approachIndex) hierarchy = 'main_approach';
       else if (i === anchors.destinationIndex) hierarchy = 'destination';
+      else if (anchors.mainRoute?.includes(i)) hierarchy = 'main_route';
     } else if (i === 0 || r.role === 'entrance') {
       hierarchy = 'entrance';
     }
@@ -54,7 +55,20 @@ function buildRoomSummary(rooms = [], anchors = null) {
   });
 }
 
-function promptGuidance({ indoor, genre, styleLabel, roomCount, anchors = null, rooms = [], quotas = null } = {}) {
+const BOILERPLATE_ORNAMENT_RE = /\b(deliberate focal ornament|hinting at continuity|framing the secondary hall|required suite quota|ornament pass)\b/i;
+const STORY_STOPWORDS = new Set(['the','and','for','with','from','that','this','into','over','upon','near','under','their','room','hall','wall','floor','stone','ancient','ruined','temple','chamber','space','focal','main','side','pass','ornament','piece','motif','story','rite']);
+function storyKeywords(storyThread) {
+  if (!storyThread || typeof storyThread !== 'object') return [];
+  const raw = [storyThread.title, storyThread.focalSubject, storyThread.riteOrPurpose, ...(Array.isArray(storyThread.recurringMotifs) ? storyThread.recurringMotifs : [])].filter(Boolean).join(' ');
+  const words = raw.toLowerCase().match(/[a-z]{4,}/g) || [];
+  return [...new Set(words.filter(w => !STORY_STOPWORDS.has(w)))];
+}
+function formatStoryBrief(storyThread) {
+  if (!storyThread || typeof storyThread !== 'object') return '';
+  const motifs = Array.isArray(storyThread.recurringMotifs) ? storyThread.recurringMotifs.filter(Boolean).join(', ') : '';
+  return 'UNIFIED ROOM STORY & RITE COHESION: Theme "' + String(storyThread.title || '').trim() + '" — focal subject: ' + String(storyThread.focalSubject || '').trim() + '; rite/purpose: ' + String(storyThread.riteOrPurpose || '').trim() + (motifs ? '; recurring visual motifs: ' + motifs : '') + '. Every fresco, mosaic, relief, inscription, and molding must depict concrete in-world imagery tied to this specific story, its focal landmark, and its puzzle rather than generic architectural filler. Never echo meta/prompt phrases like "deliberate focal ornament" or "hinting at continuity".';
+}
+function promptGuidance({ indoor, genre, styleLabel, roomCount, anchors = null, rooms = [], quotas = null, storyThread = null } = {}) {
   const styleDesc = styleLabel ? ` (${styleLabel})` : '';
   if (indoor) {
     const destIdx = Number.isInteger(anchors?.destinationIndex) ? anchors.destinationIndex : null;
@@ -67,17 +81,21 @@ function promptGuidance({ indoor, genre, styleLabel, roomCount, anchors = null, 
       `Author surface ornaments tied directly to the ${roomCount || 'repacked'} rooms in the room plan using roomIndex and placementRole.`,
       'Draw from the full ornament suite across rooms: floor mosaics (surface:"floor", kind:"mosaic", format:"mural" with mosaicPattern and mosaicShape), wall mosaics (surface:"wall", kind:"mosaic", format:"mural"), frescoes (surface:"wall", kind:"fresco", format:"mural" with aspectRatio), carved inscriptions (surface:"wall", kind:"inscription", format:"panel" with short carved text), architectural reliefs (surface:"wall", kind:"relief" with carvingStyle/carvingBorder/carvingDepth), and carved moldings (surface:"wall", kind:"molding", format:"mural" with carvingStyle at cornice_band/dado_band/skirting_band).',
       destLine,
+      ...(anchors?.mainRoute?[`The authored walking route follows room indices ${anchors.mainRoute.join(' -> ')}. The reveal is ${anchors.reveal?.kind||'threshold'} from room ${anchors.reveal?.roomIndex??anchors.approachIndex}; tie threshold inlays and aisle runners to those actual rooms, and place focal ornaments in the destination. If a focal landmark is selected (${anchors.focalFeature||'architecture'}), let the decoration lead toward or explain it.`]:[]),
       'Give each work a distinctive title and a specific narrative subject from the supplied room identity and world: a remembered rite, event, creature, craft, patron or local tradition. Use the medium and placement to express that story. Avoid labels that merely repeat the kind or placement role, and do not import a foreign civilization solely because the room contains stone or sand. Decoration may depict history, never new completed quests or puzzle solutions.',
-      `REQUIRED SUITE QUOTAS for multi-room plans: include at least one wall fresco/mural (kind:"fresco", surface:"wall", format:"mural", aspectRatio:2), at least one mosaic (kind:"mosaic", surface:"floor" or "wall", with mosaicPattern & mosaicShape), at least one architectural stonework or epigraphic piece (relief, molding, or inscription with short carved text), and at least ${quotas?.ornaments?.minDistinctCategories || 3} distinct ornament types/surfaces overall.${quotas?.ornaments?.requiredRooms?.length ? ' Required rooms that must receive >=1 ornament: roomIndex ' + quotas.ornaments.requiredRooms.join(', ') + '. Scale ornament density by room footprint and role (grand halls/sanctums get 1-2 focal pieces; compact side rooms stay lighter).' : ' Include at least one ornament in the destination/climax room.'}`
-    ].join(' ');
+      `REQUIRED SUITE QUOTAS for multi-room plans: include at least one wall fresco/mural (kind:"fresco", surface:"wall", format:"mural", aspectRatio:2), at least one mosaic (kind:"mosaic", surface:"floor" or "wall", with mosaicPattern & mosaicShape), at least one architectural stonework or epigraphic piece (relief, molding, or inscription — every kind:"inscription" MUST supply a non-empty single-line carved text string, never null), and at least ${quotas?.ornaments?.minDistinctCategories || 3} distinct ornament types/surfaces overall.${quotas?.ornaments?.requiredRooms?.length ? ' Required rooms that must receive >=1 ornament: roomIndex ' + quotas.ornaments.requiredRooms.join(', ') + '. Scale ornament density by room footprint and role (grand halls/sanctums get 1-2 focal pieces; compact side rooms stay lighter).' : ' Include at least one ornament in the destination/climax room.'}`
+,
+      formatStoryBrief(storyThread)
+    ].filter(Boolean).join(' ');
   }
   return [
     `OUTDOOR ORNAMENT PASS (${genre || 'fantasy'}${styleDesc}):`,
-    'Author 1-3 surface ornaments (threshold_inlay, focal_medallion, wall_frieze, or shrine_backdrop) tied to the primary approach, monument, or building facade using the genre ornament and mosaic vocabulary.'
-  ].join(' ');
+    'Author 1-3 surface ornaments (threshold_inlay, focal_medallion, wall_frieze, or shrine_backdrop) tied to the primary approach, monument, or building facade using the genre ornament and mosaic vocabulary.',
+    formatStoryBrief(storyThread)
+  ].filter(Boolean).join(' ');
 }
 
-function validateAuthoredOrnaments(items, { rooms = [], anchors = null, suite = null, quotas = null } = {}) {
+function validateAuthoredOrnaments(items, { rooms = [], anchors = null, suite = null, quotas = null, storyThread = null } = {}) {
   if (!Array.isArray(items) || !items.length) {
     throw new Error('ornaments must be a non-empty array of authored room-plan ornaments.');
   }
@@ -203,6 +221,26 @@ function validateAuthoredOrnaments(items, { rooms = [], anchors = null, suite = 
       }
     }
   }
+  for (let i = 0; i < items.length; i++) {
+    const a = items[i];
+    const combined = [a.label, a.description].filter(Boolean).join(' ');
+    if (BOILERPLATE_ORNAMENT_RE.test(combined)) {
+      throw new Error('ornaments[' + i + '] echoes generic prompt wording ("' + combined.slice(0, 80) + '"). Describe concrete in-world imagery, subjects, and materials tied to this specific room.');
+    }
+  }
+  const storyTerms = storyKeywords(storyThread);
+  if (storyTerms.length >= 2 && items.length >= 2) {
+    let aligned = 0;
+    for (const a of items) {
+      const hay = [a.label, a.description, a.text, ...(Array.isArray(a.motifs) ? a.motifs : [])].filter(Boolean).join(' ').toLowerCase();
+      if (storyTerms.some(term => hay.includes(term.slice(0, Math.min(term.length, 5))))) aligned++;
+    }
+    const needed = Math.min(2, items.length);
+    if (aligned < needed) {
+      const motifs = Array.isArray(storyThread.recurringMotifs) ? storyThread.recurringMotifs.join(', ') : '';
+      throw new Error('Ornament suite does not reinforce the room storyThread "' + (storyThread.title || 'theme') + '" (only ' + aligned + ' of ' + items.length + ' items echo its subject/motifs). Tie at least ' + needed + ' ornaments explicitly to ' + (storyThread.focalSubject || storyThread.title) + (motifs ? ' and motifs: ' + motifs : '') + '.');
+    }
+  }
   return items;
 }
 
@@ -265,6 +303,7 @@ function compileAuthoredEntry(raw, { rooms = [], suite = null, spec = {} } = {})
 
 function resolveTargetPoint(entry, room, anchors, dungeon) {
   if (entry.placementRole === 'threshold_inlay' && anchors?.threshold) return anchors.threshold;
+  if (entry.placementRole === 'aisle_runner' && anchors?.mainRoute&&room) return roomCenter(room);
   if (entry.placementRole === 'aisle_runner' && anchors?.approachCenter) return anchors.approachCenter;
   if (entry.placementRole === 'focal_medallion' && room) return roomCenter(room);
   return room ? roomCenter(room) : (dungeon.start || { x: 0, y: 0 });

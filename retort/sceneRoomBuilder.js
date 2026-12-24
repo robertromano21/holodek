@@ -301,7 +301,8 @@ function approachColonnadeTarget(dungeon, lm, have, want, candidates, aisleKeys)
   if (approachIndex === entranceIndex && destinationIndex === entranceIndex) return null;
   const room = rooms[approachIndex];
   if (!room) return null;
-  const from = anchors.sightline.from, to = anchors.sightline.to;
+  const line=anchors.approachSightline||anchors.sightline;
+  const from = line.from, to = line.to;
   const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy);
   if (!(len >= 3)) return null;
   const ux = dx / len, uy = dy / len, px = -uy, py = ux;
@@ -342,7 +343,11 @@ function placeSceneLandmarks(dungeon, spec) {
   let reachable = base.count;
 
   const anchors = {}; // drawer -> [{x,y}]
-  const centerAisleKeys = new Set(Array.isArray(dungeon.spatialAnchors?.centerAisleKeys) ? dungeon.spatialAnchors.centerAisleKeys : []);
+  const spatial=dungeon.spatialAnchors;
+  const focalRoom=spatial?.mainRoute?dungeon.indoorRooms?.[spatial.destinationIndex]:null;
+  const focalFeature=focalRoom&&spatial.focalFeature!=='architecture'?spatial.focalFeature:null;
+  const centerAisleKeys = new Set(Array.isArray(spatial?.centerAisleKeys) ? spatial.centerAisleKeys : []);
+  const Spatial=focalFeature?require('./blueprintSpatialComposition'):null;
   const all = [];
   const tileFor = (lm) => {
     if (lm.type === 'pillar') return 'pillar';
@@ -414,6 +419,7 @@ function placeSceneLandmarks(dungeon, spec) {
   const order = (spec.landmarks || []).slice().sort((a, b) => rank(a) - rank(b));
   function isStatueLandmark(lm, d) { return d === 'statue' || lm?.prim?.shape === 'statue' || lm?.assembly?.kit === 'statue' || !!lm?.sculpture; }
   function rank(lm) {
+    if(focalFeature&&lm.type===focalFeature)return -1;
     if (lm.placement === 'far_end') return 0;
     if (lm.placement === 'rows') return 0.5;
     const d = resolveLandmarkDrawer(lm.type) || lm.type;
@@ -441,7 +447,13 @@ function placeSceneLandmarks(dungeon, spec) {
       let choice = null;
       const role = /sarcophag|coffin|tomb/.test(lm.type) ? 'tomb' : drawer;
       const structureAnchors = (dungeon.sceneArchitecture?.anchors || []).filter(a => a.role === role);
-      if (structureAnchors.length) {
+      if(focalFeature===lm.type&&have===0&&spatial.reveal?.point){
+        const candidates=pool.filter(p=>p.x>=focalRoom.x&&p.y>=focalRoom.y&&p.x<focalRoom.x+focalRoom.w&&p.y<focalRoom.y+focalRoom.h&&!centerAisleKeys.has(`${p.x},${p.y}`));
+        const target=spatial.reveal.target||spatial.destinationCenter;
+        candidates.sort((a,b)=>Math.hypot(a.x-target.x,a.y-target.y)-Math.hypot(b.x-target.x,b.y-target.y));
+        choice=candidates.find(p=>Spatial.featureSightline(dungeon,spatial.reveal.point,p).clear)||null;
+      }
+      if (!choice&&structureAnchors.length) {
         const anchor = structureAnchors[have % structureAnchors.length];
         choice = pool.slice().sort((a, b) => Math.hypot(a.x - anchor.x, a.y - anchor.y) - Math.hypot(b.x - anchor.x, b.y - anchor.y))[0] || null;
       }
@@ -498,6 +510,14 @@ function placeSceneLandmarks(dungeon, spec) {
       wallPool = wallPool.filter(p => p !== choice);
       if (!choice) break;
       if (!tryPlace(choice, tileName)) continue;
+      if(focalFeature===lm.type&&have===0&&spatial.reveal?.point&&focalRoom&&choice.x>=focalRoom.x&&choice.y>=focalRoom.y&&choice.x<focalRoom.x+focalRoom.w&&choice.y<focalRoom.y+focalRoom.h){
+        const view=Spatial.featureSightline(dungeon,spatial.reveal.point,choice);
+        if(view.clear){
+          spatial.reveal.featurePoint={x:choice.x,y:choice.y};spatial.reveal.featureSightline=view.aisleCells.slice(0,-1);
+          for(const key of spatial.reveal.featureSightline)centerAisleKeys.add(key);
+          spatial.centerAisleKeys=[...centerAisleKeys];
+        }
+      }
       // collapsed pillars spill a fallen drum into a neighbouring cell (multi-cell structure)
       if (lm.prim && lm.prim.shape === 'broken_column' && rubbleTile) {
         const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: choice.x + dx, y: choice.y + dy }))

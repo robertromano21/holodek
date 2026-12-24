@@ -372,7 +372,7 @@ function scheduleBackgroundRetry(key, input, delay = 30000) {
 async function getLevelSpec(input = {}) {
   const key = hash(`${LEVEL_SPEC_VERSION}|${input.roomName || ''}|${input.description || ''}|${input.puzzle || ''}|${JSON.stringify(input.environmentIntent || null)}|${JSON.stringify(input.questContext || null)}${input.architectureHint?'|'+input.architectureHint:''}${expanded ? '|' + require('./settingLayer').visualDirection() : ''}`);
   const c = loadCache();
-  if (c[key] && c[key].source === 'llm') return { ...c[key].spec, source: 'llm', key };
+  if (c[key] && c[key].source === 'llm' && validate(c[key].spec, input).length === 0) return { ...c[key].spec, source: 'llm', key };
   const spec = await callModel(input).catch(() => null);
   if (spec) { c[key] = { spec, source: 'llm', at: Date.now() }; saveCache(); return { ...spec, source: 'llm', key }; }
   scheduleBackgroundRetry(key, input);

@@ -15,11 +15,11 @@ function region(value) {
 function physical(value) {
   return pick(value, ['template', 'indoor', 'biome', 'architecture', 'physicalDescription', 'nameGuidance', 'narrativeHint']);
 }
-async function request($, component, parameters, brief, validate = value => value, localWork) {
+async function request($, component, parameters, brief, validate = value => value, localWork, options = {}) {
   const work = async agent => {
     agent.model = $.model || 'gpt-4.1-mini'; agent.temperature = $.temperature ?? .8;
     await agent.user(brief);
-    return C.request(agent, { component, parameters, validate, attempts: 3, ...(localWork ? { localWork: { ...localWork, brief } } : {}) });
+    return C.request(agent, { component, parameters, validate, attempts: 3, ...(options?.tier ? { tier: options.tier } : {}), ...(localWork ? { localWork: { ...localWork, brief } } : {}) });
   };
   const result = typeof $.run === 'function' ? await $.run(work, null, { shouldSaveToLog: false }) : await work($);
   if (!result.value) throw result.error || Error('No accepted result for ' + component);

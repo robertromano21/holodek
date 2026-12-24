@@ -17,6 +17,24 @@ test('new sessions default to Luna while explicit 4.1 and original saved selecti
   assert.equal(models.restore('original').id, 'original');
   assert.equal(models.profile('gpt-4.1-mini').id, 'gpt-4.1-mini');
 });
+test('Dory is selectable only with its own PC runtime and keeps its room helpers on the PC', async () => {
+  const Models = require('../retort/gameModels'), Helpers = require('../retort/roomHelpers');
+  const id = 'dory2.0-4b';
+  const ready = hasDory => Models.probeLocal(async url => new Response(JSON.stringify(url.endsWith('/api/tags')
+    ? { models: [{ name: 'qwen3.5-4b:latest' }, { name: id }] }
+    : { data: [{ id: hasDory ? id : 'different-model' }] })));
+  const settings = { enabled: true, location: 'website', revision: 3 };
+  const website = { helperSettings: () => settings };
+  const service = createModelService({ clientFor: () => null, localProbe: () => ready(true) });
+  const offline = createModelService({ clientFor: () => null, localProbe: () => ready(false) });
+  assert.equal(service.current().id, Models.DEFAULT_MODEL);
+  assert.equal((await service.select(id, 0)).id, id);
+  assert.equal(Models.getLocalClient(id).baseURL, 'http://127.0.0.1:11844/v1');
+  await assert.rejects(offline.select(id, 0), /Start its PC llama.cpp server/);
+  assert.equal((await ready(false)).some(row => row.id === 'qwen3.5-4b'), true);
+  assert.deepEqual(Helpers.policy(website, id), { ...settings, location: 'local' });
+  assert.equal(Helpers.policy(website, Models.DEFAULT_MODEL), settings);
+});
 const packet = (delta, finish_reason = null) => ({ choices: [{ index: 0, delta, finish_reason }] });
 const text = content => [packet({ content }), packet({}, 'stop'), { choices: [], usage: { prompt_tokens: 40, completion_tokens: 5, total_tokens: 45 } }];
 function fixture(replies = [], initial = 'gpt-6-luna', timeoutMs = 500) {
@@ -40,7 +58,7 @@ function fixture(replies = [], initial = 'gpt-6-luna', timeoutMs = 500) {
 
 test('account model discovery intersects verified capabilities, excludes retired and reasoning-only IDs, and coalesces reads', async () => {
   let calls = 0, now = Date.parse('2026-10-14T12:00:00Z');
-  const models = createModelService({ now: () => now, clientFor: () => ({ models: { list: async () => {
+  const models = createModelService({ now: () => now, localProbe: async () => [], clientFor: () => ({ models: { list: async () => {
     calls++; return { data: [{ id: 'gpt-6-luna' }, { id: 'gpt-6-astra' }, { id: 'gpt-6.1-sol' },
       { id: 'gpt-4.1-mini' }, { id: 'gpt-4o', shutdown_date: '2026-10-01' }, { id: 'unverified-model' }] };
   } } }) });
@@ -58,7 +76,7 @@ test('failed account discovery exposes no provider secrets, leaves selection alo
   assert.equal(view.models.length, 0); assert.doesNotMatch(JSON.stringify(view), /sk-private/);
   await assert.rejects(models.select('gpt-6-sol', 0), /not currently verified/);
   await models.select('original', 0); assert.equal(models.current().id, 'original');
-  const missing = createModelService({ clientFor: () => null });
+  const missing = createModelService({ clientFor: () => null, localProbe: async () => [] });
   assert.match((await missing.view()).warning, /API key/);
 });
 

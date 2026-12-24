@@ -8,7 +8,7 @@ const { applySceneRoofs } = require('../retort/sceneRoofs');
 const T = require('../retort/outdoorTerrain');
 const Puzzles = require('../assets/physicalPuzzles');
 
-test('Qwen temple work orders author a Luna-like entrance, broad nave, sanctum and distinct section choices',async t=>{
+test('small Qwen temple work orders author distinct main routes with the existing footprint and module bounds',async t=>{
   const Models=require('../retort/gameModels'),C=require('../retort/generationContracts'),prev=Models.current().id,original=C.request;
   t.after(()=>{Models.restore(prev);C.request=original;});
   const requests=[];
@@ -20,22 +20,46 @@ test('Qwen temple work orders author a Luna-like entrance, broad nave, sanctum a
     if(schema.type==='boolean')return false;
     return 'test';
   }
-  C.request=async(_$,options)=>{const schema=require('../retort/structuredSchema').toJSON(options.parameters);requests.push({component:options.component,schema});return{value:options.validate(answer(schema))};};
+  let via=[];
+  C.request=async(_$,options)=>{const schema=require('../retort/structuredSchema').toJSON(options.parameters);requests.push({component:options.component,schema});const value=answer(schema);
+    if(options.component==='blueprint-connections'){
+      value.mainRoute=via.map(room=>({room,style:'H',width:4,ramp:true}));value.revealRoom=via.at(-1)||0;value.revealAt='exit';
+    }
+    return{value:options.validate(value)};};
   const $={model:'gpt-4.1-mini',run:async fn=>fn({user:async()=>{}})};
-  for(const model of ['qwen3.5-9b','qwen3.5-4b','qwen3.5-2b','qwen3.5-hybrid']){
-    Models.restore(model);requests.length=0;
+  for(const [model,route] of [['qwen3.5-4b',[1]],['qwen3.5-2b',[3,1]],['qwen3.5-0.8b',[4]],['qwen3.5-hybrid',[1,5]]]){
+    Models.restore(model);requests.length=0;via=route;
     const spec={indoor:true,biome:'temple',architecture:'temple',source:{roomName:'Ruined Temple Entrance',description:'A roofed sanctuary with a damaged corner.'}};
     const result=await require('../retort/holodekBlueprint').generate($,{roomDescription:spec.source.description,classification:{indoor:true,biome:'temple'},size:64,generation:{seed:model},sceneSpec:spec,customTiles:[]});
     const plan=result.indoorPlan;assert.deepEqual(plan.rooms.slice(0,3).map(r=>r.role),['entrance','hall','sanctum']);
     assert.ok(plan.rooms[1].w>plan.rooms[0].w&&plan.rooms[1].clearance>plan.rooms[0].clearance);
-    assert.deepEqual(plan.modules.map(m=>m.type),['portico','sanctuary']);
-    assert.deepEqual(plan.corridors.slice(0,2).map(r=>[r.fromRoom,r.toRoom]),[[0,1],[1,2]]);
+    assert.deepEqual(plan.modules.map(m=>m.type),['portico','colonnade','sanctuary']);
+    const expected=[0,...via,2];assert.deepEqual(plan.mainRoute.roomIndices,expected);
+    assert.deepEqual(plan.corridors.filter(r=>r.mainRoute).map(r=>[r.fromRoom,r.toRoom]),expected.slice(1).map((to,i)=>[expected[i],to]));
+    assert.ok(plan.corridors.filter(r=>!r.mainRoute).every(r=>r.width===2));
     assert.equal(plan.roofPolicy,'covered');assert.equal(requests.length,3);
     const d={layout:{width:64,height:64},start:{x:32,y:48},cells:{},tiles:{},classification:{indoor:true,biome:'temple'},sceneSpec:spec,blueprint:result,generation:{seed:model}};
     B.build(d,plan,{...result.base,architecture:'temple'});
+    assert.deepEqual(d.spatialAnchors.mainRoute,expected);assert.ok(d.spatialAnchors.reveal.clear);
+    assert.equal(require('../retort/blueprintSpatialComposition').validatePostRepack(d).metrics.routeClear,true);
     const ar=applySceneArchitecture(d,spec);assert.ok(ar.modules.every(m=>m.status==='built'),JSON.stringify(ar.modules));
     const roof=applySceneRoofs(d,spec);assert.ok(roof.coverage.covered>0);
     assert.ok(d.indoorRooms[1].w>d.indoorRooms[0].w);B.assertDistinctLayout(d);
+  }
+});
+
+test('Qwen 9B and Dory use the traditional API blueprint authoring path',async()=>{
+  const Models=require('../retort/gameModels');
+  assert.equal(Models.usesAuthoredTempleRoute('gpt-6-luna'),false);
+  const source=fs.readFileSync(require.resolve('../retort/retortWithUserInput'),'utf8'),start=source.indexOf('async function generateDungeonBlueprint(');
+  for(const model of ['qwen3.5-9b','dory2.0-4b']){
+    assert.equal(Models.usesAuthoredTempleRoute(model),false);
+    let api=0;
+    const context={DungeonGeneration:require('../retort/dungeonGeneration'),BlueprintDesign:require('../retort/blueprintDesign'),console:{info(){}},
+      StoryPrompts:{isHolodek1:()=>false,isLocalPlay:()=>true},require:id=>id==='./gameModels'?{snapshot:()=>({id:model})}:id==='./holodekBlueprint'?{generate(){assert.fail('Staged blueprint requested');}}:require('../retort/'+id.slice(2))};
+    vm.runInNewContext(source.slice(start,source.indexOf('function buildDungeonFromBlueprint(',start)),context);
+    await context.generateDungeonBlueprint({user(){},assistant:{generation(){api++;return {content:'{"indoorPlan":{"rooms":[]}}'};}}},'Temple interior.','',{indoor:true},64,[],{seed:model}, {architecture:'temple'});
+    assert.equal(api,1);
   }
 });
 

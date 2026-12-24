@@ -182,18 +182,20 @@ function installPhysical(dungeon, room, task, key) {
 function createService(state, { website = require('./websiteAi').service(), models = require('./gameModels'),
   spawn, logger = console, timeoutMs = 20 * 60 * 1000 } = {}) {
   let entry = null, closed = false;
+  const helperPolicy = () => Helpers.policy(website, models.current().id);
   const log = (phase, extra = {}) => logger.info('[OpeningQuestPreparation]', JSON.stringify({ phase, runId: entry?.job.runId, id: entry?.job.id, ...extra }));
   const valid = e => !closed && state.getDungeonRunId() === e.job.runId && fingerprint(state, e.job.model) === e.fingerprint &&
     models.current().id === e.job.model && models.current().revision === e.job.modelRevision &&
-    Helpers.policy(website).enabled && Helpers.policy(website).revision === e.helperRevision &&
+    helperPolicy().enabled && helperPolicy().revision === e.helperRevision &&
     (e.location !== 'website' || website.view().revision === e.websiteRevision);
   function begin() {
-    if (closed || !state.exportSaveState || !empty(state) || state.getActiveCityFloor?.() || !Helpers.policy(website).enabled) return null;
+    const policy = helperPolicy();
+    if (closed || !state.exportSaveState || !empty(state) || state.getActiveCityFloor?.() || !policy.enabled) return null;
     const here = state.getLastCoords(); if (here.x || here.y || here.z) return null;
     const previous = entry && valid(entry) ? entry : null;
     if (previous && (previous.phase !== 'failed' || previous.attempt >= 3)) return previous;
     entry?.cancel?.();
-    const snapshot = state.exportSaveState(), model = models.current(), policy = Helpers.policy(website);
+    const snapshot = state.exportSaveState(), model = models.current();
     const db = JSON.parse(snapshot.roomNameDatabaseString), origin = db['0,0,0']; if (!origin?.populationComplete) return null;
     const job = { id: randomUUID(), runId: state.getDungeonRunId(), key: '0,0,0', stage: 'quest', name: origin.name,
       coords: { x: 0, y: 0, z: 0 }, model: model.id, modelRevision: model.revision };

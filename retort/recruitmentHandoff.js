@@ -15,7 +15,7 @@ function context(state,descriptor){
 function speech(ctx,value){
   const line=I.spokenLine(value.line,ctx.actor.name);
   if(!line?.trim())throw Error('The handoff acknowledgment needs actual spoken words.');
-  const text=`${ctx.actor.name} ${value.action}\n"[[SPEECH:${JSON.stringify(ctx.actor.name)}]]${line}[[/SPEECH]]"`;
+  const text=`${ctx.actor.name} ${require('./holodekNarration').gestureForNamedPrefix(value.action, ctx.actor.name)}\n"[[SPEECH:${JSON.stringify(ctx.actor.name)}]]${line}[[/SPEECH]]"`;
   const parsed=I.extractDialogue(text,[ctx.actor.name],{audibleNames:[ctx.actor.name]});
   return {content:parsed.content,dialogue:[{speaker:ctx.actor.name,line,attribution:'labelled',remember:value.remember,recipient:'PC',attention:'addressing',kind:'turn'}]};
 }

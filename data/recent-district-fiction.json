@@ -2,41 +2,6 @@
   "version": 1,
   "fictions": [
     {
-      "signature": "[\"children-of-the-grave\",\"the cinderwind bell frame\",\"the ash squalls\",\"safe working minutes\"]",
-      "genre": "children-of-the-grave",
-      "cue": "the Cinderwind Bell Frame",
-      "rival": "the ash squalls",
-      "scarcity": "safe working minutes"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"the ashfall duty roll\",\"the unseen grit-feeder\",\"clear intervals\"]",
-      "genre": "children-of-the-grave",
-      "cue": "the Ashfall Duty Roll",
-      "rival": "the unseen grit-feeder",
-      "scarcity": "clear intervals"
-    },
-    {
-      "signature": "[\"sci-fi\",\"condensation runoff trough\",\"the leaking split seam\",\"stored wash water\"]",
-      "genre": "sci-fi",
-      "cue": "Condensation Runoff Trough",
-      "rival": "the leaking split seam",
-      "scarcity": "stored wash water"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"cinderwind bell frame\",\"the old mortuary keepers’ mute order\",\"water-hauling time\"]",
-      "genre": "children-of-the-grave",
-      "cue": "Cinderwind Bell Frame",
-      "rival": "the old mortuary keepers’ mute order",
-      "scarcity": "water-hauling time"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"the rust-sleepers\",\"the rust-sleepers\",\"the rust-sleepers\"]",
-      "genre": "children-of-the-grave",
-      "cue": "The Rust-Sleepers",
-      "rival": "The Rust-Sleepers",
-      "scarcity": "The Rust-Sleepers"
-    },
-    {
       "signature": "[\"children-of-the-grave\",\"the slate is fixed\",\"none\",\"none\"]",
       "genre": "children-of-the-grave",
       "cue": "The slate is fixed",
@@ -168,6 +133,41 @@
       "cue": "The Physics of Dying Light and Air",
       "rival": "None named",
       "scarcity": "dying spark"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the basin's leak\",\"the physics of the dying\",\"the deep cistern\"]",
+      "genre": "children-of-the-grave",
+      "cue": "The Basin's Leak",
+      "rival": "The Physics of the Dying",
+      "scarcity": "The Deep Cistern"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the seized gear of oakhaven rest\",\"none. the enemies are the rust, the ash, and the silence of things left to rot.\",\"sun-fleck lens and iron-binder's key\"]",
+      "genre": "children-of-the-grave",
+      "cue": "The Seized Gear of Oakhaven Rest",
+      "rival": "None. The enemies are the rust, the ash, and the silence of things left to rot.",
+      "scarcity": "Sun-Fleck Lens and Iron-Binder's Key"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the fracture at the intake\",\"the raw wind\",\"none\"]",
+      "genre": "children-of-the-grave",
+      "cue": "The Fracture at the Intake",
+      "rival": "The Raw Wind",
+      "scarcity": "None"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the bell's broken flame\",\"the mourning beacon’s last measured light\"]",
+      "genre": "children-of-the-grave",
+      "cue": "Witness",
+      "rival": "The Bell's Broken Flame",
+      "scarcity": "The Mourning Beacon’s last measured light"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"ashwind turning frame\",\"the breath-thief in the wastes\",\"clear intervals\"]",
+      "genre": "children-of-the-grave",
+      "cue": "Ashwind Turning Frame",
+      "rival": "the breath-thief in the wastes",
+      "scarcity": "clear intervals"
     }
   ]
 }
