@@ -280,6 +280,17 @@ function modelReady() {
   return !!(row?.local || (row?.provider === 'xai' ? process.env.XAI_API_KEY : row?.provider === 'groq' ?
     process.env.GROQ_API_KEY : process.env.OPENAI_API_KEY && process.env.HOLODEK_OPENAI_KEY_PLACEHOLDER !== '1'));
 }
+function sculptureRequirement(input = {}) {
+  if (!allowedShape('statue')) return '';
+  const architectures = SCHEMA.architecture.split('|');
+  const required = architectures.filter(architecture =>
+    Assets.suiteAssetQuotas({ architecture, indoor: input?.indoor !== false, size: 'medium' }).landmarks.statues.min > 0);
+  if (!required.length) return '';
+  const detail = 'include at least one freestanding sculpture in structures with shape "statue", assembly.kit "statue", placement "far_end" or "walls", and a sculpture object. Give it a distinct sculptural name that does not copy a puzzle control label. A wall relief or carved frieze does not satisfy this requirement.';
+  if (input?.architectureHint === 'temple' && required.includes('temple'))
+    return 'REQUIRED SCULPTURE: This room is a temple; ' + detail;
+  return 'REQUIRED SCULPTURE: If architecture is one of ' + required.join(', ') + ', ' + detail;
+}
 function buildMessages(input, problems) {
   const sys = ['You are the level designer for a retro first-person dungeon crawler with real voxel scenery on a heightfield grid.',
     'Use physical architecture and recognizable objects, not only walls, torches and pillars. When justified by the text, prioritize dead trees, gravestones, furnaces, roots, broken arches, altars, rubble and basins.',
@@ -295,13 +306,15 @@ function buildMessages(input, problems) {
     'Caverns, volcanic lava tubes, mines and ice caves are covered underground interiors, never open-sky courtyards. Use cave, mine or ice_cave architecture and rock ceilings, with irregular grottoes or worked haulage galleries. Crypts and catacombs use crypt architecture and stone vaults. Put water or lava beside connected dry paths, not across every walkable floor; cooled lava tubes have basalt floors, not molten floors everywhere.',
     'Quest constructionTasks are read-only, bound to this exact location. Give their existing actions appropriate reachable space, such as a ritual court, inscribed monument, gate or engagement area. Never duplicate quest inventory objects or actors as scenery, move targets, invent prerequisites, complete tasks, unlock doors or award rewards. Existing engine adjudication owns success.',
     'When the room has a main approach toward a focal destination, use matched structural supports (placement: rows) along the approach to frame the threshold with a clear center sightline, reserve broken supports as accents, and group focal fixtures near far_end rather than scattering everything uniformly. The matched supports that frame the main approach should be intact columns or pillars with placement rows, repeated as pairs on both sides of the approach; ruined, skeletal or broken supports are accents and should not be the only supports.',
-    'For monumental, sacred, civic, palatial, or memorial spaces (matching the room genre and architecture), consider authoring 1-2 freestanding focal sculptures or statues (shape: "statue", assembly.kit: "statue", placement: "far_end" or "walls") as real sculptural landmarks distinct from any puzzle buttons or mechanisms. Never invent outdoor vegetation (such as trees or dead trees) inside an enclosed roofed interior, and never add bookshelves unless the room is a library, archive, study, or explicitly describes shelves.',
+    'Never invent outdoor vegetation (such as trees or dead trees) inside an enclosed roofed interior, and never add bookshelves unless the room is a library, archive, study, or explicitly describes shelves.',
     'For a statue include the optional sculpture object from the response schema. Choose a recognizable subject, a meaningful gesture, clothing, attribute, material and classical or renaissance carving. A divine sculpture in Children of the Grave uses a canonical subject from the enum; the engine supplies its original anatomy. Every other campaign uses its own native subjects. Give the sculpture a distinct title tied to its role in the room, with a named deity only when appropriate.',
     'Keep every numeric field strictly within its schema range (for example structure width 0.2-1.0, height 0.2-1.4, count 1-6).',
     'Respond with ONE JSON object with exactly these keys:', JSON.stringify(schemaFor())].join(' ');
   const msgs = [{ role: 'system', content: sys }, { role: 'user', content: JSON.stringify({ roomName: input.roomName, description: input.description, puzzle: input.puzzle,
     environmentIntent: input.environmentIntent || null, questContext: input.questContext || null, architectureHint: input.architectureHint || null }) }];
   msgs.push({role:'user',content:Assets.directive()});
+  const sculptureRule = sculptureRequirement(input);
+  if (sculptureRule) msgs.push({ role: 'user', content: sculptureRule });
   if (problems && problems.length) msgs.push({ role: 'user', content: 'Your previous answer failed validation: ' + problems.join('; ') + '. Return a corrected JSON object.' });
   return msgs;
 }
@@ -330,6 +343,8 @@ function parametersFor(input = {}) {
       fields.ceiling.type.kind=C.choice(['vault','beams']);
       fields.wallStyle=C.choice(['ashlar','cyclopean','brick','sandstone_block','bone_stack']);
     }
+    const sculptureRule = sculptureRequirement(input);
+    if (sculptureRule) fields.structures = { ...fields.structures, description: 'Physical scenery for this room. ' + sculptureRule };
     return fields;
 }
 async function callModel(input) {

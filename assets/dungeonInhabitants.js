@@ -690,7 +690,7 @@
   }
   function dialoguePackaging(raw) {
     const source=String(raw||''),warnings=new Set(),blocks=[];
-    const marker=/\[{1,2}\s*(\/?)CHARACTER_DIALOGUE\s*\]{1,2}|⟦\s*(\/?)CHARACTER_DIALOGUE\s*⟧/gi;
+    const marker=/\[{1,2}\s*(\/?)CHARACTER_DIALOGUE\s*(?:\]{1,2}|(?=\{))|⟦\s*(\/?)CHARACTER_DIALOGUE\s*⟧/gi;
     const closing=/\[{1,2}\s*\/CHARACTER_DIALOGUE\s*\]{1,2}|⟦\s*\/CHARACTER_DIALOGUE\s*⟧/gi;
     let content='',cursor=0,match;
     function jsonEnd(start){
@@ -712,6 +712,7 @@
       closing.lastIndex=end??start;const close=closing.exec(source);
       let stop,payload;
       if(end!==null){payload=source.slice(start,end);stop=end;
+        if(match[0].startsWith('[')&&!match[0].endsWith(']')&&source.slice(end,end+2)===']]')stop+=2;
         if(close&&/^\s*$/.test(source.slice(end,close.index)))stop=closing.lastIndex;else warnings.add('missing-closing-marker');
       }else{payload=source.slice(start,close?.index??source.length);stop=close?closing.lastIndex:source.length;if(!close)warnings.add('missing-closing-marker');}
       try{blocks.push(JSON.parse(payload));}catch{warnings.add('invalid-metadata-json');}
@@ -794,7 +795,9 @@
       const remember=spokenMemory(row?.remember);
       return speaker && (!audible || audible.has(keyOf(speaker))) && line ? [{ speaker, line, ...(remember ? { remember } : {}) }] : [];
     });
-    let prose=packaging.content;
+    // Repair the marker spelling before the normal speaker and audibility checks.
+    let prose = packaging.content.replace(/\[\[(\/?)SPECH(?=\s*(?::|\]\]))/gi, '[[$1SPEECH');
+    if (prose !== packaging.content) packaging.warnings.push('misspelled-speech-marker');
     if (audible) prose = filterInaudibleSpeech(prose, names, options.audibleNames);
     let { content, spans } = extractSpeechSpans(prose, allowed);
     if (spans.length) dialogue = dialogue.filter(row => !spans.some(span => span.line &&
@@ -1137,7 +1140,7 @@
       if (!Array.isArray(exchange?.lines) || exchange.lines.length !== 2) return [];
       const lines = exchange.lines.flatMap(row => {
         const speaker = allowed.get(keyOf(row?.speaker)), line = typeof row?.line === 'string' ? text(spokenLine(row.line, speaker), 220) : '';
-        return speaker && line ? [{ speaker, line }] : [];
+        return speaker && line && !Profiles?.dialogueScaffold?.(line) ? [{ speaker, line }] : [];
       });
       return lines.length === 2 && lines[0].speaker !== lines[1].speaker ? [{ lines }] : [];
     });

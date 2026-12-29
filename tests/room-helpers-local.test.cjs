@@ -47,3 +47,19 @@ test('quest preparation and speculative room builds share a single local model s
   s.workers[0].emit('exit', 0); await tick(); assert.equal(s.workers.length, 2);
   assert.equal(s.service.view().active, 1); await jobs[2].terminate(); await jobs[1].terminate();
 });
+
+test('Dory adjacent room builds use one PC helper even with website helpers selected', async t => {
+  const { service, workers } = fixture(t), model = 'dory2.0-4b';
+  const website = { helperSettings: () => ({ enabled: true, location: 'website', revision: 1 }) };
+  assert.equal(Helpers.policy(website, model).location, 'local');
+  const first = service.local({ model, id: 'first' }, {});
+  const second = service.local({ model, id: 'second' }, {});
+  await tick();
+  assert.deepEqual(workers.map(worker => worker.data.job.id), ['first']);
+  assert.equal(service.view().queued, 1);
+  await first.terminate();
+  await tick();
+  assert.deepEqual(workers.map(worker => worker.data.job.id), ['first', 'second']);
+  assert.equal(service.view().active, 1);
+  await second.terminate();
+});

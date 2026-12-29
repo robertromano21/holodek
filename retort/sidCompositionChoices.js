@@ -41,7 +41,8 @@ function orchestration(root, options={}) {
 }
 function rhythmProfile(rhythm) {
   let position = 0, anticipations = 0, offbeats = 0;
-  for (const duration of rhythm.split(',').map(Number)) {
+  const durations = Array.isArray(rhythm) ? rhythm : String(rhythm).split(',').map(Number);
+  for (const duration of durations) {
     const length = 16 / duration;
     if (position % 4 !== 0) {
       offbeats++;
@@ -108,124 +109,146 @@ function fitLocalEpisodeHarmony(theme, offered) {
   }
 }
 function create(parameters, seed, genres=[], options={}, forms=Object.keys(Theory.planPromptSpec().suiteForms)) {
+  const offered = progressionsFor(genres);
+  const offeredNames = Object.keys(offered);
   const harmony = harmonyChoices(seed, genres);
   const bars = rhythmChoices(seed);
   const motifBars = bars.filter(r => rhythmProfile(r).anticipations > 0);
+  const rhythmArray = { type: [{ type: Number, enum: [4, 8, 16] }], minItems: 5, maxItems: 9 };
   function theme(fields, root) {
-    const out = { ...fields, harmony: enumField(harmony), orchestration: enumField(orchestration(root,options)) };
-    for (const key of ['scale', 'progression', 'contrastProgression', 'texture', 'percussion', 'frameArp']) delete out[key];
-    out.motifRhythm = enumField(motifBars);
-    for (const key of ['answerRhythm', 'contrastRhythm']) out[key] = enumField(bars);
+    const allowedTextures = root && options.direction ? [options.direction.texture] : spec.textures;
+    const allowedPercussion = root && options.direction ? [options.direction.percussion] : ['none', 'sparse', 'backbeat', 'driving'];
+    const out = {
+      ...fields,
+      scale: enumField(spec.scales),
+      progression: enumField(offeredNames),
+      contrastProgression: enumField(offeredNames),
+      texture: enumField(allowedTextures),
+      percussion: enumField(allowedPercussion),
+      frameArp: { type: Boolean },
+      motifRhythm: rhythmArray,
+      answerRhythm: rhythmArray,
+      contrastRhythm: rhythmArray
+    };
+    delete out.harmony;
+    delete out.orchestration;
     return out;
   }
   const out = theme(parameters, true);
-  out.extensions = { ...parameters.extensions }; delete out.extensions.transients;
+  out.extensions = {
+    ...parameters.extensions,
+    transients: enumField(options.direction?.percussion === 'none' ? ['off'] : Extended.TRANSIENTS)
+  };
   out.themes = parameters.themes.map(item => ({ ...item, type: theme(item.type, false) }));
+  function decodeEpisodePath(entry, prefix, idx, pIdx) {
+    if (typeof entry === 'string') return entry;
+    if (entry && typeof entry === 'object' && typeof entry.progression === 'string' && typeof entry.part === 'string') {
+      return entry.progression + '/' + entry.part;
+    }
+    throw Repair.invalid([{ path: prefix + '.episodes[' + idx + '].paths[' + pIdx + ']', message: 'Choose a valid { progression, part } episode path.' }]);
+  }
   function decodeTheme(value, root, prefix='$') {
     if (!value || typeof value !== 'object') throw Error('A structured theme is required.');
     const p = { ...value };
-    const invalid = (field,message) => { throw Repair.invalid([{path:prefix+'.'+field,message}]); };
-    // Arrays remain readable for archived plans and existing callers, never repaired.
+    const invalid = (field, message, choices) => {
+      throw Repair.invalid([{ path: prefix + '.' + field, message, ...(choices ? { choices } : {}) }]);
+    };
+    // Backwards compatibility: legacy compound strings still decode cleanly.
     if (p.harmony !== undefined) {
-      if (!harmony.includes(p.harmony)) invalid('harmony','Choose an offered mode/progression/contrast choice.');
-      [p.scale, p.progression, p.contrastProgression] = p.harmony.split('/'); delete p.harmony;
+      if (!harmony.includes(p.harmony)) invalid('harmony', 'Choose an offered mode/progression/contrast choice.');
+      [p.scale, p.progression, p.contrastProgression] = p.harmony.split('/');
+      delete p.harmony;
+    } else if (spec.scales.includes(p.scale)) {
+      const compatible = offeredNames.filter(name => offered[name].modes.includes(p.scale));
+      for (const field of ['progression', 'contrastProgression']) {
+        if (typeof p[field] === 'string' && (!offered[p[field]] || !offered[p[field]].modes.includes(p.scale))) {
+          invalid(field, 'For scale ' + p.scale + ', choose one of: ' + compatible.join(', ') + '.', compatible);
+        }
+      }
     }
     if (p.orchestration !== undefined) {
-      if (!orchestration(root,options).includes(p.orchestration)) invalid('orchestration','Choose an offered complete choice.');
+      if (!orchestration(root, options).includes(p.orchestration)) invalid('orchestration', 'Choose an offered complete choice.');
       const [texture, percussion, frame, transients] = p.orchestration.split('/');
       Object.assign(p, { texture, percussion, frameArp: frame === 'framed' });
       if (root) p.extensions = { ...p.extensions, transients };
       delete p.orchestration;
+    } else {
+      if (root && p.percussion === 'none' && p.extensions && p.extensions.transients !== undefined && p.extensions.transients !== 'off') {
+        invalid('extensions.transients', 'When percussion is none, extensions.transients must be off.', ['off']);
+      }
+      if (!options.direction && p.percussion && p.percussion !== 'none') {
+        if (p.frameArp === false) invalid('frameArp', 'When percussion is active, frameArp must be true.');
+        if (['drone', 'sparse'].includes(p.texture)) invalid('texture', 'Percussion requires arpeggios or counterpoint texture.', spec.textures.filter(t => !['drone', 'sparse'].includes(t)));
+      }
     }
-    // Degrees are relative to the opening note, so a contour that starts away from 0 is the same
-    // melody written from another origin: shift it to start at 0 when every degree stays within -4..7.
     const anchor = c => {
       if (!Array.isArray(c) || !c.length || c[0] === 0 || !c.every(Number.isInteger)) return c;
       const shifted = c.map(n => n - c[0]);
       return shifted.every(n => n >= -4 && n <= 7) ? shifted : c;
     };
     for (const key of ['motifContour', 'contrastContour']) if (p[key] !== undefined) p[key] = anchor(p[key]);
-    if (Array.isArray(p.episodes)) p.episodes = p.episodes.map(row => row && typeof row === 'object' && row.motifContour !== undefined ? { ...row, motifContour: anchor(row.motifContour) } : row);
+    if (Array.isArray(p.episodes)) p.episodes = p.episodes.map((row, idx) => {
+      if (!row || typeof row !== 'object') return row;
+      const next = { ...row };
+      if (next.motifContour !== undefined) next.motifContour = anchor(next.motifContour);
+      if (Array.isArray(next.paths)) next.paths = next.paths.map((entry, pIdx) => decodeEpisodePath(entry, prefix, idx, pIdx));
+      return next;
+    });
     for (const key of ['motifRhythm', 'answerRhythm', 'contrastRhythm']) if (typeof p[key] === 'string') {
-      if (!(key === 'motifRhythm' ? motifBars : bars).includes(p[key])) invalid(key,'Choose a complete rhythm from the offered enum.');
+      if (!(key === 'motifRhythm' ? motifBars : bars).includes(p[key])) invalid(key, 'Choose a complete rhythm from the offered enum.');
       p[key] = p[key].split(',').map(Number);
     }
-    // A suite form names exactly which extra movements follow the room theme. When the authored extra
-    // movements (possibly none) are exactly the roles of another allowed form, that form is what was written.
     if (root && Array.isArray(p.themes) && typeof p.suiteForm === 'string' && Theory.planPromptSpec().suiteForms[p.suiteForm]) {
       const roles = p.themes.map(t => t?.role), key = JSON.stringify(roles);
       const wanted = Theory.planPromptSpec().suiteForms[p.suiteForm];
-      // Side-movement roles are positional labels of the chosen suite form: when the authored movement count
-      // equals the form's movement count, keep the authored movements and set their positional role labels.
-      if (JSON.stringify(wanted) !== key && wanted.length > 0 && p.themes.length === wanted.length && p.themes.every(t => t && typeof t === 'object')) {
-        p.themes = p.themes.map((t, i) => t.role === wanted[i] ? t : { ...t, role: wanted[i] });
-      }
-      if (JSON.stringify(wanted) !== JSON.stringify(p.themes.map(t => t?.role))) {
-        const match = forms.find(form => JSON.stringify(Theory.planPromptSpec().suiteForms[form]) === key);
+      if (key !== JSON.stringify(wanted)) {
+        const match = forms.find(name => JSON.stringify(Theory.planPromptSpec().suiteForms[name]) === key);
         if (match) p.suiteForm = match;
       }
     }
-    if (root && Array.isArray(p.themes)) p.themes = p.themes.map((t,i) => decodeTheme(t, false,'$.themes['+i+']'));
-    return tidyTheme(p);
-  }
-  // Deterministic meaning-preserving normalisation of small-model slips: only operations that cannot change the
-  // authored material are applied; anything still invalid is rejected with its exact path for surgical repair.
-  const contourOk = (c, r, leapsLimited) => {
-    if (!Array.isArray(c) || !Array.isArray(r) || c.length !== r.length || c[0] !== 0 || new Set(c).size < 3) return false;
-    if (!c.every((n,i) => Number.isInteger(n) && n >= -4 && n <= 7 && (i === 0 || Math.abs(n - c[i-1]) <= 5))) return false;
-    if (Math.max(...c) - Math.min(...c) > 8) return false;
-    if (leapsLimited) {
-      const iv = c.slice(1).map((n,i) => Math.abs(n - c[i]));
-      if (iv.filter(n => n >= 3).length > 2 || iv.filter(n => n === 0).length > Math.floor(iv.length / 2)) return false;
-    }
-    return true;
-  };
-  const stepsOk = (c, maxRepeated) => c.slice(1).map((n,i) => n - c[i]).every(d => Math.abs(d) <= 2) &&
-    c.slice(1).filter((n,i) => n === c[i]).length <= maxRepeated;
-  function fitContour(c, r, leapsLimited) {
-    if (!Array.isArray(c) || !Array.isArray(r) || !c.length || !c.every(Number.isInteger)) return c;
-    if (contourOk(c, r, leapsLimited)) return c;
-    const n = r.length;
-    if (n < 5 || n > 9) return c;
-    // Too many degrees: keep n evenly spaced authored degrees (the melodic outline), anchored at the opening note.
-    // Too few: carry each authored degree across the rhythm's longer notes (held notes), never inventing pitches.
-    let out = c;
-    if (c.length > n) out = Array.from({ length: n }, (_, i) => c[Math.round(i * (c.length - 1) / (n - 1))]);
-    else if (c.length < n && c.length >= 3) out = Array.from({ length: n }, (_, i) => c[Math.floor(i * c.length / n)]);
-    if (out[0] !== 0) out = out.map(v => v - out[0]);
-    if (!contourOk(out, r, leapsLimited)) return c;
-    const maxRepeated = leapsLimited ? Math.floor((n - 1) / 2) : n;
-    const ties = stepsOk(c, maxRepeated), steps = stepsOk(out, maxRepeated);
-    return leapsLimited && ties && !steps ? c : out;
+    if (root && Array.isArray(p.themes)) p.themes = p.themes.map((item, i) => decodeTheme(item, false, '$.themes[' + i + ']'));
+    return p;
   }
   function tidyTheme(p) {
     if (!p || typeof p !== 'object') return p;
-    if (p.motifContour !== undefined) p.motifContour = fitContour(p.motifContour, p.motifRhythm, true);
-    if (p.contrastContour !== undefined) p.contrastContour = fitContour(p.contrastContour, p.contrastRhythm, false);
-    if (Array.isArray(p.episodes)) p.episodes = p.episodes.map(row => row && typeof row === 'object' && row.motifContour !== undefined
-      ? { ...row, motifContour: fitContour(row.motifContour, row.motifRhythm, false) } : row);
-    const ops = p.performance?.rhythmicDevelopment;
-    if (Array.isArray(ops) && ops.every(op => typeof op === 'string')) {
-      let kept = [...new Set(ops)];
-      if (Array.isArray(p.motifRhythm) && p.motifRhythm.includes(16)) kept = kept.filter(op => op !== 'diminish_repeat');
-      if (kept.length === 1 && ops.includes('diminish_repeat')) {
-        // Only one usable operation remains: replace the inexecutable diminish_repeat with the next operation
-        // in the fixed operation order that is not already chosen, keeping the authored operation.
-        const replacement = ['rotate','augment_fragment','displace','fragment_rest'].find(op => !kept.includes(op));
-        kept = ops.includes(replacement) ? kept : [...kept, replacement];
+    const fitContour = (contour, rhythm, isMotif) => {
+      if (!Array.isArray(contour) || !Array.isArray(rhythm) || !contour.length || !contour.every(Number.isInteger)) return contour;
+      const notes = contour.slice(0, rhythm.length);
+      if (notes.length < rhythm.length) {
+        while (notes.length < rhythm.length) {
+          const prev = notes.at(-1);
+          const choices = [-2, -1, 1, 2].map(d => prev + d).filter(n => n >= -4 && n <= 7 && Math.max(...notes, n) - Math.min(...notes, n) <= 8);
+          notes.push(choices.find(n => !notes.includes(n)) ?? choices[0] ?? (prev > -4 ? prev - 1 : prev + 1));
+        }
       }
-      if (kept.length >= 2 && kept.length <= 4) p.performance = { ...p.performance, rhythmicDevelopment: kept };
-    }
-    // An episode lists its harmonic paths as progression/A|B. A path repeated verbatim sounds the same chords
-    // again; use that progression's other voicing (A<->B) for the repeat when it is compatible and unused.
-    // Episode roles are positional labels: departure, development, climax, release in that order.
-    // Four authored episodes with a mislabelled role keep their music; only the position label is set.
-    if (Array.isArray(p.episodes) && p.episodes.length === 4 && p.episodes.every(row => row && typeof row === 'object')) {
-      const order = ['departure','development','climax','release'];
-      p.episodes = p.episodes.map((row, i) => row.role === order[i] ? row : { ...row, role: order[i] });
-    }
+      if (notes[0] !== 0) {
+        const shifted = notes.map(n => n - notes[0]);
+        if (shifted.every(n => n >= -4 && n <= 7)) for (let i = 0; i < notes.length; i++) notes[i] = shifted[i];
+      }
+      if (isMotif) {
+        const maxRepeats = Math.floor((notes.length - 1) / 2);
+        let leaps = 0, repeats = 0;
+        for (let i = 1; i < notes.length; i++) {
+          const diff = notes[i] - notes[i - 1], abs = Math.abs(diff);
+          if (abs > 5 || (abs >= 3 && leaps >= 2)) notes[i] = notes[i - 1] + (diff > 0 ? 2 : -2);
+          else if (abs >= 3) leaps++;
+          if (notes[i] === notes[i - 1]) {
+            if (repeats >= maxRepeats) {
+              const cand = [1, -1, 2, -2].map(d => notes[i - 1] + d).find(n => n >= -4 && n <= 7 && Math.max(...notes.slice(0, i), n) - Math.min(...notes.slice(0, i), n) <= 8);
+              if (cand !== undefined) notes[i] = cand;
+            } else repeats++;
+          }
+          notes[i] = Math.max(-4, Math.min(7, notes[i]));
+        }
+      }
+      return notes;
+    };
+    if (Array.isArray(p.motifRhythm) && Array.isArray(p.motifContour)) p.motifContour = fitContour(p.motifContour, p.motifRhythm, true);
+    if (Array.isArray(p.contrastRhythm) && Array.isArray(p.contrastContour)) p.contrastContour = fitContour(p.contrastContour, p.contrastRhythm, false);
     if (Array.isArray(p.episodes)) p.episodes = p.episodes.map(row => {
-      if (!row || typeof row !== 'object' || !Array.isArray(row.paths) || !row.paths.every(v => typeof v === 'string')) return row;
+      if (!row || typeof row !== 'object') return row;
+      if (Array.isArray(row.motifRhythm) && Array.isArray(row.motifContour)) row = { ...row, motifContour: fitContour(row.motifContour, row.motifRhythm, true) };
+      if (!Array.isArray(row.paths) || !row.paths.every(v => typeof v === 'string')) return row;
       const sig = v => { const [name, part, ...extra] = v.split('/'); const pr = Theory.PROGRESSIONS[name];
         return !extra.length && ['A','B'].includes(part) && pr?.modes?.includes(row.scale) ? pr[part].join(',') : null; };
       const paths = [...row.paths], seen = new Set();
@@ -247,7 +270,6 @@ function create(parameters, seed, genres=[], options={}, forms=Object.keys(Theor
     if (Array.isArray(p.themes)) p.themes = p.themes.map(tidyTheme);
     return p;
   }
-  // Episode rhythms are decoded by the caller; tidy again once they are arrays so episode contours can be fitted.
   const tidyEpisodes = value => {
     if (!value || typeof value !== 'object') return value;
     tidyTheme(value);
@@ -256,4 +278,85 @@ function create(parameters, seed, genres=[], options={}, forms=Object.keys(Theor
   };
   return { parameters: out, bars, decode: p => decodeTheme(p, true), tidyEpisodes };
 }
-module.exports = { create, rhythmChoices, rhythmProfile, harmonyChoices, progressionsFor, orchestration, rhythms, fitLocalEpisodeHarmony };
+
+function distinctOperations(ops) {
+  const out = [];
+  function walk(row) {
+    if (row.length >= 2) out.push(row);
+    if (row.length === 4) return;
+    for (const op of ops) if (!row.includes(op)) walk([...row, op]);
+  }
+  walk([]);
+  return out;
+}
+
+// Local grammars enforce relationships that independent field enums cannot express.
+function constrainLocal(fields, offered = progressionsFor(require('./sidComposition').styleGuide().genres), bars = rhythmChoices('local')) {
+  const G = require('./localGrammar');
+  const cases = spec.scales.map(scale => {
+    const compatible = Object.keys(offered).filter(name => offered[name].modes.includes(scale));
+    return { values: [scale], fields: {
+      progression: { enum: compatible },
+      contrastProgression: { enum: compatible },
+      paths: { itemField: 'progression', enum: compatible }
+    } };
+  }).filter(branch => branch.fields.progression.enum.length);
+  return G.attach(fields, G.dependent('scale', cases));
+}
+
+function localRhythm(field, bars) {
+  const G = require('./localGrammar');
+  return G.attach(field, G.tuples(bars.map(bar => Array.isArray(bar) ? bar : bar.split(',').map(Number))));
+}
+
+function constrainLocalTheme(fields, offered, bars) {
+  const G = require('./localGrammar');
+  const out = { ...fields };
+  for (const key of ['motifRhythm', 'answerRhythm', 'contrastRhythm'])
+    if (out[key]) out[key] = localRhythm(out[key], bars);
+  if (out.performance) {
+    const Grammar = require('./sidMusicGrammar');
+    const wrapped = Object.hasOwn(out.performance, 'type');
+    const perf = wrapped ? out.performance.type : out.performance;
+    const next = {
+      ...perf,
+      harmonicRhythm: { ...perf.harmonicRhythm, description: 'Exactly one of: bar, two_bars.' },
+      rhythmicDevelopment: G.attach({ ...perf.rhythmicDevelopment,
+        description: 'Choose 2 to 4 different rhythm operations. Never repeat an operation.' },
+        G.tuples(distinctOperations(Grammar.RHYTHMIC_OPS)))
+    };
+    out.performance = wrapped ? { ...out.performance, type: next } : next;
+  }
+  if (out.episodes) {
+    const episodes = out.episodes;
+    const item = Array.isArray(episodes) ? episodes[0] : episodes.type?.[0];
+    if (item) {
+      const wrapped = Object.hasOwn(item, 'type') && item.type && typeof item.type === 'object';
+      const body = wrapped ? item.type : item;
+      const nextBody = constrainLocal({ ...body, motifRhythm: localRhythm(body.motifRhythm, bars) }, offered, bars);
+      const nextItem = wrapped ? { ...item, type: nextBody } : nextBody;
+      out.episodes = Array.isArray(episodes) ? [nextItem] : { ...episodes, type: [nextItem] };
+    }
+  }
+  if (out.ambience) {
+    const amb = out.ambience;
+    const item = Array.isArray(amb) ? amb[0] : amb.type?.[0];
+    if (item) {
+      const description = 'One to three ambience layers, each with a different tag. Never repeat a tag.';
+      out.ambience = Array.isArray(amb) ? { type: amb, minItems: 1, maxItems: 3, description } : { ...amb, minItems: 1, maxItems: 3, description };
+    }
+  }
+  if (out.themes) {
+    const themes = out.themes;
+    const item = Array.isArray(themes) ? themes[0] : themes.type?.[0];
+    if (item) {
+      const wrapped = Object.hasOwn(item, 'type') && item.type && typeof item.type === 'object';
+      const next = constrainLocalTheme(wrapped ? item.type : item, offered, bars);
+      const nextItem = wrapped ? { ...item, type: next } : next;
+      out.themes = Array.isArray(themes) ? [nextItem] : { ...themes, type: [nextItem] };
+    }
+  }
+  return constrainLocal(out, offered, bars);
+}
+
+module.exports = { create, rhythmChoices, rhythmProfile, harmonyChoices, progressionsFor, orchestration, rhythms, fitLocalEpisodeHarmony, constrainLocalTheme, localRhythm };

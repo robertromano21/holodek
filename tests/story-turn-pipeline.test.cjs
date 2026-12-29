@@ -115,10 +115,13 @@ for (const id of ['gpt-4.1-mini', 'gpt-6-luna']) for (const opening of [true, fa
     }), null, { shouldSaveToLog: false });
     assert.equal(requests.length, 1, 'No retry or extra narrative model call.');
     const messages = requests[0].messages;
-    const bottomTask = messages.find(message => message.content.startsWith('Write an interactive fiction adventure'));
-    assert.ok(bottomTask.content.endsWith('Improvise!'));
-    assert.equal(messages.filter(message => message.content.startsWith('Integrate:')).length, 1);
-    assert.equal(messages.filter(message => message.content === original).length, 1);
+    assert.equal(messages[0].role, 'system');
+    const core = messages[0].content;
+    assert.ok(core.startsWith('[CORE NARRATIVE CONTEXT]'));
+    assert.ok(core.includes('Write an interactive fiction adventure'));
+    assert.ok(core.includes('Improvise!'));
+    assert.equal(messages.map(message => message.content).join('\n').split('\nIntegrate:').length - 1, 1);
+    assert.equal(messages.map(message => message.content).join('\n').split(original.trim()).length - 1, 1);
     assert.doesNotMatch(messages.map(message => message.content).join('\n'), /PUBLIC UNDERWORLD CULTURE|before asking a character-driven question|moral_inversion|blending with a moral twist/);
     assert.ok(messages.some(message => message.content.startsWith('Live story continuation')));
     assert.ok(!messages.some(message => message.content.startsWith('Queued dialogue planning')));

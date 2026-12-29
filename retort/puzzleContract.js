@@ -28,7 +28,8 @@ function parameters(brief) {
   const figureContract = canonical.length && ordinary.length ? Schema.discriminatedGroups(figure, 'subject', [
     { values: canonical, omit: Object.keys(person) }, { values: ordinary } ]) : { type: figure };
   const artwork = { kind: C.choice(['fresco', 'relief', 'inscription', 'mosaic']), surface: C.choice(['wall', 'floor', 'object']),
-    label: single(), description: single(), motifs: { type: [single()], minItems: 1, maxItems: 6 }, text: optional(single()),
+    label: single(), description: single(), motifs: { type: [single()], minItems: 1, maxItems: 6 },
+    text: optional({ ...single(), description: 'Words for inscriptions, or readable inspection lore. Fresco and mosaic images use visual imagery and ornament.' }),
     title: optional(single()), backstory: optional(single()),
     composition: optional(C.choice(['procession', 'apotheosis', 'judgment', 'lamentation', 'constellation', 'cosmogony'])),
     format: optional(C.choice(['panel', 'mural'])), pigments: optional(C.choice(['vermilion', 'lapis', 'verdigris', 'ochre'])),
@@ -67,8 +68,11 @@ function parameters(brief) {
       clueChapter: optional({ type: Number, enum: [1, 2, 3] }),
       spellRefs: optional({ type: [{ ...C.text(32), pattern: '^[a-z][a-z0-9_]{0,31}$' }], minItems: 0, maxItems: 6 }),
       modifiers: optional(C.object(Object.fromEntries(['attack_modifier', 'damage_modifier', 'ac', 'magic'].map(k => [k, { type: Number, minimum: 0, maximum: 8, multipleOf: 1 }])))) }),
-    inscriptions: C.list({ type: C.choice(['stone_tablet', 'gravestone', 'chest_tomb', 'sarcophagus', 'obelisk']), name: single(65), title: single(90),
-      backstory: single(350), text: C.text(650), role: C.choice(['lore', 'mechanism_clue']), motif: single(28), ...carvings }) };
+    inscriptions: C.list({ type: C.choice(['stone_tablet', 'gravestone', 'chest_tomb', 'sarcophagus', 'obelisk']),
+      name: { ...single(65), pattern: "^[a-z][a-z '-]+$", description: 'Unique lowercase name for this inscribed fixture.' }, title: single(90),
+      backstory: single(350), text: C.text(650), role: C.choice(['lore', 'mechanism_clue']),
+      motif: { ...C.choice([...new Set(['Skull', 'Dragon', 'Crown', 'Moon', 'Star', 'Key', 'Eye', 'Wave', 'Sun', 'Leaf', 'Mountain', 'Serpent', ...(homebrew ? [] : Object.keys(Icons.pantheon))])]),
+        description: 'Carved emblem on this inscription. Choose one of these supported emblems; control marks are not necessarily supported inscription motifs.' }, ...carvings }) };
   for (const [key, maximum] of Object.entries({ glyphs: 12, roomArt: 6, sculptures: 2, shrines: homebrew ? 0 : 1, readables: 4, inscriptions: 4 }))
     parameters[key] = { type: parameters[key], minItems: 0, maxItems: maximum };
   return parameters;

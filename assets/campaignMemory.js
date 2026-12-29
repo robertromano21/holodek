@@ -21,11 +21,52 @@
     const [root, ...forms] = family.split(' '); forms.forEach(form => inflections.set(form, root));
   }
   const clean = (value, max = Infinity) => typeof value === 'string' ? value.trim().slice(0, max) : '';
-  const key = value => clean(value).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
-  function tokens(value) {
-    return (key(value).match(/[\p{L}\p{N}]+/gu) || []).filter(word => word.length > 1 && !stop.has(word))
-      .map(word => inflections.get(word) || word);
+
+  // Warp-style ASCII fast path for key() and tokens(): avoids NFKD + Unicode regex on ASCII strings,
+  // falling back to exact Unicode path whenever any charCode >= 128 is seen.
+  let _tokBuf = new Uint8Array(256);
+
+  function key(value) {
+    const s = clean(value);
+    const len = s.length;
+    if (len === 0) return '';
+    for (let i = 0; i < len; i++) {
+      if (s.charCodeAt(i) >= 128) return s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+    }
+    return s.toLowerCase();
   }
+
+  function tokens(value) {
+    if (typeof value !== 'string' || !value.length) return [];
+    const len = value.length;
+    const out = [];
+    let tokLen = 0;
+    for (let i = 0; i <= len; i++) {
+      let c = i < len ? value.charCodeAt(i) : 0;
+      if (c >= 128) {
+        // Non-ASCII fallback: exact Unicode NFKD + \p{L}\p{N} semantics
+        return (key(value).match(/[\p{L}\p{N}]+/gu) || []).filter(word => word.length > 1 && !stop.has(word))
+          .map(word => inflections.get(word) || word);
+      }
+      if (c >= 65 && c <= 90) c += 32;
+      if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) {
+        if (tokLen >= _tokBuf.length) {
+          const next = new Uint8Array(_tokBuf.length << 1);
+          next.set(_tokBuf);
+          _tokBuf = next;
+        }
+        _tokBuf[tokLen++] = c;
+      } else {
+        if (tokLen > 1) {
+          const word = String.fromCharCode.apply(null, _tokBuf.subarray(0, tokLen));
+          if (!stop.has(word)) out.push(inflections.get(word) || word);
+        }
+        tokLen = 0;
+      }
+    }
+    return out;
+  }
+
   for (const cluster of clusters) {
     const words = [...new Set(cluster.split(' ').map(word => inflections.get(word) || word))];
     for (const word of words) synonyms.set(word, words);
@@ -37,11 +78,22 @@
     return parts?.map(Number).every(Number.isSafeInteger) ? parts.map(Number).join(',') : null;
   }
   const names = values => [...new Set((Array.isArray(values) ? values : []).map(value => clean(value)).filter(Boolean))].slice(0, 32);
+
+  // Warp-style FNV-1a index loop (matches for..of code-point stepping including surrogate pairs).
   function hash(value) {
     let n = 2166136261;
-    for (const char of value) n = Math.imul(n ^ char.charCodeAt(0), 16777619);
+    const len = value.length;
+    for (let i = 0; i < len; i++) {
+      const c = value.charCodeAt(i);
+      n = Math.imul(n ^ c, 16777619);
+      if (c >= 0xd800 && c <= 0xdbff && i + 1 < len) {
+        const next = value.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) i++;
+      }
+    }
     return (n >>> 0).toString(16);
   }
+
   function normalize(raw, runId) {
     if (!raw || raw.runId !== runId || !clean(runId, 100) || !roomKey(raw.roomKey) || !clean(raw.text)) return null;
     const record = { runId, roomKey: roomKey(raw.roomKey), roomName: clean(raw.roomName), text: clean(raw.text),
@@ -152,12 +204,13 @@
   }
   function createIndex(runId, initial = [], maxRecords = MAX_RECORDS) {
     const records = new Map(), postings = new Map(), frequencies = new Map(), gramTerms = new Map();
+    const docLengths = new Map(), metaCache = new Map();
     let totalLength = 0;
     const cap = Math.max(1, Math.min(MAX_RECORDS, maxRecords));
     function remove(id) {
       const previous = records.get(id), terms = frequencies.get(id);
       if (!previous) return;
-      totalLength -= [...terms.values()].reduce((sum, count) => sum + count, 0);
+      totalLength -= docLengths.get(id) || 0;
       for (const term of terms.keys()) {
         const hits = postings.get(term); hits.delete(id);
         if (hits.size) continue;
@@ -167,7 +220,7 @@
           if (!words?.size) gramTerms.delete(gram);
         }
       }
-      records.delete(id); frequencies.delete(id);
+      records.delete(id); frequencies.delete(id); docLengths.delete(id); metaCache.delete(id);
     }
     function add(raw) {
       const record = normalize(raw, runId);
@@ -177,11 +230,22 @@
       if (!canReplace(previous, record)) return null;
       remove(record.id);
       const terms = new Map();
-      for (const word of tokens([record.text, record.topic, record.roomName, record.kind, record.speaker, ...record.actors].join(' '))) {
+      const docTokens = tokens([record.text, record.topic, record.roomName, record.kind, record.speaker, ...record.actors].join(' '));
+      for (let i = 0; i < docTokens.length; i++) {
+        const word = docTokens[i];
         terms.set(word, (terms.get(word) || 0) + 1);
       }
-      records.set(record.id, record); frequencies.set(record.id, terms);
-      totalLength += [...terms.values()].reduce((sum, count) => sum + count, 0);
+      const docLen = docTokens.length;
+      records.set(record.id, record);
+      frequencies.set(record.id, terms);
+      docLengths.set(record.id, docLen);
+      metaCache.set(record.id, {
+        textKey: key(record.text),
+        speakerKey: key(record.speaker),
+        actorKeys: record.actors.map(key),
+        witnessKeys: record.witnesses.map(key),
+      });
+      totalLength += docLen;
       for (const term of terms.keys()) {
         if (!postings.has(term)) {
           postings.set(term, new Set());
@@ -197,61 +261,162 @@
     }
     function search(query, options = {}) {
       const focused = clean(query, 1200).replace(/\b(?:look(?:ing)? after|tak(?:e|ing) care of)\b/gi, 'keep protect');
-      const words = [...new Set(tokens(focused).filter(word => !queryStop.has(word)))].slice(0, 48);
-      const expanded = new Map(words.map(word => [word, 1]));
-      for (const word of words) {
-        for (const synonym of synonyms.get(word) || []) if (!expanded.has(synonym)) expanded.set(synonym, .5);
-        if (postings.has(word) || word.length < 5) continue;
-        const candidates = new Map();
-        for (const gram of grams(word)) for (const term of gramTerms.get(gram) || []) {
-          if (candidates.size >= 128 && !candidates.has(term)) continue;
-          candidates.set(term, (candidates.get(term) || 0) + 1);
-        }
-        for (const [term, shared] of candidates) if (Math.abs(term.length - word.length) <= 2 && shared / Math.max(1, grams(word).size) >= .6) {
-          if (!expanded.has(term)) expanded.set(term, .35);
+      const rawToks = tokens(focused);
+      const words = [];
+      const seenWords = new Set();
+      for (let i = 0; i < rawToks.length && words.length < 48; i++) {
+        const w = rawToks[i];
+        if (!queryStop.has(w) && !seenWords.has(w)) {
+          seenWords.add(w);
+          words.push(w);
         }
       }
+      const expanded = new Map();
+      for (let i = 0; i < words.length; i++) expanded.set(words[i], 1);
+      for (let i = 0; i < words.length; i++) {
+        const word = words[i];
+        const syns = synonyms.get(word);
+        if (syns) {
+          for (let j = 0; j < syns.length; j++) if (!expanded.has(syns[j])) expanded.set(syns[j], 0.5);
+        }
+        if (postings.has(word) || word.length < 5) continue;
+        const wordGrams = grams(word);
+        const candidates = new Map();
+        for (const gram of wordGrams) {
+          const gt = gramTerms.get(gram);
+          if (!gt) continue;
+          for (const term of gt) {
+            if (candidates.size >= 128 && !candidates.has(term)) continue;
+            candidates.set(term, (candidates.get(term) || 0) + 1);
+          }
+        }
+        const denom = Math.max(1, wordGrams.size);
+        for (const [term, shared] of candidates) if (Math.abs(term.length - word.length) <= 2 && shared / denom >= 0.6) {
+          if (!expanded.has(term)) expanded.set(term, 0.35);
+        }
+      }
+
+      // Hoist expanded terms & precomputed weighted IDF into flat typed arrays once per search.
+      const recSize = records.size;
+      const expCount = expanded.size;
+      const expTerms = new Array(expCount);
+      const expWeightIdf = new Float64Array(expCount);
       const hits = new Set();
-      for (const term of expanded.keys()) for (const id of postings.get(term) || []) hits.add(id);
+      let eIdx = 0;
+      for (const [term, weight] of expanded) {
+        const p = postings.get(term);
+        const df = p ? p.size : 0;
+        expTerms[eIdx] = term;
+        expWeightIdf[eIdx] = weight * Math.log(1 + (recSize - df + 0.5) / (df + 0.5)) * 2.2;
+        eIdx++;
+        if (p) {
+          for (const id of p) hits.add(id);
+        }
+      }
+
       const semantic = options.semantic instanceof Map ? options.semantic : new Map();
-      for (const [id, similarity] of semantic) if (Number.isFinite(similarity) && similarity >= .25 && records.has(id)) hits.add(id);
-      const actors = names(options.actors).map(key), owner = key(options.owner), room = roomKey(options.roomKey);
+      for (const [id, similarity] of semantic) if (Number.isFinite(similarity) && similarity >= 0.25 && records.has(id)) hits.add(id);
+      const actors = names(options.actors).map(key);
+      const actorsLen = actors.length;
+      const owner = key(options.owner), room = roomKey(options.roomKey);
       if (!words.length && room) for (const row of records.values()) if (row.roomKey === room) hits.add(row.id);
-      const scored = [], average = totalLength / Math.max(1, records.size), phrase = key(query);
+
+      const scored = [];
+      const average = totalLength / Math.max(1, recSize);
+      const invAvg = 0.75 / Math.max(1, average);
+      const phrase = key(query);
+      const phraseLen = phrase.length;
+      const excludeKinds = options.excludeKinds;
+      const excludeCurrentInput = !!options.excludeCurrentInput;
+      const optTurn = options.turn || 0;
+      const qualified = !!options.qualified;
+      const roomOnly = !!options.roomOnly;
+      const verifiedOnly = !!options.verifiedOnly;
+
       for (const id of hits) {
         const row = records.get(id);
-        if (options.excludeKinds?.includes(row.kind)) continue;
-        if (options.excludeCurrentInput && row.kind === 'player-input' && row.turn === options.turn && key(row.text) === key(query)) continue;
-        if (owner && !row.witnesses.some(name => key(name) === owner) && key(row.speaker) !== owner) continue;
-        if (options.qualified && !row.witnesses.some(name => actors.includes(key(name))) && !actors.includes(key(row.speaker))) continue;
-        if (options.roomOnly && row.roomKey !== room || options.verifiedOnly && !['adjudicated', 'state'].includes(row.authority)) continue;
-        const terms = frequencies.get(id), length = [...terms.values()].reduce((sum, count) => sum + count, 0);
+        if (excludeKinds && excludeKinds.includes(row.kind)) continue;
+        const meta = metaCache.get(id);
+        if (excludeCurrentInput && row.kind === 'player-input' && row.turn === optTurn && meta.textKey === phrase) continue;
+        if (owner) {
+          let ownerMatch = meta.speakerKey === owner;
+          if (!ownerMatch) {
+            const wk = meta.witnessKeys;
+            for (let j = 0; j < wk.length; j++) if (wk[j] === owner) { ownerMatch = true; break; }
+          }
+          if (!ownerMatch) continue;
+        }
+        if (qualified) {
+          let qualMatch = false;
+          for (let a = 0; a < actorsLen; a++) {
+            const act = actors[a];
+            if (meta.speakerKey === act) { qualMatch = true; break; }
+            const wk = meta.witnessKeys;
+            for (let j = 0; j < wk.length; j++) if (wk[j] === act) { qualMatch = true; break; }
+            if (qualMatch) break;
+          }
+          if (!qualMatch) continue;
+        }
+        if (roomOnly && row.roomKey !== room) continue;
+        if (verifiedOnly && row.authority !== 'adjudicated' && row.authority !== 'state') continue;
+
+        const terms = frequencies.get(id);
+        const docLen = docLengths.get(id) || 0;
+        const bm25Norm = 1.2 * (0.25 + docLen * invAvg);
         let score = 0;
-        for (const [term, weight] of expanded) {
-          const count = terms.get(term) || 0, df = postings.get(term)?.size || 0;
-          if (count) score += weight * Math.log(1 + (records.size - df + .5) / (df + .5)) * count * 2.2 /
-            (count + 1.2 * (.25 + .75 * length / Math.max(1, average)));
+        for (let t = 0; t < expCount; t++) {
+          const count = terms.get(expTerms[t]);
+          if (count) score += expWeightIdf[t] * count / (count + bm25Norm);
         }
         // Questions identify an episode; its answer is normally more useful than the old question alone.
-        if (row.kind === 'player-input') score *= .55;
+        if (row.kind === 'player-input') score *= 0.55;
         if (row.kind === 'room-history') score *= 1.25;
-        if (phrase.length > 3 && key(row.text).includes(phrase)) score += 3;
-        if (row.roomKey === room) score += .6;
-        if (row.actors.some(name => actors.includes(key(name))) || actors.includes(key(row.speaker))) score += .5;
-        if (['adjudicated', 'state'].includes(row.authority)) score += .25;
-        score += .15 / (1 + Math.max(0, (options.turn || 0) - row.turn));
+        if (phraseLen > 3 && meta.textKey.includes(phrase)) score += 3;
+        if (row.roomKey === room) score += 0.6;
+        if (actorsLen > 0) {
+          let actorHit = false;
+          for (let a = 0; a < actorsLen; a++) {
+            const act = actors[a];
+            if (meta.speakerKey === act) { actorHit = true; break; }
+            const ak = meta.actorKeys;
+            for (let j = 0; j < ak.length; j++) if (ak[j] === act) { actorHit = true; break; }
+            if (actorHit) break;
+          }
+          if (actorHit) score += 0.5;
+        }
+        if (row.authority === 'adjudicated' || row.authority === 'state') score += 0.25;
+        score += 0.15 / (1 + Math.max(0, optTurn - row.turn));
         scored.push({ ...row, score: Math.round(score * 1000) / 1000 });
       }
       scored.sort((a, b) => b.score - a.score || b.turn - a.turn || b.at - a.at || a.id.localeCompare(b.id));
       if (semantic.size) {
-        const semanticOrder = [...scored].filter(row => semantic.has(row.id)).sort((a, b) => semantic.get(b.id) - semantic.get(a.id));
-        const semanticRanks = new Map(semanticOrder.map((row, i) => [row.id, i + 1]));
-        const lexical = scored.filter(row => [...expanded.keys()].some(term => frequencies.get(row.id).has(term)));
+        const semanticOrder = [];
+        const lexical = [];
+        for (let i = 0; i < scored.length; i++) {
+          const row = scored[i];
+          if (semantic.has(row.id)) semanticOrder.push(row);
+          const terms = frequencies.get(row.id);
+          for (let t = 0; t < expCount; t++) {
+            if (terms.has(expTerms[t])) { lexical.push(row); break; }
+          }
+        }
+        semanticOrder.sort((a, b) => semantic.get(b.id) - semantic.get(a.id));
+        const semanticRanks = new Map();
+        for (let i = 0; i < semanticOrder.length; i++) semanticRanks.set(semanticOrder[i].id, i + 1);
         const anchor = lexical[0]?.id;
-        const lexicalRanks = new Map(lexical.map((row, i) => [row.id, i + 1]));
-        for (const row of scored) {
+        const lexicalRanks = new Map();
+        for (let i = 0; i < lexical.length; i++) lexicalRanks.set(lexical[i].id, i + 1);
+        for (let i = 0; i < scored.length; i++) {
+          const row = scored[i];
           const lexicalRank = lexicalRanks.get(row.id), semanticRank = semanticRanks.get(row.id);
-          const exactName = [...row.actors, row.speaker].some(name => key(name).length > 3 && phrase.includes(key(name)));
+          const meta = metaCache.get(row.id);
+          let exactName = meta.speakerKey.length > 3 && phrase.includes(meta.speakerKey);
+          if (!exactName) {
+            const ak = meta.actorKeys;
+            for (let j = 0; j < ak.length; j++) {
+              if (ak[j].length > 3 && phrase.includes(ak[j])) { exactName = true; break; }
+            }
+          }
           row.keywordScore = row.score;
           row.score = 1000 * ((lexicalRank ? 1 / (60 + lexicalRank) : 0) +
             (semanticRank ? 1 / (60 + semanticRank) : 0) + (exactName ? 1 / 61 : 0));
@@ -275,10 +440,12 @@
     }
     function recent(options = {}) {
       const owner = key(options.owner), room = roomKey(options.roomKey);
-      const rows = [...records.values()].filter(row =>
-        (!owner || row.witnesses.some(name => key(name) === owner) || key(row.speaker) === owner) &&
-        (!options.roomOnly || row.roomKey === room) && !options.excludeKinds?.includes(row.kind) &&
-        (!options.verifiedOnly || ['adjudicated', 'state'].includes(row.authority)));
+      const rows = [...records.values()].filter(row => {
+        const meta = metaCache.get(row.id);
+        return (!owner || meta.witnessKeys.includes(owner) || meta.speakerKey === owner) &&
+          (!options.roomOnly || row.roomKey === room) && !options.excludeKinds?.includes(row.kind) &&
+          (!options.verifiedOnly || row.authority === 'adjudicated' || row.authority === 'state');
+      });
       rows.sort((a, b) => b.turn - a.turn || b.at - a.at || b.id.localeCompare(a.id));
       const result = [], limit = Math.max(0, Math.min(12, options.limit ?? 4)), terms = new Map();
       const budget = Math.max(0, Math.min(MAX_CONTEXT, options.maxChars ?? MAX_CONTEXT));

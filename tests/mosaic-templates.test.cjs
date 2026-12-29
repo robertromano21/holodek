@@ -6,6 +6,69 @@ const {mountWall,wallFaces}=require('../retort/surfaceArtPlacement');
 const base={kind:'mosaic',surface:'wall',format:'mural',label:'The ancestral sanctuary',description:'Emblems of the departed.',
   motifs:['Mortacia','Atinus','Atricles'],style:'byzantine',pigments:'lapis'};
 function render(row,api=Art){const size=api.rasterSize(row),c=createCanvas(size.width,size.height);api.paint(c.getContext('2d'),createCanvas,row);return c;}
+
+test('frescoes and mosaics leave recipe prose out of the raster without changing the saved art', () => {
+  const text = 'Set each sign where its line ends.';
+  const samples = [
+    { ...base, mosaicShape: 'circle', mosaicPattern: 'interlaced_roundels' },
+    { ...base, surface: 'floor', mosaicPattern: 'meander_pavement' },
+    { ...base, kind: 'fresco' },
+    { ...base, kind: 'fresco', aspectRatio: 2 },
+    { ...base, surface: 'floor', puzzleClue: true, clueStyle: 'floor_mosaic', pairs: [{ mark: 'Moon', option: 'Star' }] }
+  ];
+  for (const art of samples) {
+    const saved = { ...art, text }, before = JSON.stringify(saved);
+    assert.deepEqual(render(saved).toBuffer(), render(art).toBuffer());
+    assert.equal(JSON.stringify(saved), before);
+  }
+  const clue = samples.at(-1);
+  assert.notDeepEqual(render(clue).toBuffer(), render({ ...clue, pairs: [{ mark: 'Crown', option: 'Star' }] }).toBuffer());
+  const inscription = { ...base, kind: 'inscription' };
+  assert.notDeepEqual(render(inscription).toBuffer(), render({ ...inscription, text }).toBuffer());
+});
+
+for (const kind of ['mosaic', 'fresco']) test(`the ${kind} inspection panel keeps the hint below the picture and makes recipe words readable`, () => {
+  let dialog;
+  const document = {
+    createElement(tag) {
+      if (tag === 'canvas') return createCanvas(1, 1);
+      return { children: [], append(...children) { this.children.push(...children); }, setAttribute() {},
+        addEventListener() {}, showModal() {}, focus() {} };
+    },
+    body: { appendChild(child) { dialog = child; } }
+  };
+  const context = { module: { exports: {} }, SurfaceArt: Art, document };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../assets/artViewerUi.js'), 'utf8'), context);
+  const art = { ...base, kind, label: 'monolith_base', description: 'A chain_links border circles the emblems.',
+    backstory: 'The guild set these emblems in a meander_field.', text: 'Set each sign where its line ends.' };
+  assert.equal(context.module.exports.surface(art), true);
+  const [header, image, caption] = dialog.children;
+  assert.equal(header.children[0].textContent, 'monolith base');
+  assert.equal(image.src, render({ ...art, text: '' }).toDataURL('image/png'));
+  assert.equal(caption.textContent, 'The guild set these emblems in a meander field. Set each sign where its line ends.');
+});
+
+for (const kind of ['mosaic', 'fresco']) test(`the 3D mesh replaces a baked ${kind} raster once and reuses the cached result`, () => {
+  const source = fs.readFileSync(path.join(__dirname, '../assets/rendererWebGL.js'), 'utf8');
+  const method = source.slice(source.indexOf('    getSurfaceArtMesh('), source.indexOf('    getArtLampMesh('));
+  let canvases = 0, meshes = 0;
+  const context = {
+    window: { SurfaceArt: Art }, isTextureReady: () => true,
+    document: { createElement() { canvases++; return createCanvas(1, 1); } }
+  };
+  const renderer = vm.runInNewContext('({' + method + '})', context);
+  renderer._createCharacterGpuMeshRecord = mesh => { meshes++; return { mesh }; };
+  const art = { ...base, kind, tile: 'saved art', axis: 'y', sign: -1, text: 'The guild charter.' };
+  const old = render({ ...art, kind: 'relief' });
+  const textures = { [art.tile]: old }, dungeon = {};
+  const actual = renderer.getSurfaceArtMesh(art, textures, dungeon);
+  const image = render({ ...art, text: '' }).getContext('2d').getImageData(0, 0, 144, 96);
+  assert.deepEqual(actual.mesh, Art.mesh(image, 'y', 'wall', -1, art));
+  const counts = [canvases, meshes];
+  for (let i = 0; i < 100; i++) assert.equal(renderer.getSurfaceArtMesh(art, textures, dungeon), actual);
+  assert.deepEqual([canvases, meshes], counts);
+});
+
 function isolatedArt(replacements={}){
   const context={module:{exports:{}},require:name=>replacements[name]||require(path.join(__dirname,'../assets',name))};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../assets/surfaceArt.js'),'utf8'),context);return context.module.exports;

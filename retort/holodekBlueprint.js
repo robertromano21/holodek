@@ -242,6 +242,8 @@ async function generate($, { roomDescription, puzzleDesc, classification, size, 
     const principalShapes = naturalUnderground ? ['irregular', 'round'] : ['hall', 'round', 'irregular'];
 
     async function authorSpaces(extraContext = {}) {
+      if (authoredIndoor) extraContext = { ...extraContext,
+        alignmentInstruction: 'Align the centers (x + w / 2) of the entrance, the approach room or nave, and the focal room on the same vertical axis, as closely as the available choices allow. Keep these three principal rooms close together from south to north, leaving only a small gap for each corridor. The compiled main route must be at most 54 tiles and 5 turns. Keep secondary rooms entirely to the left or right of this central axis.' };
       if (temple) {
         const authored = await request('spaces', {
           entrance: sizedRoom(['entrance'], [.3, .36, .42, .48, .54], [.67, .72, .77], [.18, .21, .24, .27], [.15, .18, .21], [4, 5], ['hall']),
@@ -271,7 +273,9 @@ async function generate($, { roomDescription, puzzleDesc, classification, size, 
       const index = { type: Number, enum: Array.from({ length: spaces.rooms.length }, (_, i) => i) };
       if (authoredIndoor) {
         const links = spaces.rooms.flatMap((_, i) => spaces.rooms.flatMap((_, j) => i < j ? [`${i}-${j}`] : []));
-        const via = spaces.rooms.map((_, i) => i).filter(i => i !== 0 && i !== header.focalRoom);
+        // Room 2 lies beyond room 1. Visiting it before a focal room 1 forces the main route to backtrack.
+        const via = spaces.rooms.map((_, i) => i).filter(i => i !== 0 && i !== header.focalRoom &&
+          !(header.focalRoom === 1 && i === 2));
         const link = { style: C.choice(['L', 'H', 'V']), width: numberChoice([4, 3]), ramp: Boolean };
         const fractions = numberChoice([0, .25, .5, .75, 1]);
         const moduleSpec = (types, rooms, widths, heights) => ({
@@ -290,8 +294,21 @@ async function generate($, { roomDescription, puzzleDesc, classification, size, 
           modules: list(moduleSpec(availableModules, Array.from({ length: spaces.rooms.length }, (_, i) => i), [5, 6, 7, 8], [5, 6, 7, 8]), 1, Math.min(3, availableModules.length))
         } : {});
 
+        const routeClearance = 'Architectural sections reserve their entire rectangular footprint, and corridors must go around them. Place entranceSection and approachSection against the left or right side of their room (x 0 or 1). An approach colonnade still creates matched columns flanking the walking lane. Place principalSection against the left or right side, or at the far northern end (y 0) of the focal room. Leave the center of each room and the straight line between successive main-route room centers clear. Prefer the direct principal route through room 1 when focalRoom is 2. When focalRoom is 1, set mainRoute to an empty array so focalLink connects entrance 0 directly to room 1; connect room 2 to room 1 with a secondary corridor. Corridor style: V moves vertically first, H horizontally first, L makes one bend. Use V for rooms aligned vertically. Set ramp true whenever the two connected rooms have different floor elevations. Do not repeat main-route links in corridors.';
+        for (const [name, field] of Object.entries(sectionParams)) {
+          if (field?.type && !Array.isArray(field.type) && typeof field.type === 'object') {
+            const sideOnly = name === 'entranceSection' || name === 'approachSection';
+            sectionParams[name] = { ...field, description: routeClearance,
+              type: { ...field.type, x: { ...field.type.x, ...(sideOnly ? { enum: [0, 1] } : {}),
+                description: sideOnly ? 'Horizontal placement inside the room: 0 is the left side and 1 is the right side. Both keep the central walking axis clear.' :
+                  'Horizontal placement inside the room. Keep the central walking axis clear by using a side, or place this section at the far northern end of the focal room.' } } };
+          }
+        }
         const chosen = await request('connections', {
-          mainRoute: list({ room: numberChoice(via), ...link }, 0, Math.min(2, via.length)),
+          mainRoute: { ...list({ room: numberChoice(via), ...link }, 0, Math.min(2, via.length)),
+            description: header.focalRoom === 1 ?
+              'Intermediate rooms from entrance 0 to focal room 1. Return an empty array to connect entrance 0 directly to room 1. Room 2 lies beyond room 1 and must be connected as a secondary corridor.' :
+              'Intermediate rooms from entrance 0 to focal room 2. Prefer a single entry for room 1. Every step must progress toward the focal room without backtracking.' },
           focalLink: link,
           revealRoom: index,
           revealAt: C.choice(['entry', 'center', 'exit']),
@@ -301,7 +318,7 @@ async function generate($, { roomDescription, puzzleDesc, classification, size, 
           ...header,
           ...spaces,
           ...extraContext,
-          routeInstruction: 'mainRoute is the ordered intermediate room list between entrance 0 and focalRoom (at most 2 intermediate rooms so the approach stays purposeful and within 5 turns). Each step describes the passage into that room; focalLink is the final passage into focalRoom. Select revealRoom along the route and revealAt within it. Use corridors only for 2-tile secondary links. ' + (hasColonnadeSuite ? 'Place approachSection (prefer colonnade for monumental/classical approaches) in the room immediately preceding focalRoom along mainRoute (room 1 when routing through the nave/hall, or room 0 for a direct approach) so matched columns frame the walking lane.' : '')
+          routeInstruction: routeClearance + ' mainRoute is the ordered intermediate room list between entrance 0 and focalRoom (at most 2 intermediate rooms so the approach stays purposeful and within 5 turns). Each step describes the passage into that room; focalLink is the final passage into focalRoom. Select revealRoom along the route and revealAt within it. Use corridors only for 2-tile secondary links. ' + (hasColonnadeSuite ? 'Place approachSection (prefer colonnade for monumental/classical approaches) in the room immediately preceding focalRoom along mainRoute (room 1 when routing through the nave/hall, or room 0 for a direct approach) so matched columns frame the walking lane.' : '')
         });
         return compileAuthoredConnections(chosen, spaces, header);
       }
@@ -348,7 +365,8 @@ async function generate($, { roomDescription, puzzleDesc, classification, size, 
           spatialCompositionErrors: spatialCheck.issues.map(i => i.message),
           instruction: 'Fix the post-repack spatial composition issues above without repeating identical footprints, radiating most corridors from the entrance, or creating an overly winding approach. Preserve the chosen focal space, storyThread, and intended reveal whenever possible.'
         };
-        const needsSpaces = spatialCheck.issues.some(i => i.stage === 'spaces');
+        const needsSpaces = spatialCheck.issues.some(i => i.stage === 'spaces' ||
+          (authoredIndoor && i.code === 'approach-too-winding'));
         if (needsSpaces) {
           spaces = await authorSpaces(correction);
           routes = await authorConnections(spaces, correction);
@@ -376,7 +394,7 @@ async function generate($, { roomDescription, puzzleDesc, classification, size, 
     });
   }
   if (ids.length) {
-    const dressed = await request('scenery', { props: list({ type: C.choice(ids), ...xy, scale: num(.5, 1.4) }, 3, 8) },
+    const dressed = await request('scenery', { props: list({ type: C.choice(ids), ...xy, scale: require('./localGrammar').attach({ ...num(.5, 1.4), description: 'Finite decimal scale between 0.5 and 1.4, for example 0.8, 1, or 1.2. Never use exponent notation.' }, { kind: 'numbers', values: [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4] }) }, 3, 8) },
       { props: { min: 3, max: 8, batch: 3 } }, indoor ? { ...(storyThread ? { storyThread } : {}), rooms: result.indoorPlan.rooms, ...(result.indoorPlan.mainRoute ? { mainRoute: result.indoorPlan.mainRoute, verifiedReveal: spatialCheck.anchors?.reveal, threshold: spatialCheck.anchors?.threshold } : {}) } : { ...(storyThread ? { storyThread } : {}), buildings: result.buildings });
     result.props = dressed.props;
   } else result.props = [];
@@ -392,29 +410,7 @@ async function generate($, { roomDescription, puzzleDesc, classification, size, 
       : (result.indoorPlan?.rooms || []);
     const roomSummary = OrnamentPass.buildRoomSummary(repackedRooms, spatialCheck.anchors || null);
     const vocab = suite.ornamentVocabulary;
-    const roomIdxEnum = roomSummary.length
-      ? { type: Number, enum: roomSummary.map(r => r.roomIndex) }
-      : { type: Number, enum: [0] };
-    const ornamentItem = {
-      roomIndex: roomIdxEnum,
-      placementRole: C.choice(OrnamentPass.PLACEMENT_ROLES),
-      kind: C.choice(vocab.kinds),
-      surface: C.choice(vocab.surfaces),
-      format: C.choice(['mural', 'panel']),
-      mosaicPattern: { ...C.choice(vocab.mosaicPatterns.slice(0, 12)), optional: true },
-      mosaicShape: { ...C.choice(vocab.mosaicShapes), optional: true },
-      carvingStyle: { ...C.choice(vocab.carvingStyles.slice(0, 16)), optional: true },
-      ornamentSecond: { ...C.choice(vocab.carvingStyles.slice(0, 16)), optional: true },
-      ornamentWeave: { ...C.choice(vocab.weaves), optional: true },
-      carvingBorder: { ...C.choice(vocab.carvingBorders), optional: true },
-      carvingDepth: { ...C.choice(['incised', 'raised']), optional: true },
-      aspectRatio: { type: Number, enum: [1.5, 2, 2.5], optional: true },
-      text: { ...C.text(90), optional: true },
-      pigments: C.choice(vocab.pigments),
-      label: C.text(72),
-      description: C.text(180),
-      motifs: { type: [C.text(28)], minItems: 1, maxItems: 4 }
-    };
+    const ornamentItem = OrnamentPass.itemParameters(vocab, roomSummary.length);
     const suiteQuotas = Policy.suiteAssetQuotas({
       suite,
       sceneSpec,
@@ -438,7 +434,6 @@ async function generate($, { roomDescription, puzzleDesc, classification, size, 
       storyThread
     });
     const ornContext = {
-      ornamentBrief: ornBrief,
       ...(storyThread ? { storyThread } : {}),
       suiteQuotas: suiteQuotas.ornaments,
       roomIdentity: { name: sceneSpec?.source?.roomName || '', description: roomDescription,
@@ -461,21 +456,27 @@ async function generate($, { roomDescription, puzzleDesc, classification, size, 
         weaves: vocab.weaves
       }
     };
+    const selected = models.snapshot().id;
+    const compactOrnaments = models.usesCompactLocalGeneration(selected);
+    const ornamentChecks = { rooms: repackedRooms, anchors: spatialCheck.anchors || null, suite, quotas: suiteQuotas, storyThread };
+    const portfolio = models.usesBoundedLocalGeneration(selected) ? OrnamentPass.compactPortfolio(ornamentItem, ornamentChecks) : null;
+    const ornamentPrompt = (portfolio?.brief || ornBrief) + '\nRoom plan & ornament vocabulary: ' + JSON.stringify(ornContext);
     const ornWork = async agent => {
       agent.model = $.model || 'gpt-4.1-mini';
-      await agent.user(ornBrief + '\nRoom plan & ornament vocabulary: ' + JSON.stringify(ornContext));
+      await agent.user(ornamentPrompt);
       return C.request(agent, {
         component: 'blueprint-ornaments',
-        parameters: { ornaments: list(ornamentItem, minOrn, maxOrn) },
+        parameters: portfolio?.parameters || { ornaments: list(ornamentItem, minOrn, maxOrn) },
+        ...(compactOrnaments ? { outputTokenLimit: 4200, stopAfterJSON: true } : {}),
         localWork: {
-          brief: ornBrief + '\nRoom plan & ornament vocabulary: ' + JSON.stringify(ornContext),
+          brief: ornamentPrompt,
           arrays: { ornaments: { min: minOrn, max: maxOrn, batch: 2 } }
         },
         visualBounds: true,
-        validate: value => {
-          OrnamentPass.validateAuthoredOrnaments(value?.ornaments, { rooms: repackedRooms, anchors: spatialCheck.anchors || null, suite, quotas: suiteQuotas, storyThread });
+        validate: portfolio?.decode || (value => {
+          OrnamentPass.validateAuthoredOrnaments(value?.ornaments, ornamentChecks);
           return value;
-        }
+        })
       });
     };
     const ornResult = require('./graveMasterStoryPrompts').isLocalPlay() && typeof $.run === 'function'

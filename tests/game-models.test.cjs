@@ -35,8 +35,89 @@ test('Dory is selectable only with its own PC runtime and keeps its room helpers
   assert.deepEqual(Helpers.policy(website, id), { ...settings, location: 'local' });
   assert.equal(Helpers.policy(website, Models.DEFAULT_MODEL), settings);
 });
+test('a queued local request times out cleanly and frees the next job without calling the provider', async () => {
+  const id = 'qwen3.5-4b', profile = catalog.find(row => row.id === id);
+  let finishForeground, calls = 0;
+  const result = { choices: [{ finish_reason: 'stop', message: { content: 'Done.' } }] };
+  const models = { profile: () => profile, getLocalClient: () => ({ chat: { completions: { create: async () => {
+    calls++;
+    return calls === 1 ? new Promise(resolve => { finishForeground = () => resolve(result); }) : result;
+  } } } }) };
+  const request = options => Transport.complete(null, { model: id, messages: [{ role: 'user', content: 'Look.' }] }, { models, ...options });
+  const foreground = request({});
+  while (!finishForeground) await new Promise(resolve => setImmediate(resolve));
+  try {
+    await assert.rejects(request({ background: true, timeoutMs: 15 }), /game model timed out/);
+    assert.equal(calls, 1);
+  } finally { finishForeground(); await foreground; }
+  assert.equal((await request({ background: true })).choices[0].message.content, 'Done.');
+  assert.equal(calls, 2);
+});
+test('an opted-in puzzle sends a hard output cap and stops a local stream at complete JSON', async () => {
+  const id = 'dory2.0-4b', profile = catalog.find(row => row.id === id);
+  let sent;
+  const controller = new AbortController();
+  const models = { profile: () => profile, getLocalClient: () => ({ chat: { completions: { create: async body => {
+    sent = body;
+    return { controller, async *[Symbol.asyncIterator]() {
+      yield { choices: [{ delta: { content: '{"room":{"name":"Arch }"}' } }] };
+      yield { choices: [{ delta: { content: '}' } }] };
+      assert.fail('A completed object should close the stream before more tokens arrive.');
+    } };
+  } } } }) };
+  let content = '';
+  for await (const chunk of Transport.stream({ model: id, parameters: { room: { type: { name: String } } },
+    outputTokenLimit: 4200, stopAfterJSON: true, component: 'physical-puzzle' }, [{ role: 'user', content: 'One JSON object.' }], { models })) content += chunk.contentDelta;
+  assert.deepEqual(JSON.parse(content), { room: { name: 'Arch }' } });
+  assert.equal(sent.max_tokens, 4200);
+  assert.equal(controller.signal.aborted, true);
+  const api = Transport.requestBody({ model: 'gpt-6-luna' }, { outputTokenLimit: 4200 });
+  assert.equal(api.max_completion_tokens, 4200);
+});
+const boundedModels = ['qwen3.5-0.8b', 'qwen3.5-2b', 'qwen3.5-4b', 'qwen3.5-hybrid', 'qwen3.5-hybrid-r2', 'qwen3.5-hybrid-pilot', 'dory2.0-4b', 'qwen3.5-4b-mp3', 'qwen3.5-4b-mp3-struct', 'dory2.0-4b-mp3', 'dory2.0-4b-mp3-struct', 'dory2.0-4b-kvbits', 'qwen3.5-4b-kvbits', 'qwen3.5-4b-retort-v1', 'qwen3.5-2b-retort-v1', 'dory2.0-4b-retort-v1', 'retort-v1-qwen-hybrid', 'retort-v1-dory-hybrid'];
+test('the Qwen and Dory gameplay routes bound prose and JSON with room for larger work', () => {
+  for (const model of boundedModels) {
+    const models = createModelService({ initial: model });
+    const prose = { model, maxTokens: 12 };
+    const json = { ...prose, response_format: { type: 'json_object' } };
+    assert.equal(Transport.requestBody(prose, { models }).max_tokens, 2048, model);
+    assert.equal(Transport.requestBody(json, { models }).max_tokens, 4096, model);
+    assert.equal(Transport.requestBody(json, { models, maxTokens: 6400 }).max_tokens, 6400, model);
+    assert.equal(Transport.requestBody(json, { models, maxTokens: 38000 }).max_tokens, 8192, model);
+    assert.equal(Transport.requestBody(json, { models, outputTokenLimit: 2048 }).max_tokens, 2048, model);
+  }
+  for (const model of ['gpt-6-luna', 'qwen3.5-9b', 'minicpm5-2b']) {
+    const models = createModelService({ initial: model });
+    const body = Transport.requestBody({ model, maxTokens: 38000 }, { models });
+    assert.equal(body.max_tokens, undefined, model);
+    assert.equal(body.max_completion_tokens, undefined, model);
+  }
+});
 const packet = (delta, finish_reason = null) => ({ choices: [{ index: 0, delta, finish_reason }] });
 const text = content => [packet({ content }), packet({}, 'stop'), { choices: [], usage: { prompt_tokens: 40, completion_tokens: 5, total_tokens: 45 } }];
+test('ordinary local schema streams close as soon as the full object arrives', async () => {
+  for (const id of boundedModels) {
+    const models = createModelService({ initial: id });
+    const controller = new AbortController();
+    models.getLocalClient = () => ({ chat: { completions: { create: async body => {
+      assert.equal(body.max_tokens, 4096, id);
+      assert.equal(body.response_format.type, 'json_schema', id);
+      return { controller, async *[Symbol.asyncIterator]() {
+        yield packet({ content: '{"reply":"Go east",' });
+        yield packet({ content: '"followUp":{"allowed":true}' });
+        assert.equal(controller.signal.aborted, false, id);
+        yield packet({ content: '}\n' });
+        assert.fail('unexpected generation after the complete object');
+      } };
+    } } } });
+    let answer = '';
+    for await (const chunk of Transport.stream({ model: id, component: 'npc-reply-cache',
+      parameters: { reply: String, followUp: { type: { allowed: Boolean } } } },
+    [{ role: 'user', content: 'Answer in one object.' }], { models })) answer += chunk.contentDelta;
+    assert.deepEqual(JSON.parse(answer), { reply: 'Go east', followUp: { allowed: true } });
+    assert.equal(controller.signal.aborted, true, id);
+  }
+});
 function fixture(replies = [], initial = 'gpt-6-luna', timeoutMs = 500) {
   const requests = [], options = [];
   const client = { models: { list: async () => ({ data: catalog.map(row => ({ id: row.id })) }) }, chat: { completions: {
@@ -111,7 +192,7 @@ test('switching during an action pins every chained Retort and direct JSON reque
   assert.equal(f.requests[2].messages[2].content, 'east');
 });
 
-test('original routing is preserved and all models omit app token caps while keeping reasoning off', async () => {
+test('original routing and reasoning settings are preserved without inheriting legacy output hints', async () => {
   const f = fixture([text('A'), text('B')], 'original');
   await f.execute(async $ => {
     $.model = 'gpt-4.1-mini'; $.user('A'); await $.assistant.generation({ maxTokens: 500 });
@@ -125,7 +206,8 @@ test('original routing is preserved and all models omit app token caps while kee
     const body = Transport.requestBody({ model: 'gpt-4.1-mini', maxTokens: 400, max_tokens: 900,
       max_completion_tokens: 1000, max_output_tokens: 1200, reasoning_effort: 'high' }, { models, maxTokens: 80 });
     assert.equal(body.reasoning_effort, row.reasoningNone ? 'none' : row.reasoningEffort); // gpt-oss cannot disable reasoning; it runs at low
-    for (const key of ['maxTokens', 'max_tokens', 'max_completion_tokens', 'max_output_tokens']) assert.equal(Object.hasOwn(body, key), false);
+    assert.equal(body.max_tokens, boundedModels.includes(row.id) ? 2048 : undefined);
+    for (const key of ['maxTokens', 'max_completion_tokens', 'max_output_tokens']) assert.equal(Object.hasOwn(body, key), false);
   }
 });
 

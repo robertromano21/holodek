@@ -15,10 +15,11 @@ function fixture(reply = ({ ids }) => ({ inhabitants: allRows().filter(row => id
   const requests = [], branches = [], counters = { levels: 0, equipment: 0 };
   const agent = { run: async work => {
     const branch = { id: branches.length, prompts: [] }; branches.push(branch);
-    return work({ user: (parts, ...values) => branch.prompts.push(templateContent(parts, ...values)), assistant: { generation: async options => {
+    return work({ run: agent.run, user: (parts, ...values) => branch.prompts.push(typeof parts === 'string' ? parts : templateContent(parts, ...values)), assistant: { generation: async options => {
       assert.equal(counters.levels, 0, 'No stats before the entire population validates.');
       assert.equal(counters.equipment, 0, 'No equipment before the entire population validates.');
-      const schema = toJSON(options.parameters), ids = schema.properties.inhabitants.items.properties.slot.enum;
+      const schema = options.parameters ? toJSON(options.parameters) : { properties: {} };
+      const ids = schema.properties.inhabitants?.items.properties.slot.enum;
       const request = { ids, options, branch, schema, index: requests.length }; requests.push(request);
       const result = await reply(request);
       if (result instanceof Error) throw result;
@@ -59,6 +60,60 @@ test('every batch retains the original Tartarus paragraph byte for byte', async 
   for (const branch of f.branches) assert.ok(branch.prompts.join('\n').includes(expected));
   assert.match(expected, /Tartarus, a vast wasteland with a yellowish sky/);
   assert.match(expected, /Arithus never appears outside the final throne-room encounter/);
+});
+
+test('Qwen and Dory use structured Retort fields with the original race, class and name guidance', async t => {
+  const prior = Models.current().id;
+  t.after(() => Models.restore(prior));
+  const races = ['Voidspine Wyrm', 'Shade'], classes = ['Deathbinder', 'Crypt Bridgewright'];
+  const firstName = 'Glass Winged Gull Whisperer';
+  for (const model of ['qwen3.5-0.8b', 'qwen3.5-2b', 'qwen3.5-4b', 'qwen3.5-hybrid', 'qwen3.5-hybrid-r2', 'qwen3.5-hybrid-pilot', 'dory2.0-4b']) {
+    Models.restore(model);
+    let identities = 0, names = 0;
+    const f = fixture(request => {
+      if (request.options.component === 'inhabitant-race-class') {
+        assert.equal(request.options.strictParameters, true);
+        assert.equal(request.options.stopAfterJSON, true);
+        assert.equal(request.options.outputTokenLimit, 96);
+        assert.deepEqual(request.schema.required, ['race', 'class']);
+        for (const field of ['race', 'class']) {
+          assert.equal(request.schema.properties[field].type, 'string');
+          assert.equal(request.schema.properties[field].enum, undefined);
+        }
+        assert.equal(request.branch.prompts.at(-1), 'Generate a fantasy race and class for an intelligent or unintelligent animal, monster, spirit or other NPC in Ruined Temple Entrance from the underworld plane, Tartarus, a vast wasteland with a yellowish sky and vast mountains, consumed by hellish sandstorms and other winds, dark magics, ferocious monsters, dragons (celestial and otherwise) high magical beings and other entities of pure energy and form, angels, powerful demons. Put the two titles in the separate race and class fields.');
+        const i = identities++;
+        return { race: races[i], class: classes[i] };
+      }
+      if (request.options.component === 'inhabitant-name') {
+        assert.equal(request.options.strictParameters, true);
+        assert.deepEqual(request.schema.required, ['name']);
+        assert.equal(request.schema.properties.name.enum, undefined);
+        const i = identities - 1;
+        assert.equal(request.branch.prompts[0], `Generate only a name for a Female monster of the race ${races[i]} and class ${classes[i]}. Separate name parts and words in an epithet with spaces, never hyphens, underscores or CamelCase. No label, explanation or punctuation.`);
+        if (names === 2) assert.match(request.branch.prompts.at(-1), /Glass Winged Gull Whisperer.*already present here/);
+        return { name: ['Glass-Winged Gull Whisperer', 'Glass_Winged Gull\u2011Whisperer', 'Talon Rusk'][names++] };
+      }
+      assert.equal(request.options.component, 'inhabitants');
+      const fields = request.schema.properties.inhabitants.items.properties;
+      assert.equal(fields.name, undefined);
+      assert.equal(fields.race, undefined);
+      assert.equal(fields.class, undefined);
+      assert.match(request.branch.prompts.join('\n'), /Deathbinder/);
+      assert.match(request.branch.prompts.join('\n'), /Talon Rusk/);
+      return { inhabitants: allRows().slice(0, 2).map((row, i) => ({ ...row,
+        ...(i === 0 ? { combatRole: 'Spellcaster', combatArchetype: 'Cleric' } : {}) })) };
+    });
+    const result = await f.run({ geoKey: '0,0,0', indoor: true, roomName: 'Ruined Temple Entrance', usedNames: [firstName] });
+    assert.deepEqual(f.requests.map(request => request.options.component), ['inhabitant-race-class', 'inhabitant-name',
+      'inhabitant-race-class', 'inhabitant-name', 'inhabitant-name', 'inhabitants']);
+    assert.deepEqual(Object.keys(result.population.actors), [firstName, 'Talon Rusk']);
+    assert.deepEqual(Object.values(result.population.actors).map(row => row.race), races);
+    assert.equal(result.population.actors[firstName].className, 'Deathbinder [rules: Cleric]');
+    assert.equal(result.population.actors['Talon Rusk'].className, 'Crypt Bridgewright [rules: Fighter]');
+    const [firstSheet] = require('../assets/dungeonInhabitants').parseBlocks(result.sheets);
+    assert.equal(firstSheet.name, firstName);
+    assert.equal(firstSheet.sex, 'Female');
+  }
 });
 
 test('the pre-dialogue personal subject is retained with the wider motivation for future speech',async()=>{
@@ -115,7 +170,12 @@ for (const [name, mutate, expected] of [
 
 test('unusable names in later batches are repaired without replaying any resident or changing the caller state', async () => {
   const rooms = { '1,0,0': { name: 'Ash Crossing', saved: 'unchanged' } }, before = JSON.stringify(rooms);
+  const authoredNames = ['Tarsel', 'Ossa Kelm', 'Iven Sar', 'Vidra'];
   const f = fixture(request => {
+    if (!request.ids) {
+      assert.deepEqual(Object.keys(request.schema.properties), ['fix_0', 'fix_1', 'fix_2', 'fix_3']);
+      return Object.fromEntries(authoredNames.map((name, index) => ['fix_' + index, name]));
+    }
     const rows = allRows().filter(row => request.ids.includes(row.slot));
     if (request.ids[0] === 4) {
       rows[0].name = 'Resident 0';
@@ -127,13 +187,25 @@ test('unusable names in later batches are repaired without replaying any residen
   });
   const result = await f.run({ rooms });
   const actors = Object.values(result.population.actors);
-  assert.deepEqual(f.requests.map(request => request.ids[0]), [0, 4, 8, 12]);
+  assert.deepEqual(f.requests.map(request => request.ids?.[0]), [0, 4, undefined, 8, 12]);
   assert.equal(JSON.stringify(rooms), before);
   assert.equal(actors.length, 16);
   assert.deepEqual(actors.slice(0, 4).map(actor => actor.name), allRows().slice(0, 4).map(actor => actor.name));
   assert.deepEqual(actors.slice(4, 8).map(actor => actor.history), allRows().slice(4, 8).map(actor => actor.history));
-  for (const actor of actors.slice(4, 8)) assert.ok(actor.name && !['Resident 0', 'Arithus the Fallen', 'Old Watch'].includes(actor.name));
+  assert.deepEqual(actors.slice(4, 8).map(actor => actor.name), authoredNames);
   assert.equal(f.counters.levels, 16);
+});
+
+test('an unnamed temple resident is never filled from a fallback roster', async () => {
+  const f = fixture(({ ids, schema }) => {
+    if (!ids) return { fix_0: 'Unknown' };
+    assert.deepEqual(schema.properties.inhabitants.items.properties.name.type, 'string');
+    return { inhabitants: fixtures(2, [{ slot: 0, name: null }]) };
+  });
+  await assert.rejects(f.run({ roomName: 'Ruined Temple Entrance', geoKey: '0,0,0', indoor: true }),
+    /Author a new personal name for slot 0/);
+  assert.equal(f.requests.length, 4);
+  assert.deepEqual(f.counters, { levels: 0, equipment: 0 });
 });
 
 test('invalid supplemental race is rejected while exact catalog and creature metadata survive', async () => {

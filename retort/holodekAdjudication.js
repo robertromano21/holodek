@@ -39,7 +39,7 @@ async function ranges($, { actors, action, userInput, consoleText, exhausted, ta
     let low = 1; const rows = [];
     for (const high of boundaries) {
       const value = await Work.request($, 'action-range-outcome', { outcome: C.text(320), result: C.choice(['success', 'partial', 'failure', 'information']),
-        target: { type: String, maxLength: 120 }, questAttempted: Boolean,
+        target: { type: String }, questAttempted: Boolean,
         puzzleSteps: { type: [C.text(100)], minItems: 0, maxItems: 4 }, puzzleRequiresExit: Boolean, puzzleRequiresObject: Boolean },
         `Author only the potential outcome for ${JSON.stringify(actor)}, rolls ${low}-${high}: ${JSON.stringify(frame)}. Previously planned alternatives are NOT events. Write one vivid single-line sentence. Do not roll. No automatic loot, doors, XP, damage numbers or quest completion. Exhausted searches cannot discover things. Puzzle success means the ENTIRE existing solution was performed; hints or intermediate steps are partial. Physical mechanisms require their real control commands, not a proposed solution. Target and puzzle steps must already exist. Exit/object requirement flags are true only for a complete legacy puzzle whose saved solution explicitly requires that discovery.`,
         raw => { if (/[\r\n]/.test(raw.outcome)) throw Error('outcome must be one single line.'); return raw; },

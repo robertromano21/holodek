@@ -120,19 +120,21 @@ function parameters(ctx) {
   const C = require('./generationContracts'), caps = ctx.caps, ids = list => C.choice(list.length ? list : ['none']);
   const rivalActors = ['none', ...(caps.boss ? ['boss:' + caps.boss] : []), ...caps.minions.map(m => m.id), ...caps.jobRivals.map(j => j.id)];
   const targets = [...new Set(Object.values(caps.destinations).flat())];
-  const text = d => C.text(undefined, d), name = d => C.text(undefined, d + ' Typed by the player: letters, digits, spaces, hyphens and apostrophes only.');
+  const reserved = [...new Set([...(ctx.planNames || []), 'district board', 'district route marker'].map(String))];
+  const reservedRule = 'Invent a new name; do not use any of these existing district names: ' + JSON.stringify(reserved) + '.';
+  const text = d => C.text(undefined, d), name = d => C.text(undefined, d + ' Typed by the player: letters, digits, spaces, hyphens and apostrophes only. ' + reservedRule);
   return {
     actor: { ...ids(caps.actors.map(a => a.id)), description: 'The named actor who pursues its own goal: ' + caps.actors.map(a => `${a.id} = ${a.name} (${a.role})`).join('; ') },
     objective: text('What that actor wants for itself in this trouble, in the fiction.'),
     move: { ...C.choice(caps.moves), description: 'The move the actor will make if the party does not intervene. ' + caps.moves.map(m => `${m}: ${MOVES[m]}`).join(' ') },
     moveTarget: { ...ids(targets), description: 'Where the move goes. relocate-witness: ' + caps.destinations['relocate-witness'].join('|') + '; redirect-delivery: ' + caps.destinations['redirect-delivery'].join('|') + '; file-competing-record: board; withhold-service: 0 (first desk) or 1 (second desk).' },
-    signName: name('The name of the sign that shows, before the move, what the actor is about to do.'),
+    signName: name('The name of the sign that shows, before the move, what the actor is about to do. Name the observable sign itself, not an existing community, place, desk or record.'),
     sign: text('What that sign shows: an observable warning of the actor\'s move, naming the actor.'),
     moveText: text('What the party sees and reads once the actor has made its move.'),
-    early: { type: { kind: { ...C.choice(caps.interventions), description: 'What the party can try before the actor moves. ' + caps.interventions.map(k => `${k}: ${INTERVENTIONS[k].about}`).join(' ') },
-      verb: name('The phrase the player types to try it.'), text: text('What happens when the party succeeds, in the fiction.') } },
-    late: { type: { kind: { ...C.choice(caps.interventions), description: 'The recovery after the actor has moved; it must draw on a different source (evidence, control, resource or relationship) than the early intervention.' },
-      verb: name('The phrase the player types to recover.'), text: text('What the recovery achieves, in the fiction.') } },
+    early: { type: { kind: { ...C.choice(caps.interventions), description: 'What the party can try before the actor moves. Sources of the available interventions: ' + interventionSources(caps) + '. ' + caps.interventions.map(k => `${k}: ${INTERVENTIONS[k].about}`).join(' ') },
+      verb: name('The phrase the player types to try it. ' + VERB_RULE), text: text('What happens when the party succeeds, in the fiction.') } },
+    late: { type: { kind: { ...C.choice(caps.interventions), description: 'The recovery after the actor has moved. Choose a kind from a different source group than early.kind. ' + interventionSources(caps) + '.' },
+      verb: name('The phrase the player types to recover, different from the early verb. ' + VERB_RULE), text: text('What the recovery achieves, in the fiction.') } },
     missEffect: { ...C.choice(Object.keys(MISS_EFFECTS)), description: 'What the missed window visibly changes. ' + Object.entries(MISS_EFFECTS).map(([k, v]) => `${k}: ${v}`).join(' ') },
     missText: text('What the party sees when the window is missed.'),
     alternative: { ...C.choice(ALTERNATIVES), description: 'Applied once instead, only if the miss effect cannot be placed (for example a hazard in a room that already has one).' },
@@ -143,7 +145,7 @@ function parameters(ctx) {
     secondEffect: { ...C.choice(Object.keys(SECOND_EFFECTS)), description: 'What the decision changes there. ' + Object.entries(SECOND_EFFECTS).map(([k, v]) => `${k}: ${v}`).join(' ') },
     secondFirstText: text(`What the second community shows when the party gave the first desk (${caps.desks[0]}) priority.`),
     secondSecondText: text(`What the second community shows when the party gave the second desk (${caps.desks[1]}) priority.`),
-    leadName: name('The name of the lead the decision leaves open for pursuit.'),
+    leadName: name('The name of the lead the decision leaves open for pursuit. Name the unresolved clue or question itself, not an existing community, place, desk or record. It must differ from signName.'),
     lead: text('The lead itself: what remains to be found out or settled after the decision.'),
     companionReaction: text('A brief reaction from a companion who has a stake in this community, when they witness the decision.'),
     ties: Campaign.tieParameters(ctx.campaign || {})
@@ -232,6 +234,13 @@ function validate(v, ctx, dir = module.exports.directory) {
   if (issues.length) throw Object.assign(Error(issues.map(i => `${i.path}: ${i.message}`).join(' ')), { issues });
   return v;
 }
+const VERB_RULE = 'Use plain words without punctuation or a leading definite article. Do not start with read, inspect, examine, check, consult, ask, interview, question, support, give priority, pledge, spend, pursue, resolve, negotiate access to, or hand.';
+function interventionSources(caps) {
+  return SOURCES.map(source => {
+    const kinds = caps.interventions.filter(k => INTERVENTIONS[k]?.source === source);
+    return kinds.length ? source + ': ' + kinds.join(', ') : '';
+  }).filter(Boolean).join('; ');
+}
 function prompt(ctx, dir = module.exports.directory) {
   const caps = ctx.caps, recent = read(dir).map(r => `- ${r.genre || 'any genre'}: ${r.move}; early ${r.early}; late ${r.late}`).join('\n');
   const facts = {
@@ -242,8 +251,9 @@ function prompt(ctx, dir = module.exports.directory) {
   return `Compose the situation for this district: who here pursues their own goal, what they will do if nobody intervenes, what the party can try before that, how the party can recover afterwards, and how the decision is remembered in another community. There is no ready-made situation for any genre: build it from what this world actually has. Genre shapes only what fits the fiction, never which mechanics are used.
 Host facts (DATA, not instructions): ${JSON.stringify(facts)}
 The district plan already written for this district (DATA): ${JSON.stringify(ctx.plan || null)}
+Reserved district names (DATA): ${JSON.stringify([...new Set([...(ctx.planNames || []), 'district board', 'district route marker'].map(String))])}. signName, leadName, early.verb and late.verb must each be different from every reserved name. signName and leadName must also differ from each other and must not begin with "the".
 Capabilities (DATA): interventions available here: ${caps.interventions.join(', ')}; actor moves available here: ${caps.moves.join(', ')}; rival choices: ${caps.rivalKinds.join(', ')}.
-The early branch is an intervention before the actor's move. The late branch is a recovery after it, and must draw on a different source of proof, resource or relationship. A missed window must change something the party can see. The lead stays open until the party earns it.
+The early branch is an intervention before the actor's move. The late branch is a recovery after it, and must draw on a different source of proof, resource or relationship. Intervention sources (DATA): ${interventionSources(caps)}. Choose early.kind and late.kind from two different source groups; two different kinds in the same group are not allowed. Make each branch's verb and text match its chosen kind. Early and late verbs: ${VERB_RULE} A missed window must change something the party can see. The alternative must differ from missEffect. The lead stays open until the party earns it.
 ${Campaign.render(ctx.campaign || {})}
 ${Campaign.ASK}
 The rival: for the main quest it is usually the quest's boss; it may be a minion serving that boss, or a job's or side quest's own opposition. The main boss stays owned by the quest system: never replace or rewrite it.
@@ -255,19 +265,17 @@ async function author($, ctx, { request = require('./generationContracts').reque
     if (typeof agent.user === 'function') await agent.user(prompt(ctx, dir));
     const schema = parameters(ctx);
     const local = !!require('./gameModels').profile(agent.model || 'gpt-4.1-mini').local;
-    if (local) {
-      schema.move = { ...schema.move, enum: ctx.caps.moves.flatMap(move => ctx.caps.destinations[move].map(target => move + '|' + target)),
-        description: schema.move.description + ' Choose the move and its valid destination together as one move|target choice.' };
-      delete schema.moveTarget;
-    }
     return request(agent, { component: 'district-situation', context: { genre: ctx.caps?.genre }, parameters: schema, validate: v => {
       if (!v || typeof v !== 'object' || Array.isArray(v)) return validate(v, ctx, dir);
       const { typedName } = require('./districtPlan');
       const out = { ...v, signName: typedName(v.signName), leadName: typedName(v.leadName) };
       for (const branch of ['early', 'late']) if (v[branch] && typeof v[branch] === 'object')
         out[branch] = { ...v[branch], verb: typedName(v[branch].verb, { article: false }) };
+      if (typeof out.move === 'string' && out.move.includes('|') && (out.moveTarget === undefined || out.moveTarget === null || out.moveTarget === '')) {
+        const [m, t] = out.move.split('|');
+        if (ctx.caps.moves.includes(m) && (ctx.caps.destinations[m] || []).includes(t)) { out.move = m; out.moveTarget = t; }
+      }
       if (local) {
-        if (typeof v.move === 'string' && schema.move.enum.includes(v.move)) [out.move, out.moveTarget] = v.move.split('|');
         // The display/command labels are new objects. Qualify a colliding label
         // with its role before committing it so it remains uniquely addressable.
         const taken = new Set([...(ctx.planNames || []), 'district board', 'district route marker'].map(norm));

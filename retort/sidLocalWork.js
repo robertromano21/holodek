@@ -33,6 +33,11 @@ function rules(episodePaths = []) {
       if (/\.episodes\[3\]\.keyShift$/.test(path))
         return { ...source, enum: [0] };
       if (/\.episodes\[\d+\]\.paths$/.test(path)) {
+        const itemType = source?.type?.[0]?.type;
+        if (itemType && typeof itemType === 'object' && itemType.progression) {
+          const compatibleNames = [...new Set(episodePaths.map(r => r.split('/')[0]).filter(name => Theory.PROGRESSIONS[name]?.modes?.includes(prior.scale)))];
+          return { ...source, type: [{ ...source.type[0], type: { ...itemType, progression: { ...itemType.progression, enum: compatibleNames } } }] };
+        }
         const compatible = episodePaths.filter(route => Theory.PROGRESSIONS[route.split('/')[0]].modes.includes(prior.scale));
         return { ...source, type: [{ ...source.type[0], enum: compatible }] };
       }
@@ -42,11 +47,11 @@ function rules(episodePaths = []) {
       themes: { count: (_root, prior) => spec.suiteForms[prior.suiteForm]?.length ?? 0, max: 3, batch: 1, split: true },
       episodes: { count: Episodes.ROLES.length, batch: 1, split: true },
       ambience: { min: 1, max: 3, batch: 1, split: true },
-      motifContour: { count: (_root, prior) => prior.motifRhythm.split(',').length, sequence: contourChoices },
-      contrastContour: { count: (_root, prior) => prior.contrastRhythm.split(',').length, sequence: contourChoices },
+      motifContour: { count: (_root, prior) => Array.isArray(prior.motifRhythm) ? prior.motifRhythm.length : String(prior.motifRhythm).split(',').length, sequence: contourChoices },
+      contrastContour: { count: (_root, prior) => Array.isArray(prior.contrastRhythm) ? prior.contrastRhythm.length : String(prior.contrastRhythm).split(',').length, sequence: contourChoices },
       developmentPath: { min: 2, max: 6, sequence: ({ values }) => spec.developmentTransforms.filter(op => op !== values.at(-1)) },
       rhythmicDevelopment: { min: 2, max: 4, sequence: ({ values, prior }) => Grammar.RHYTHMIC_OPS.filter(op =>
-        !values.includes(op) && (op !== 'diminish_repeat' || !prior.motifRhythm.split(',').map(Number).includes(16))) }
+        !values.includes(op) && (op !== 'diminish_repeat' || !(Array.isArray(prior.motifRhythm) ? prior.motifRhythm : String(prior.motifRhythm).split(',').map(Number)).includes(16))) }
     },
     repairFields(message) {
       if (/^\$\.motifContour:/.test(message)) return ['motifContour'];

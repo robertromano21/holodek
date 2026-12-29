@@ -28,8 +28,8 @@ if ($Windows -or $Utilities) {
 $manifestPath = Join-Path $root '.retort-data\helper-updater\current.json'
 if (-not (Test-Path -LiteralPath $manifestPath)) { throw 'No verified helper update is ready. Do not restart yet.' }
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-$expectedEngine = 'de29b23ce92545dad197c6dca343cad224c55fc3b09b22e546467cf312bb2796'
-$expectedInstaller = '.retort-data/qwen35-hybrid-r2-release/install.cjs'
+$expectedEngine = '9756ced58f870a654e3c527b1d2671cd377bd9b8831d267ed3d058fb18648a1c'
+$expectedInstaller = '.retort-data/mp3-struct-v3-release/install.cjs'
 if ($manifest.engineHash -ne $expectedEngine -or $manifest.installer -cne $expectedInstaller -or -not $manifest.verificationHash) {
     throw 'The helper handoff does not match the verified Holodek release.'
 }

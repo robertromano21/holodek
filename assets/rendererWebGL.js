@@ -758,7 +758,10 @@
       if(this.surfaceArtMeshes.has(key))return this.surfaceArtMeshes.get(key);
       const canvas=document.createElement('canvas');canvas.width=native.width;canvas.height=native.height;
       const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.imageSmoothingEnabled=false;
-      if(palette||retro)window.SurfaceArt.paint(ctx,(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;},art,palette||{},[],{retro});
+      const repaintLetteredArt=art.text&&(art.kind==='mosaic'||art.kind==='fresco');
+      if(palette||retro||repaintLetteredArt)window.SurfaceArt.paint(ctx,(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;},art,
+        palette||(repaintLetteredArt?dungeon?.visualStyle?.palette||dungeon?.sceneSpec?.palette:null)||{},
+        repaintLetteredArt?dungeon?.sceneSpec?.puzzleMechanism?.glyphs||[]:[],{retro});
       else ctx.drawImage(img,0,0,native.width,native.height);
       const pixels=ctx.getImageData(0,0,native.width,native.height);
       // Preserve source artwork pigments; the final Retro display applies its selected palette.

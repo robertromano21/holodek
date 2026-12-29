@@ -6,7 +6,22 @@ const Profiles = require('../assets/characterProfiles');
 const DialogueGrounding = require('./dialogueGrounding');
 const Audience = require('../assets/dialogueAudience');
 const { selectCommandedNpcs } = require('./adjudicationState');
+const { unpackMemoryText, unpackMemoryRecord, hasMarker } = require('./memoryUnpack');
 const slots = new WeakMap();
+
+function plainCampaignRecord(raw) {
+  if (!raw || typeof raw !== 'object') return raw;
+  let record = unpackMemoryRecord(raw);
+  if (raw.profile && typeof raw.profile === 'object') {
+    const fields = ['personality', 'voice', 'history', 'motivation'];
+    if (fields.some(f => hasMarker(raw.profile[f]))) {
+      const profile = { ...raw.profile };
+      for (const f of fields) if (f in profile) profile[f] = unpackMemoryText(profile[f]);
+      record = { ...record, profile };
+    }
+  }
+  return record;
+}
 const field = (text, label) => String(text || '').match(new RegExp(`^${label}:[ \\t]*([^\\r\\n]*)`, 'm'))?.[1]?.trim() || '';
 
 function slotFor(state) {
@@ -14,7 +29,8 @@ function slotFor(state) {
   if (!runId || !ledger || ledger.runId !== runId) return null;
   let slot = slots.get(state);
   if (!slot || slot.ledger !== ledger) {
-    slot = { ledger, index: M.createIndex(runId, ledger.records), sequence: ledger.sequence || 0 };
+    const stored = Array.isArray(ledger.records) ? ledger.records.map(plainCampaignRecord) : ledger.records;
+    slot = { ledger, index: M.createIndex(runId, stored), sequence: ledger.sequence || 0 };
     ledger.records = slot.index.all(); ledger.version = M.VERSION;
     slots.set(state, slot);
   }
@@ -24,7 +40,25 @@ function add(state, records, broadcast) {
   const slot = slotFor(state);
   if (!slot) return [];
   const added = records.flatMap(raw => {
-    const record = slot.index.add(raw);
+    const record = slot.index.add(plainCampaignRecord(raw));
+    if (record) {
+      // Keep a packed copy alongside campaign memory when this record carries an
+      // accepted structured result. The campaign index itself remains plain for retrieval.
+      const Stored = require('./microscopeStructuredMemory');
+      let accepted = Stored.lookup(record.text);
+      if (accepted) {
+        // A control run on a base model keeps campaign memory plain, even if an
+        // earlier ~MP3 model accepted the same structured result.
+        try {
+          const Models = require('./gameModels');
+          if (!Stored.isMP3(Models.profile(Models.snapshot().id))) accepted = null;
+        } catch {}
+      }
+      if (accepted) {
+        slot.structuredPacked ||= new Map();
+        slot.structuredPacked.set(record.id, { id: record.id, kind: record.kind, text: accepted.packed, plainText: accepted.plain });
+      }
+    }
     return record ? [record] : [];
   });
   if (!added.length) return [];
@@ -49,6 +83,7 @@ function base(state, consoleText = state.getUpdatedGameConsole?.()) {
     roomName: field(consoleText, 'Room Name'), turn: Number(field(consoleText, 'Turns')) || 0, at: Date.now() };
 }
 function rememberInput(state, input, consoleText, broadcast) {
+  input = unpackMemoryText(input);
   if (!M.clean(input) || /^__/.test(input)) return [];
   const context = cast(state, consoleText), origin = base(state, consoleText);
   return add(state, [{ ...origin, id: `input:${origin.roomKey}:${origin.turn}:${M.hash(input)}`, kind: 'player-input',
@@ -64,7 +99,7 @@ function rememberDialogue(state, population, rows, source = 'turn-dialogue', bro
     if (!context.audible.includes(row.speaker)) continue;
     const recipient=row.recipient==='PC'?'PC':context.audible.includes(row.recipient)&&row.recipient!==row.speaker?row.recipient:null;
     const addressed=recipient==='PC'?context.pc:recipient;
-    for (const [i, text] of M.chunks(row.line).entries()) records.push({ ...origin,
+    for (const [i, text] of M.chunks(unpackMemoryText(row.line)).entries()) records.push({ ...origin,
       id: `speech:${origin.roomKey}:${origin.turn}:${M.hash(row.speaker + text)}:${i}`, kind: 'dialogue', authority: 'statement',
       source, speaker: row.speaker, ...(recipient?{recipient}:{}), text, actors: addressed?[row.speaker,addressed]:[row.speaker], witnesses: context.witnesses });
   }
@@ -99,6 +134,8 @@ function rememberQuest(state, beforeTasks, broadcast) {
   return add(state, rows, broadcast);
 }
 function rememberRoomHistory(state, input, response, consoleText, broadcast) {
+  input = unpackMemoryText(input);
+  response = unpackMemoryText(response);
   const origin = base(state, consoleText), context = cast(state, consoleText);
   return add(state, M.chunks(response).map((text, i) => ({ ...origin,
     id: `room-turn:${origin.roomKey}:${origin.turn}:${M.hash(input + text)}:${i}`, text, kind: 'room-history',
@@ -167,7 +204,7 @@ async function boundedRank(semantic, query, eligible, waitMs) {
   if (!eligible.length) return new Map();
   let timer;
   try {
-    return await Promise.race([Promise.resolve().then(() => semantic.rank(query, eligible)).catch(error => {
+    return await Promise.race([Promise.resolve().then(() => semantic.rank(unpackMemoryText(query), eligible.map(unpackMemoryRecord))).catch(error => {
       console.warn('[SemanticRecall]', JSON.stringify({ status: 'error', error: error.message, keywordRecall: 'still-active' }));
       return new Map();
     }), new Promise(resolve => { timer = setTimeout(() => resolve(new Map()), waitMs); })]);
@@ -181,7 +218,7 @@ async function prepare(state, query, { semantic = require('./memorySemantic'), w
   slot.semanticQuery = query; slot.semantic = new Map();
   const audience = cast(state, consoleText), turn = base(state, consoleText).turn;
   const eligible = eligibleRecords(slot, audience, query, turn);
-  const pending = semantic.rank(query, eligible).then(scores => {
+  const pending = Promise.resolve().then(() => semantic.rank(unpackMemoryText(query), eligible.map(unpackMemoryRecord))).then(scores => {
     if (slotFor(state) === slot && slot.semanticQuery === query) slot.semantic = scores;
   }).catch(error => {
     console.warn('[SemanticRecall]', JSON.stringify({ status: 'error', error: error.message, keywordRecall: 'still-active' }));
@@ -197,8 +234,8 @@ async function planningContext(state, purpose, options = {}) {
   const consoleText = options.consoleText ?? state.getUpdatedGameConsole?.();
   const audience = cast(state, consoleText), origin = base(state, consoleText);
   const task = options.task || state.getActiveTask?.();
-  const query = [M.clean(purpose, 200), options.details, field(consoleText, 'Room Name'),
-    state.getCurrentQuest?.(), task?.desc].filter(Boolean).join(' ').slice(0, 1200);
+  const query = [M.clean(unpackMemoryText(purpose), 200), unpackMemoryText(options.details), field(consoleText, 'Room Name'),
+    unpackMemoryText(state.getCurrentQuest?.()), unpackMemoryText(task?.desc)].filter(Boolean).join(' ').slice(0, 1200);
   // Planning has its own cache: it must not displace the player's response/dialogue query.
   const signature = JSON.stringify([query, audience.witnesses, origin.roomKey, slot.sequence]);
   slot.planning ||= new Map();
@@ -357,5 +394,12 @@ function dialogueContext(state, characters, query, maxChars) {
   return rows;
 }
 function exportRecords(state) { return slotFor(state)?.index.all() || []; }
-module.exports = { add, cast, prepare, context, prompt, planningContext, appendPlanning, dialogueContext, dialoguePrompt: DialogueGrounding.prompt,
+function packedStructuredRecords(state) {
+  const slot = slotFor(state);
+  if (!slot?.structuredPacked) return [];
+  const present = new Set(slot.index.all().map(record => record.id));
+  for (const id of slot.structuredPacked.keys()) if (!present.has(id)) slot.structuredPacked.delete(id);
+  return [...slot.structuredPacked.values()].map(record => ({ ...record }));
+}
+module.exports = { add, packedStructuredRecords, cast, prepare, context, prompt, planningContext, appendPlanning, dialogueContext, dialoguePrompt: DialogueGrounding.prompt,
   rememberInput, rememberDialogue, rememberCommit, rememberQuest, rememberRoomHistory, rememberProfiles, rememberTransfer, restore, exportRecords };

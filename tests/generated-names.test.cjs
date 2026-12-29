@@ -42,7 +42,8 @@ test('real starting-monster name assignment no longer glues hyphenated epithets'
 
 test('bulk resident generation uses readable names consistently for sheets, population keys and duplicate detection', async () => {
   const tag = () => {};
-  const agent = { user: tag, assistant: { generation: async options => ({ content: JSON.stringify({ inhabitants: batchRows(inhabitantReply(8, [
+  const agent = { user: tag, assistant: { generation: async options => ({ content: JSON.stringify(options.parameters.fix_0
+    ? { fix_0: 'Sereveth of the Lantern' } : { inhabitants: batchRows(inhabitantReply(8, [
     { slot: 0, name: 'Sereveth-Notched-Ear', race: 'Jackal', class: 'Guide', combatRole: 'Warrior' },
     { slot: 1, name: 'Veyr-of-the-Last-Breath', race: 'Jackal', class: 'Guide', combatRole: 'Warrior' }
   ]), options) }) }) } };
@@ -54,6 +55,7 @@ test('bulk resident generation uses readable names consistently for sheets, popu
   const repaired = await generateInhabitants(agent, { roomName: 'Hall', geoKey: '1,0,0', indoor: true, partyNames: ['Sereveth Notched Ear'] }, rules);
   assert.equal(Object.keys(repaired.population.actors).length, 8);
   assert.equal(repaired.population.actors['Sereveth Notched Ear'], undefined);
+  assert.ok(repaired.population.actors['Sereveth of the Lantern']);
   assert.ok(repaired.population.actors['Veyr of the Last Breath']);
 });
 

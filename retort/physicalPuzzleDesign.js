@@ -8,6 +8,8 @@ const Contracts = require('./generationContracts');
 const Diagnostics = require('./generationDiagnostics');
 const PuzzleContract = require('./puzzleContract');
 const Policy = require('./generationPolicy');
+const Models = require('./gameModels');
+const PUZZLE_OUTPUT_LIMIT = 4200;
 const homebrew = () => require('./worldFlags').on('ARCHITECTURE_EXPANSION') && require('./settingLayer').current();
 
 function supplementalReadables(context) {
@@ -174,20 +176,23 @@ function normalizeQwenReadables(rows) {
 }
 async function generateDesign($, context) { return Policy.scope(() => generateDesignScoped($, context)); }
 async function generateDesignScoped($, context) {
-  $.model = 'gpt-4.1-mini'; $.temperature = .85;
-  const prompt = designPrompt(context);
+  const selected = Models.snapshot().id;
+  const compact = Models.usesCompactLocalGeneration(selected) || selected === 'minicpm5-2b';
+  const local = require('./graveMasterStoryPrompts').isHolodek1(), attempts = Policy.ATTEMPTS;
+  const prompt = !local && !compact ? designPrompt(context) : null;
+  if (prompt) { $.model = 'gpt-4.1-mini'; $.temperature = .85; }
   const direction = require('./settingLayer').visualDirection();
   const brief=Puzzles.fallback(context.seed,context.roomName,{recentKinds:context.recentKinds});
   let failure = '';
   let rawResponse = '';
-  const local = require('./graveMasterStoryPrompts').isHolodek1(), attempts = Policy.ATTEMPTS;
   const budget = Policy.budget('physical-puzzle|' + context.seed + '|' + context.geoKey);
   const checkpoint = new Map();
   for (let attempt = 0; attempt < attempts; attempt++) {
-    if (!local) await $.user`${prompt}${direction ? '\n' + direction : ''}${failure ? `\nThe previous design was rejected: ${failure}. Return a corrected complete design.` : ''}`;
+    if (prompt) await $.user`${prompt}${direction ? '\n' + direction : ''}${failure ? `\nThe previous design was rejected: ${failure}. Return a corrected complete design.` : ''}`;
     try {
       let response;
       if (local) {
+        $.model = 'gpt-4.1-mini'; $.temperature = .85;
         const parameters = PuzzleContract.parameters(brief), count = brief.controls.length;
         const localRules = require('./puzzleLocalWork').rules(brief, checkpoint);
         parameters.order = { type: [Contracts.text(24)], minItems: 0, maxItems: count };
@@ -203,14 +208,14 @@ async function generateDesignScoped($, context) {
               glyphs: { min: 0, max: 2, batch: 1 }, figures: { min: 0, max: 3, batch: 1 }, chapters: { min: 1, max: 3, batch: 1 } } } });
         if (!planned.value) throw planned.error || Error('Local mechanism chain returned no accepted design.');
         response = { content: planned.response };
-      } else if (require('./gameModels').isQwen35Model(require('./gameModels').snapshot().id) || require('./gameModels').snapshot().id === 'minicpm5-2b') {
+      } else if (compact) {
         const Runtime = require('./gameRetort');
         const planned = await Runtime.run(Runtime.retort(async agent => {
-          await agent.system('Design a solvable physical puzzle mechanism for this dungeon room. Preserve the fixed engine kind, moduleKit, and exact control count. Make every mark, option, and readable clue unambiguously convey the solution. Return ONLY valid JSON matching the schema.');
+          await agent.system('Design a solvable physical puzzle mechanism for this dungeon room. Preserve the fixed engine kind, moduleKit, and exact control count. Make every mark, option, and readable clue unambiguously convey the solution. Return one JSON object matching the schema, then stop.');
           await agent.user(qwenDesignPrompt(context, brief, direction));
           if (failure) await agent.user('The previous design was rejected: ' + failure + '. Return a corrected complete design.');
           return Contracts.request(agent, { component: 'physical-puzzle', context: { geoKey: context.geoKey },
-            budget, parameters: qwenParameters(brief), delegated: true });
+            budget, parameters: qwenParameters(brief), outputTokenLimit: PUZZLE_OUTPUT_LIMIT, stopAfterJSON: true, delegated: true });
         }), null, { shouldSaveToLog: false });
         if (!planned.value) throw planned.error;
         const suffix = Puzzles.toolbox().mechanics[brief.kind].suffix;
@@ -230,7 +235,7 @@ async function generateDesignScoped($, context) {
         response = { content: JSON.stringify(merged) };
       } else {
         const planned = await Contracts.request($, { component: 'physical-puzzle', context: { geoKey: context.geoKey },
-          budget, parameters: PuzzleContract.parameters(brief), maxTokens: 4200 });
+          budget, parameters: PuzzleContract.parameters(brief), outputTokenLimit: PUZZLE_OUTPUT_LIMIT });
         if (!planned.value) throw planned.error;
         response = { content: planned.response };
       }

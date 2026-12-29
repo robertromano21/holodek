@@ -621,7 +621,8 @@ async function generateBuiltInterior($, target) {
   const palettes=paletteOptions(target).choices,swatches=Object.fromEntries(palettes.map(id=>[id,portraitPalettes[id]]));
   const accents=[...new Set([...palettes.map(id=>portraitPalettes[id].accent),scene.light,scene.highlight,...scene.ornaments.map(a=>a.pigment).filter(Boolean)])];
   const subjects=drawingSubjects(target),color={type:String,pattern:hexColor.source};
-  const model=require('./gameModels').snapshot().id,small=/qwen3\.5-(?:2b|4b|0\.8b|hybrid)|minicpm5-2b/.test(model),limit=small?4:8;
+  const models=require('./gameModels'),model=models.snapshot().id;
+  const small=model==='minicpm5-2b'||(model!=='qwen3.5-9b'&&models.usesCompactLocalGeneration(model)),limit=small?4:8;
   await $.user('You are the pixel artist. Direct and DRAW one coherent 320x200 portrait of the established room. Use the description to imagine a striking original scene, with a distinctive silhouette, depth, dramatic or quiet light as appropriate, and breathing room. Choose a camera, focal emphasis, light direction and accent. The vanishing point and eye line may be off-center for an asymmetric composition. '+(interior?
     'Paint the whole enclosed space: its overhead structure, receding supports, doorway, floor plane and depth. Never substitute exterior scenery.'+(scene.authoredRoute?' Use the built authored reveal as your viewpoint; represent its actual route, focal space and camera direction. A turn or gallery reveal can be oblique or off-center. ':''):
     'Paint the actual outdoor setting: terrain profile, distant silhouette, middle relief, weather and foreground forms. For streets or courts preserve the perspective of actual structures, with visible open sky. Never add a ceiling to an open landscape.')+

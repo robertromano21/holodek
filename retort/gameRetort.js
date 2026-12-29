@@ -40,7 +40,9 @@ class GameMessage {
         content += chunk.contentDelta;
         for (const key of ['promptTokens', 'completionTokens', 'totalTokens']) if (chunk[key] !== undefined) this[key] = chunk[key];
       }
-      this._content = content; return this;
+      this._content = content;
+      if (this.storeOnCompletion) this.storePacked();
+      return this;
     })();
     Object.assign(this.promise, { id: this.id, role, message: this, getStream, stream: (async function* () {
       for await (const chunk of getStream()) yield chunk.content;
@@ -48,7 +50,19 @@ class GameMessage {
     // Observe failures without swallowing the rejection returned to the caller.
     this.promise.then(message => log(message), () => {}).catch(() => {});
   }
-  get content() { if (this._content === null) throw new Error('Message not yet resolved; await message.promise.'); return this._content; }
+  get content() {
+    if (this._packedContent !== undefined) return this._plainShadow;
+    if (this._content === null) throw new Error('Message not yet resolved; await message.promise.');
+    return this._content;
+  }
+  get packedContent() { return this._packedContent; }
+  storePacked(component = this.component) {
+    if (!this.mp3Storage) return;
+    const entry = require('./microscopeStructuredMemory').store(this.content, { component, model: this.mp3Model, conversation: this.conversation });
+    this._packedContent = entry.packed;
+    this._plainShadow = entry.plain;
+    this._content = null;
+  }
   get result() { return this.json ? JSON.parse(this.content) : this.content; }
   toString() { return this.content; }
   toJSON() { return { id: this.id, role: this.role, content: this.content }; }
@@ -76,7 +90,13 @@ function createRuntime({ models = Models, client, log = logMessage, timeoutMs, p
         const settings = { ...conversation.settings, ...generationSettings };
         const prior = conversation.messages.map(message => message.promise);
         async function* source() {
-          let messages = await Promise.all(prior.map(async message => { const m = await message; return { role: m.role, content: m.content }; }));
+          let mp3 = false; try { mp3 = require('./microscopeStructuredMemory').isMP3(models.profile(settings.model)); } catch {}
+          let messages = await Promise.all(prior.map(async message => {
+            const m = await message;
+            const item = { role: m.role, content: m.content };
+            if (mp3 && m instanceof GameMessage) item[require('./microscopeStructuredMemory').GENERATED] = true;
+            return item;
+          }));
           if (prepareMessages) {
             // Inherit literal instructions, never pending parent generations or their results.
             const inheritedMessages = ancestors.flatMap(parent => parent.messages
@@ -85,13 +105,23 @@ function createRuntime({ models = Models, client, log = logMessage, timeoutMs, p
             messages = await prepareMessages(messages, { inheritedMessages, settings });
           }
           let local = false; try { local = !!models.profile(settings.model).local; } catch {}
-          const routeMeta = { ...(settings.component ? { component: settings.component } : {}), ...(settings.tier ? { tier: settings.tier } : {}) };
+          const coreContext = require('./coreNarrativeContext').find([...ancestors, conversation]);
+          const routeMeta = { ...(settings.component ? { component: settings.component } : {}), ...(settings.tier ? { tier: settings.tier } : {}), ...(coreContext ? { coreContext } : {}), ...(settings.coreNarrative ? { coreNarrative: true } : {}) };
           if (!local || background) { yield* Transport.stream(settings, messages, { models, client, timeoutMs, signal, background, ...routeMeta }); return; }
           // Mark the PC's Ollama busy for this foreground call so background prefetch yields to it.
           let release; require('./adjacentRooms').foreground(() => new Promise(resolve => { release = resolve; }));
           try { yield* Transport.stream(settings, messages, { models, client, timeoutMs, signal, ...routeMeta }); } finally { release(); }
         }
         const message = new GameMessage(role, !!settings.parameters, source(), log);
+        if (settings.parameters) {
+          let active = null; try { active = models.profile(settings.model); } catch {}
+          if (require('./microscopeStructuredMemory').isMP3(active)) {
+            message.mp3Storage = true; message.mp3Model = active.id; message.component = settings.component || null;
+            message.conversation = conversation;
+            // Contract calls pack only after their own validation accepts the answer.
+            message.storeOnCompletion = !require('./microscopeStructuredMemory').contracts.getStore();
+          }
+        }
         if (push) conversation.messages.push(message);
         message.promise.catch(() => {
           const index = conversation.messages.indexOf(message);

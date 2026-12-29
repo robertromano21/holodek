@@ -80,6 +80,7 @@ require('./retort/roomPrefetchRoutes').install(app, sharedState, { isBusy: () =>
 SidVoice.install(app, express); // /voice/profiles, /voice/line.wav, /voice/status
 require('./retort/audioPalette').install(app, sharedState); // same-score SID variants; effects rendered off-thread
 require('./retort/sidArchive').install(app, express);
+require('./retort/musicArchiveStereo').install(app, express, sharedState); // Audio Settings stereo: archive list + 10-minute level songs
 require('./retort/launchTheme').install(app);
 // Stock / Enhanced SID switch (â™« panel): one global clock mode for voices, music renders and the effects set (retort/sidMode.js)
 const SidMode = require('./retort/sidMode');
@@ -866,7 +867,9 @@ app.post('/room-population/autonomy', async (req, res) => {
   const live=req.body.liveWorldState,dungeon=sharedState.getRoomDungeonForSimulation(coords);
   if(Inhabitants.roomKey(live?.roomKey)!==geoKey || !Inhabitants.pointWalkable(dungeon,live?.player?.x,live?.player?.y))
     return res.status(400).json({error:'A valid current-room observer is required.'});
-  if (Date.now() - lastAutonomyAt < NPC_AUTONOMY_TICK_MS) return res.json({ dialogue: [], summary: '' });
+  const autonomyPop = sharedState.getRoomPopulation(geoKey);
+  const needsInitialDialogueSeed = !!(autonomyPop && (!autonomyPop.lastDialogueRefreshAt || autonomyPop.dialogueResumePending));
+  if (Date.now() - lastAutonomyAt < (needsInitialDialogueSeed ? 5000 : NPC_AUTONOMY_TICK_MS)) return res.json({ dialogue: [], summary: '' });
   npcAutonomyTickInFlight = true; lastAutonomyAt = Date.now();
   const runId = sharedState.getDungeonRunId();
   try {

@@ -46,7 +46,10 @@ async function generate({size=6,local=true,settled=false,encounter=null,starting
     const rows=rowsFor(count,Array.from({length:count},(_,slot)=>({slot,encounterId:'unrelated-'+slot,
       ...(encounter?{allegiance:'Hostile'}:settled?slot>=3&&slot<=5?{allegiance:'Hostile'}:{allegiance:'Neutral'}:{}),
       ...(corrupt&&slot===4?{allegiance:'Neutral'}:{})})));
+    let named = 0;
     const $={user:(p,...v)=>prompts.push(typeof p==='string'?p:String.raw({raw:p},...v)),assistant:{generation:async request=>{
+      if (request.component === 'inhabitant-race-class') return {content:JSON.stringify({race:'Human',class:'Grave Mason'})};
+      if (request.component === 'inhabitant-name') return {content:JSON.stringify({name:rows[named++].name})};
       calls.push(request);return{content:JSON.stringify({inhabitants:batchRows(rows,request)})};
     }}};
     const result=await Generation.generateInhabitants($,{geoKey:starting?'0,0,0':'2,3,0',roomName:'The Offline Site',indoor:true,

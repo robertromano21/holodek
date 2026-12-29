@@ -15,7 +15,21 @@ const BUILDINGS = [
 ];
 
 // Setting layer: GUIDANCE resolves at call time, so an active homebrew bible replaces this block everywhere it is used.
-module.exports = { BUILDINGS, DEFAULT_GUIDANCE: GUIDANCE };
+// Established identities of this world's selectable player characters.
+const PLAYER_LORE = {
+  mortacia: {
+    title: 'Goddess of death, the White Lady, the Bonedrake',
+    domain: 'Tartarus',
+    history: 'Mortacia is the goddess of death. Her throne in Hades was usurped, and she seeks the Sepulchra to reclaim her rule and restore the proper order of death.',
+    currentPremise: 'Mortacia has returned from a self-imposed exile to Tartarus after losing her power. The undead are rising due to Dantuea, and Hades has fallen to Arithus.',
+    publicReputation: 'In Tartarus, Mortacia is known by name and reputation as the goddess of death and the power of Tartarus.'
+  },
+  suzerain: {
+    title: 'Knight of Atinus',
+    history: 'Suzerain is a Knight of Atinus and the recurring hero of Children of the Grave. He has faced death and returned before.'
+  }
+};
+module.exports = { BUILDINGS, DEFAULT_GUIDANCE: GUIDANCE, PLAYER_LORE };
 // holodek-1 only: a compact CotG setting line (fresh check on every read); homebrew bibles and other models are unchanged.
 function shortGuidance() { try { const P = require('./graveMasterStoryPrompts'); return P.isHolodek1() && P.cotgPlay(); } catch { return false; } }
 Object.defineProperty(module.exports, 'GUIDANCE', { enumerable: true, get: () => shortGuidance() ? require('./graveMasterStoryPrompts').SHORT_SETTING : require('./settingLayer').guidance(GUIDANCE) });

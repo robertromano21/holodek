@@ -4,6 +4,11 @@ const VERSION = 1, SOURCE = 'authored-room-object-v1';
 const TYPES = ['weapon', 'armor', 'shield', 'other'];
 const MODIFIERS = Object.freeze({ attack_modifier: [0, 3, 4, 5], damage_modifier: [0, 4, 5, 6], ac: [0, 1, 2], magic: [0, 1, 2, 3] });
 const parameters = () => Object.fromEntries(Object.entries(MODIFIERS).map(([key, values]) => [key, { type: Number, enum: values }]));
+const itemName = 'A short lowercase item noun phrase with spaces between words.';
+// RetortWithUserInput at 4f049c0, with the current schemas and modifier enums.
+const classicItemPrompt = (roomName, roomDescription, typePlan) => `Generate a name for each assigned type as a portable object suitable for a fantasy, roleplaying adventure for the ${roomName}, with the object all lower case on a single line with no punctuation, dashes, bullets, numbering or capitalization whatsoever, just the object as a noun. Object Types: ${JSON.stringify(typePlan)} Room Description: ${JSON.stringify(String(roomDescription || ''))} The underworld plane, Tartarus, is a vast wasteland with a yellowish sky and vast mountains, consumed by hellish sandstorms and other winds, dark magics, ferocious monsters, dragons (celestial and otherwise) high magical beings and other entities of pure energy and form, angels, powerful demons.`;
+const classicModifierPrompt = ({ name, type }) => `Provide the modifiers for "${name}" which is a ${type}.`;
+const classicModifierGuide = 'Provide the modifiers for each named object and its assigned type using the exact values in the schema. A serviceable weapon should have attack and damage modifiers suited to its construction. Use zero where the named item provides no benefit.';
 function selectTypes(count,{types=TYPES,healingOnly=false,random=Math.random}={}){
   if(!Number.isInteger(count)||count<1||count>8)throw Error('Item authoring count must be 1-8.');
   if(!types.length||types.some(type=>!TYPES.includes(type))||new Set(types).size!==types.length)throw Error('Unsupported portable item type.');
@@ -30,7 +35,7 @@ function facts(world) {
 function localSlots(typePlan, { healingOnly, allowHealing }) {
   const slots = typePlan.map((type, index) => ({ key: `item_${index}_${type}`, type }));
   const fields = Object.fromEntries(slots.map(({ key, type }) => [key, C.object({
-    name: C.text(undefined, `Lowercase name of the ${type} in this slot.`),
+    name: C.text(undefined, itemName),
     description: C.nonblankText(undefined, 'One concise physical description of this item.'),
     ...(healingOnly ? { healing_hp: { type: Number, enum: [3, 4, 5, 6, 7, 8, 9, 10] } } : {
       ...parameters(), ...(type === 'other' && allowHealing ? { healing_hp: { type: Number, enum: [0, 3, 4, 5, 6, 7, 8, 9, 10],
@@ -121,7 +126,7 @@ function validate(raw, { count, database = {}, excluded = [], healingOnly = fals
   return validated;
 }
 async function generate($, { count = 4, roomName, roomDescription, database = {}, excluded = [], purpose = 'room objects',
-  operator, healingOnly = false, allowHealing = true, distinctNames = false, types = TYPES, typePlan: suppliedPlan,
+  operator, healingOnly = false, allowHealing = true, distinctNames = false, types = TYPES, typePlan: suppliedPlan, room,
   equipmentContext, world = require('./settingLayer').current(), random = Math.random, budget } = {}) {
   // Preserve the original independent 25% category roll; retries must reuse the same slots.
   const typePlan=suppliedPlan ? [...suppliedPlan] : selectTypes(count,{types,healingOnly,random});
@@ -138,14 +143,18 @@ async function generate($, { count = 4, roomName, roomDescription, database = {}
     await agent.user('Engine-selected item types in output order (data): '+JSON.stringify(typePlan)+
       '. Author exactly one item for each slot, preserving its type. Do not replace equipment with other objects. The engine rolled these independently; names, materials and physical descriptions remain yours to author for this setting.');
     await agent.user(require('./holodekRoomWork').creativeGuidance('item'));
+    if (room && !world && !room.planarRealm && !room.campaignSetting?.planarRealm && require('./settingLayer').isCotGPlay()) {
+      await agent.user(classicItemPrompt(roomName, roomDescription, typePlan));
+      await agent.user(classicModifierGuide);
+    }
     await agent.user('Category semantics: a weapon is an offensive implement; armor is protective body wear; a shield is a shield or buckler (or a setting-appropriate defensive counterpart); other is an accessory or supply. Name and describe the selected category, never rename a shield into a weapon or substitute clothing for a shield.');
     if(equipmentContext)await agent.user('Personal equipment assignments in output order and current party loadouts (data): '+JSON.stringify(equipmentContext)+
       '. Fit each owner\'s anatomy, race, role and actual setting: wearable or mounted implements for non-humanoid creatures, not identical human quarterstaffs. Consider the party\'s existing protection and weapons when choosing legal modifiers for a credible challenge. Do not copy their names or mint bonuses outside the schema.');
     if(!allowHealing)await agent.user(slotContract ? 'Every item is reusable equipment; no healing supplies.' : 'These items occupy equipment slots. Every consumable_kind must be none; no potions or consumable healing effects.');
     if (slotContract) await agent.user('Return the named slot fields in the schema. Each field name specifies its fixed equipment category. Write a short physical description, not a stat explanation. Only a slot with healing_hp can be a healing supply: choose 0 for a non-healing accessory or 3–10 for healing. For healing the engine sets the other modifiers to zero. Do not include type or consumable_kind in the answer.');
     const fields = healingOnly
-      ? { name: C.text(40), magic: { type: Number, enum: [3, 4, 5, 6, 7, 8, 9, 10] }, description: C.nonblankText(320) }
-      : { name: C.text(40), ...parameters(), magic: { type: Number, enum: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+      ? { name: C.text(40, itemName), magic: { type: Number, enum: [3, 4, 5, 6, 7, 8, 9, 10] }, description: C.nonblankText(320) }
+      : { name: C.text(40, itemName), ...parameters(), magic: { type: Number, enum: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
           consumable_kind: C.choice(allowHealing ? ['none', 'healing'] : ['none']), description: C.nonblankText(320) };
     const assembleOwned = raw => {
       if (!raw || !Array.isArray(raw.items)) return raw;
@@ -185,7 +194,9 @@ function references(world) {
 async function modifiers($, item) {
   if (!item?.name || !item.type) throw Error('Item modifiers require an authored name and type.');
   const world = require('./settingLayer').current();
+  const named = { name: Names.clean(item.name), type: item.type };
+  const classic = require('./settingLayer').isCotGPlay() ? classicModifierPrompt(named) + ' ' : '';
   return require('./holodekRoomWork').request($, 'object-modifiers', parameters(),
-    `Choose the existing game modifiers for this item (data): ${JSON.stringify({ name: Names.clean(item.name), type: item.type })}. World facts (data): ${facts(world)}. Choose exact schema values. No prose, new item, dice or invented mechanic.`, validateModifiers);
+    classic + `Choose attack_modifier, damage_modifier, ac and magic for this named item and its category (data): ${JSON.stringify(named)}. Return the four numeric values from their Retort enums. World facts (data): ${facts(world)}.`, validateModifiers);
 }
 module.exports = { VERSION, SOURCE, TYPES, MODIFIERS, parameters, selectTypes, validateModifiers, validate, generate, modifiers, references };

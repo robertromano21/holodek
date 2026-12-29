@@ -115,21 +115,48 @@ function bindIntroduction(task, db, targetKey, { companions = [] } = {}) {
 }
 async function authorIntroduction($, state, task) {
   if (!task.story) return;
-  const C = require('./generationContracts'), db = JSON.parse(state.getRoomNameDatabase());
+  const C = require('./generationContracts'), Work = require('./holodekRoomWork'), db = JSON.parse(state.getRoomNameDatabase());
+  const Repair = require('./generationRepair'), Names = require('./holodekObjectName');
   const story = task.story, room = db[story.hook.roomKey];
   const writing = room?.inscriptions?.find(row => row.id === story.fallback?.readableId);
   if (!writing) throw Error('Opening quest writing is missing.');
-  const { result } = await require('./holodekRoomWork').questReply($, 'quest-opening-introduction', {
-    title: C.nonblankText(), name: C.nonblankText(), hook: C.nonblankText(), resolution: C.nonblankText(), completion: C.nonblankText(),
+  const premise = state.getCurrentQuest();
+  const excludedNames = Object.values(db).flatMap(r => (r.inscriptions || [])
+    .filter(w => w.id !== writing.id && typeof w.name === 'string').map(w => w.name));
+  const { result } = await Work.questReply($, 'quest-opening-introduction', {
+    title: C.nonblankText(undefined, 'Title of this opening step.'),
+    name: C.nonblankText(undefined, 'The physical reading’s standalone lowercase name.'),
+    hook: C.nonblankText(undefined, 'An invitation to take on the bound task.'),
+    resolution: C.nonblankText(undefined, 'What is said after the bound task has been verified.'),
+    completion: C.nonblankText(undefined, 'What was accomplished in this task alone.'),
     acceptLabel: C.nonblankText(), finishLabel: C.nonblankText()
-  }, { quest: state.getCurrentQuest(), task: { desc: task.desc, requiredElements: task.requiredElements },
-    campaign: db['0,0,0']?.setting, excludedNames: Object.values(db).flatMap(r => (r.inscriptions || []).map(w => w.name)) },
-  'Write the opening quest introduction and its eventual conclusion from this campaign, not a stock covenant or another campaign. The arrival room and speaker are not chosen yet: do not invent either, state a direction, or claim the player accepted or completed anything. Preserve the exact bound objective names and locations. Give the readable message a concrete lowercase name, not a repeated existing document name. There are no character-count or word-count limits on authored text. Author physical-fiction text and natural button labels only; no new conditions, rewards or mechanics.');
-  const name = require('./holodekObjectName').validate({ name: result.name });
-  if (Object.values(db).some(r => (r.inscriptions || []).some(w => w.name === name && w.id !== writing.id))) throw Error('Opening message duplicates an existing document.');
+  }, { task: { desc: task.desc, requiredElements: task.requiredElements },
+    campaign: db['0,0,0']?.setting, campaignPremise: premise, excludedNames },
+  'Write the introduction and conclusion for the existing task. Put the story title in title and a lowercase noun phrase naming the physical reading in name. Put the invitation in hook and preserve the exact objective names and locations. The quest premise provides background. The arrival room and speaker are still open. Keep resolution and completion about this step. Use natural button labels and preserve the engine’s conditions and rewards.', value => {
+    const issues = [];
+    let name;
+    try {
+      if (!Names.isQuestWritingName(value.name, [premise, value.hook, value.resolution, value.completion])) throw Error('Use a standalone physical document name.');
+      name = Names.validate({ name: value.name });
+      if (excludedNames.some(existing => existing.toLowerCase() === name)) throw Error('Choose a distinct physical document name.');
+    } catch (error) {
+      issues.push({ path: '$.name', message: error.message });
+    }
+    for (const field of ['hook', 'resolution', 'completion']) {
+      try {
+        if (Work.questDescription(value[field]) === premise?.trim()) throw Error('Write this task stage using its bound objective.');
+      } catch {
+        issues.push({ path: '$.' + field, message: 'Write in-world prose for this task stage using its bound objective.' });
+      }
+    }
+    if (issues.length) throw Repair.invalid(issues);
+    return { ...value, name };
+  });
+  const { name } = result;
   const oldName = writing.name;
   Object.assign(writing, { name, title: result.title, backstory: result.hook, chapters: [{ title: result.title, text: result.hook }] });
   story.title = result.title; story.fallback.name = name;
+  if (story.hook.name === oldName) story.hook.name = name;
   for (const stage of story.stages) {
     if (stage.name === oldName) stage.name = name;
     if (stage.fallback?.name === oldName) stage.fallback.name = name;

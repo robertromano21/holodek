@@ -140,6 +140,18 @@ function parameters(stage, { repair = null } = {}) {
   const C = require('./generationContracts'), out = {};
   for (const [name, coll] of Object.entries(stage.collections)) {
     const fields = Object.fromEntries(Object.entries(coll.fields).map(([k, f]) => [k, contractType(f, C)]));
+    if ((name === 'residents' || name === 'successor') && fields.goalItem)
+      fields.goalItem = C.nonblankText(undefined, 'The name of one portable object that belongs only to this resident. Every resident must have a different kind of goal object; never repeat a goalItem.');
+    if (name === 'residents' || name === 'successor') {
+      if (fields.residentAction) fields.residentAction = C.nonblankText(undefined,
+        'A verb phrase beginning with the base form of a verb, as it would follow "so they can". Do not use a third-person verb ending in s, and do not begin with the resident name. Describe only what the resident does with the delivered object according to the assigned world consequence.');
+    }
+    if (name === 'communities') {
+      if (fields.problem) fields.problem = C.nonblankText(undefined,
+        'The collective problem caused by the damaged landmark. Do not name individual residents or witnesses, and do not name any repair object; residents and their objects are authored in the next stage.');
+      if (fields.improvement) fields.improvement = C.nonblankText(undefined,
+        'The everyday benefit the community gets once this landmark is restored. It must resolve the community problem through the restored landmark itself.');
+    }
     if (repair) {
       const wanted = repair.filter(i => i.collection === name);
       if (!wanted.length) continue;
@@ -285,21 +297,24 @@ function prompt(stage, ctx, accepted, scope = SCOPE) {
   const head = ['LIVING REGION (additive; keep the tone, genre and constraints of the campaign setting).',
     `Author part of a small living region for this new campaign from scratch. Campaign seed: ${JSON.stringify(ctx.runId)}. ${settingLine(ctx)}`, permittedEffects()];
   const district = require('./districtPressure').guidance(ctx);
-  if (district) head.push(district);
+  if (district) head.push(stage.id === 'communities'
+    ? "Ground a pressing local trouble of your own invention in the first community's terrain and shared landmark. The next stage will author the residents and their individual accounts."
+    : district);
   const rules = ['Invent every name, need and event fresh for this campaign, in its own genre. Do not invent rooms, coordinates, exits, geometry, rewards or combat outcomes; the only objects you name are the residents\' goal objects and the landmark. Do not resolve the adventure or any goal.',
     `Do not reuse these names: ${JSON.stringify([...ctx.party, ...ctx.existingNames.slice(-40)])}. Do not create characters who are already in the party.`,
     'Output only the JSON object.'];
   if (stage.id === 'communities') {
     const n = stage.collections.communities.count[0];
     return [...head, `STAGE 1 of 2 — communities. Return {"communities":[...]} with exactly ${n} item(s). Author each community as one connected chain: its problem comes from its damaged landmark, a resident repairs that landmark with a delivered object, and the improvement is what people can observe or do again once it is rebuilt.`,
-      `Fields, in this order: name; setting (indoor|outdoor: where this community lives); landmarkName (one physical, built object of this community: something people can see and touch, not an event, idea, record, person or season); landmarkPurpose (what the landmark does for the community when it works); landmarkDamage (what is physically wrong with it now); landmarkForm (how the landmark looks, choose the shape that honestly depicts it: ${FORMS.map(f => `${f.id} = ${f.looks}`).join('; ')}); problem (the community's own concrete problem now, caused by that damage); improvement (what people can observably do or have again once the landmark is rebuilt; it must answer the problem); passageMatters (one sentence: why a closed way leading on from the community matters to its people); dangerMatters (one sentence: why danger on the way to the community matters to its people)${n > 1 ? '; disagreementWith (the ID of a different community, c1..c' + n + ', in list order); disagreement (one concrete dispute with it)' : ''}.`, ...rules].join('\n');
+      `Fields, in this order: name; setting (indoor|outdoor: where this community lives); landmarkName (one physical, built object of this community: something people can see and touch, not an event, idea, record, person or season); landmarkPurpose (what the landmark does for the community when it works); landmarkDamage (what is physically wrong with it now); landmarkForm (how the landmark looks, choose the shape that honestly depicts it: ${FORMS.map(f => `${f.id} = ${f.looks}`).join('; ')}); problem (the community's own concrete problem now, caused by that damage); improvement (what people can observably do or have again once the landmark is rebuilt; it must answer the problem); passageMatters (one sentence: why a closed way leading on from the community matters to its people); dangerMatters (one sentence: why danger on the way to the community matters to its people)${n > 1 ? '; disagreementWith (the ID of a different community, c1..c' + n + ', in list order); disagreement (one concrete dispute with it)' : ''}.`, 'COMMUNITY STAGE SCOPE: Individual residents and their goal objects have not been authored yet. Describe each community problem as the collective effect of its damaged landmark on the community as a whole. Do not name individual residents, witnesses or observers, and do not name or request any repair object or other portable item. Leave individual accounts and objects to the residents stage.', 'LANDMARK CONSISTENCY: Choose each landmarkForm first and make landmarkName, landmarkPurpose, landmarkDamage and improvement depict that same simple shape. The renderer builds only the chosen form: upright = a tall freestanding structure, frame = a frame around an opening, slab = a low flat block, column = a round upright post. Do not give a landmark moving mechanisms, vanes, slats or other separate parts that its form cannot show. A frame may serve as a gate, arch or doorway; an upright may serve as a tower, mast, stele or post; a slab may serve as a plinth, bench or basin rim; a column may serve as a pillar, pipe or pole. State the landmark purpose as the function of that shape, and describe damage to the shape itself.', ...rules].join('\n');
   }
   if (stage.id === 'residents') {
     const n = stage.collections.residents.count[0];
     return [...head, `ACCEPTED (read-only, exact IDs): ${acceptedBrief(accepted)}.`,
       `STAGE 2 of 2 — residents. Return {"residents":[...]} with exactly ${n} new named individuals, in this order. The engine has already fixed each one's player action and world consequence:`,
       ...stage.slots.map(s => '- ' + slotLine(s, accepted)),
-      'Fields, in this order: name; goalObject is "goalItem" (the exact name of the one portable object, a short noun phrase that fits the genre); residentAction (a verb phrase that follows the words "so they can", starting with a plain verb: what the resident does with the delivered object, producing exactly their world consequence and nothing more); whyHidden (one or two sentences: how the object came to be where its obstacle keeps it, in a room on the way to the community); meaning (their hopes, fears or beliefs about it; larger hopes are allowed as hopes only); history (who they are, consistent with the setting and the community chain); willingTraveler (true or false).', ...rules].join('\n');
+      "RESIDENT PERSPECTIVES: In history, give the first resident of the first community a personally witnessed account of that community's trouble, and give its second resident an independent observation. For a reopen-passage resident, the resident uses the delivered object only to open the closed way onward.", 'DISTINCT GOAL OBJECTS: Before writing, choose a different portable object for each resident. All ' + n + ' goalItem values must be unique across the residents array, ignoring capitalization. Even residents in the same community with similar needs must seek different objects. Do not reuse an object by changing only its article or capitalization.',
+      'Fields, in this order: name; goalObject is "goalItem" (the exact name of the one portable object, a short noun phrase that fits the genre); residentAction (a verb phrase that follows the words "so they can", starting with a plain verb: what the resident does with the delivered object, producing exactly their world consequence and nothing more); whyHidden (one or two sentences: how the object came to be where its obstacle keeps it, in a room on the way to the community); meaning (their hopes, fears or beliefs about it; larger hopes are allowed as hopes only); history (who they are, consistent with the setting and the community chain); willingTraveler (true or false).', 'RESIDENT ACTION CONSISTENCY: For a restore-fixture resident, write one action in which the resident uses the delivered object to rebuild the named landmark, and stop there; do not add further operation or effects. For an earn-trust resident, the resident keeps and personally uses the object as a gesture of trust; the resident does not give, return or offer the object to the party. In whyHidden, explain how the object came to be at the assigned obstacle. A past history of who hid or lost the object is allowed and expected.', ...rules].join('\n');
   }
   const ids = accepted.residents.map(r => r.id);
   return [...head, `ACCEPTED (read-only, exact IDs): ${acceptedBrief(accepted)}.`,
@@ -317,6 +332,7 @@ function repairPrompt(stage, ctx, accepted, raw, issues) {
     `PROBLEMS TO FIX: ${JSON.stringify(list)}.`,
     `Return {${[...new Set(issues.map(i => '"' + i.collection + '":[...]'))].join(',')}} where each entry is a complete item with its "index" and "remove":false (or "remove":true only where a problem asks to remove an item).`,
     'Only the listed fields of the listed items will be read; all other values stay exactly as accepted. Do not rename people or change anything that was not listed.',
+    ...goalRepairGuidance(stage, accepted, raw, issues),
     'Output only the JSON object.'].filter(Boolean).join('\n');
 }
 
@@ -325,6 +341,31 @@ function repairPrompt(stage, ctx, accepted, raw, issues) {
 // consequence that does not answer the stated problem, a landmark form that cannot depict its purpose). Only those
 // text paths are then rewritten, once; gameplay (obstacles, consequences, objects, people) is never offered.
 const VOICE = 'Player-facing text is in-world prose: it never mentions the engine, the game, rules, mechanics or PERMITTED EFFECTS. A residentAction is a verb phrase that follows the words "so they can": what the resident then does with the object, not the act of delivering it or asking for it.';
+function goalRepairGuidance(stage, accepted, raw, issues) {
+  const out = [];
+  for (const collection of ['residents', 'successor']) {
+    const wanted = issues.filter(i => i.collection === collection && (i.field === 'goalItem' || !i.field));
+    if (!wanted.length || !Array.isArray(raw?.[collection])) continue;
+    const rows = raw[collection];
+    const changing = new Set(wanted.map(i => i.index));
+    const taken = [];
+    const add = value => { if (typeof value === 'string' && value.trim() && !taken.some(t => lower(t) === lower(value))) taken.push(value); };
+    rows.forEach((row, i) => { if (!changing.has(i)) add(row?.goalItem); });
+    if (collection === 'successor') for (const row of accepted?.residents || []) add(row?.goalItem);
+    const targets = wanted.map(i => {
+      const row = rows[i.index] || {};
+      const slot = collection === 'residents' && Number.isInteger(i.index) ? stage.slots?.[i.index] : null;
+      return { index: i.index, resident: row.name || null, rejectedGoalItem: row.goalItem || null,
+        ...(slot ? { community: slot.community, residentAction: row.residentAction || null } : {}) };
+    });
+    out.push('DISTINCT GOAL OBJECT REPAIR: Already taken goalItem values (DATA): ' + JSON.stringify(taken) + '.',
+      'Residents whose goalItem must change (DATA): ' + JSON.stringify(targets) + '.',
+      'For each listed index, write a new goalItem that is different from every already taken value and different from every other goalItem returned in this repair response. ' +
+      'Do not repeat the rejected duplicate. Choose a different kind of portable object suited to that specific resident, their community, and their action. Compare all returned goalItem values before answering.');
+  }
+  return out;
+}
+
 function reviewStage(paths, { chain = true } = {}) {
   return { id: 'review', chain, collections: { review: { count: [1, 1], fields: {
     ...(chain ? { chainHolds: { kind: 'bool' }, chainProblem: { kind: 'text' } } : {}),
@@ -336,6 +377,8 @@ function reviewPrompt(ctx, planText, fields, { chain = true } = {}) {
     `PLAYER-FACING TEXT: ${JSON.stringify(fields.map(f => ({ path: f.path, text: f.text })))}.`,
     chain ? 'Return {"review":[{"chainHolds":true|false,"chainProblem":"...","issues":[{"path":"...","problem":"..."}]}]}.' : 'Return {"review":[{"issues":[{"path":"...","problem":"..."}]}]}.',
     chain ? 'chainHolds: true when the community problem is caused by the damaged landmark, the repair resident\'s action rebuilds that landmark, and the stated improvement is what rebuilding it would give people. The improvement may describe, in-world, what people can do again because the landmark works; that is narrative and allowed when it follows from the landmark being whole. chainProblem: one sentence naming the broken link, or "none".' : '', VOICE + ' Flag text that breaks this.',
+    'Community improvement fields are required to describe the everyday narrative benefits of the restored landmark: residents resuming their normal work, using the landmark again, or returning to places made comfortable or usable by it. These benefits are allowed and do not need to be listed separately in the gameplay plan. Flag an improvement only if it grants a forbidden reward or effect, opens a new game exit through the wrong action, or does not follow from restoring that landmark.',
+    'Review scope: landmark forms are broad, simple shapes. Do not flag a landmark merely because its short form description does not repeat every detail of its function; flag a form only when the described landmark is a fundamentally different shape. A restore-fixture action that uses the object to rebuild the landmark is correct when it starts with a plain verb. Past events explaining how an object came to be hidden or lost are required by whyHidden and are not invented gameplay obstacles. dangerMatters and passageMatters are required descriptions of the setting: describing an existing environmental hazard or the importance of a route there is correct, unless the text claims that retrieving or delivering an object removes that hazard. An earn-trust resident action that personally keeps or uses the delivered object, changing nothing physical, is correct. Every entry in issues causes a rewrite: include only definite contradictions that require a change. Omit any field you consider permissible, and never include deliberation about permissible text. Flag only actual contradictions with the gameplay plan or PERMITTED EFFECTS.',
     'issues: only text that claims something outside PERMITTED EFFECTS as the result of retrieving or delivering an object, describes an obstacle that does not exist, says a resident action does more or less than its world consequence, or picks a landmark form that cannot depict the landmark\'s purpose. Hopes and fears that are clearly only hopes are fine. Use the exact paths given. Return an empty issues list when nothing is wrong.',
     'Output only the JSON object.'].filter(Boolean).join('\n');
 }

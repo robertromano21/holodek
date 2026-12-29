@@ -1224,6 +1224,7 @@
         clock:sidMode(),loop:true,time:Number.isFinite(selection.startTime)?selection.startTime:selection.preserveTime?(old?.currentTime||0):0,
         onError:error=>paletteStatus('SID playback error: '+error.message)});
       next.id='sid-room-music';next.isConnected=true;next.__fade=0;sidPlayers.add(next);musicWide.set(next,side);
+      next.sidBytes=bytes.slice(0);next.sidUrl=selection.url;next.sidTitle=selection.title||null;next.sidSeconds=Number(selection.seconds)||null;next.sidArchiveId=selection.archiveId||null;
       const dispose=next.dispose.bind(next);next.dispose=()=>{dispose();input.disconnect();};
       if(stale()){disposeSid(next);return;}
       if(!settings.userPaused)await next.play();
@@ -1376,6 +1377,33 @@
     place();
   }
 
+  // --- Audio Settings stereo: WAV download, music-archive playlist, 10-minute same-level composer ---
+  function stereoSnapshot() {
+    const menu = menuMusic && menuMusic.current ? menuMusic.current() : null;
+    const sid = activeSid && !activeSid.disposed ? activeSid : null;
+    const media = !sid && activeMusic && document.contains(activeMusic) && playable(activeMusic) ? activeMusic : null;
+    return {
+      menu: menu ? { active: !!menuMusicActive, title: menu.title, kind: menu.kind, hasBuffer: !!menu.buffer } : null,
+      sid: sid ? { url: sid.sidUrl || playingUrl || null, title: sid.sidTitle || null, seconds: sid.sidSeconds || sid.duration || null, hasBytes: !!sid.sidBytes } : null,
+      media: media ? { url: media.currentSrc || media.getAttribute('src'), title: null } : null,
+      playingUrl, songTitle: song && song.title ? song.title : ''
+    };
+  }
+  function mountStereo() {
+    const panelBox = document.getElementById('holodek-audio-panel');
+    if (!panelBox || !window.HolodekAudioStereoMount || !window.HolodekSidWavExport) return;
+    window.HolodekAudioStereoMount(panelBox, {
+      activeTrack: () => window.HolodekSidWavExport.resolveActiveTrack(stereoSnapshot()),
+      sidBytes: () => activeSid && !activeSid.disposed && activeSid.sidBytes ? activeSid.sidBytes.slice(0) : null,
+      menuBuffer: () => { const m = menuMusic && menuMusic.current ? menuMusic.current() : null; return m && m.buffer || null; },
+      decodeAudio: data => audio().decodeAudioData(data),
+      workerSource,
+      compositionChip,
+      playSid: d => { unlock(); queueRoomMusic(d); },
+      currentLevel: () => (menuMusicActive ? '' : (shownRoom || '')),
+      runId: () => songRunId || ''
+    });
+  }
   function unlock() {
     if (!audio()) return;
     applyVolumes();
@@ -1385,6 +1413,7 @@
   }
   function init() {
     try { panel(); } catch (e) { console.warn('[sfx] panel', e.message); }
+    try { mountStereo(); } catch (e) { console.warn('[sfx] stereo', e.message); }
     watchChat();
     watchVoices();
     Object.keys(SPEC).forEach(load);

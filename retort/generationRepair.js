@@ -40,19 +40,102 @@ function prepare(parameters, candidate, issues) {
     // An issue may pin the exact array length its correction needs (e.g. one contour degree per rhythm event).
     const sized = issues.find(issue => issue.path === path && Number.isInteger(issue.length));
     if (sized && fields[name] && typeof fields[name] === 'object') {
-      if (Array.isArray(fields[name])) fields[name] = { type: fields[name], minItems: sized.length, maxItems: sized.length };
+      if (Array.isArray(fields[name])) fields[name] = require('./localGrammar').carry(fields[name], { type: fields[name], minItems: sized.length, maxItems: sized.length });
       else if (Object.hasOwn(fields[name], 'type')) fields[name] = { ...fields[name], minItems: sized.length, maxItems: sized.length };
     }
     // An issue may bound an array correction (e.g. 2-4 rhythm operations).
     const bounded = issues.find(issue => issue.path === path && (Number.isInteger(issue.minItems) || Number.isInteger(issue.maxItems)));
     if (bounded && fields[name] && typeof fields[name] === 'object') {
       const limits = { ...(Number.isInteger(bounded.minItems) ? { minItems: bounded.minItems } : {}), ...(Number.isInteger(bounded.maxItems) ? { maxItems: bounded.maxItems } : {}) };
-      if (Array.isArray(fields[name])) fields[name] = { type: fields[name], ...limits };
+      if (Array.isArray(fields[name])) fields[name] = require('./localGrammar').carry(fields[name], { type: fields[name], ...limits });
       else if (Object.hasOwn(fields[name], 'type')) fields[name] = { ...fields[name], ...limits };
     }
-    targets.push({ name, path, parts, optional: source.optional === true, schema: source });
+    const unique = issues.some(issue => issue.path === path && (issue.unique === true ||
+      /\b(distinct|distinctive|duplicate|duplicates|duplicated|unique|already used|already taken|different from|never repeat|do not repeat)\b/i.test(String(issue.message || ''))));
+    targets.push({ name, path, parts, optional: source.optional === true, schema: source, ...(unique ? { unique: true } : {}) });
   }
-  return { parameters: fields, targets, candidate: structuredClone(candidate) };
+  const plan = { parameters: fields, targets, candidate: structuredClone(candidate) };
+  const distinct = uniqueness(plan);
+  if (distinct) for (const row of distinct.fields) {
+    const field = fields[row.field];
+    if (field && typeof field === 'object' && !Array.isArray(field) && Object.hasOwn(field, 'type')) {
+      const context = Object.entries(row.context).map(([key, value]) => key + ': ' + (typeof value === 'string' ? value : JSON.stringify(value))).join('; ');
+      const description = 'Replacement for ' + row.path + (context ? ' (' + context + ')' : '') +
+        '. Must be distinct from all already accepted values and from every other correction in this response.';
+      fields[row.field] = { ...field, description: field.description ? field.description + ' ' + description : description };
+      const anchored = issues.find(issue => issue.path === row.path && Array.isArray(issue.titleWords) && issue.titleWords.length);
+      if (anchored) fields[row.field] = require('./localGrammar').attach(fields[row.field], { kind: 'anchoredTitle', words: anchored.titleWords });
+    }
+  }
+  return plan;
+}
+
+function valueAt(candidate, parts) {
+  let value = candidate;
+  for (const key of parts) value = value == null ? undefined : value[key];
+  return value;
+}
+
+function uniqueness(plan) {
+  const unique = plan.targets.filter(target => target.unique);
+  if (!unique.length) return null;
+  const repairing = new Set(plan.targets.map(target => target.path));
+  const groups = new Map();
+  const fields = [];
+  for (const target of unique) {
+    const { name, path, parts } = target;
+    const parent = valueAt(plan.candidate, parts.slice(0, -1));
+    const context = {};
+    if (parent && typeof parent === 'object' && !Array.isArray(parent)) {
+      for (const key of ['roomIndex', 'placementRole', 'kind', 'surface', 'slot', 'id', 'name', 'community', 'job', 'residentAction', 'motifs', 'description']) {
+        const value = parent[key];
+        if (typeof value === 'number' || typeof value === 'string' && value.trim())
+          context[key] = typeof value === 'string' ? echoRejected(value) : value;
+        else if (Array.isArray(value) && value.every(item => typeof item === 'string') && value.length)
+          context[key] = value.map(echoRejected);
+      }
+    }
+    const last = parts[parts.length - 1];
+    const group = typeof last === 'number' ? path.replace(/\[\d+\]$/, '[]') : last;
+    fields.push({ field: name, path, group, context });
+    if (!groups.has(group)) groups.set(group, { accepted: [], rejected: [] });
+    const entry = groups.get(group);
+    const add = (value, at) => {
+      if (typeof value !== 'string' && typeof value !== 'number') return;
+      if (typeof value === 'string' && !value.trim()) return;
+      const list = repairing.has(at) ? entry.rejected : entry.accepted;
+      if (!list.includes(value)) list.push(value);
+    };
+    if (typeof last === 'number') {
+      if (Array.isArray(parent)) parent.forEach((value, i) => add(value, path.replace(/\[\d+\]$/, '[' + i + ']')));
+    } else {
+      const walk = (node, at) => {
+        if (Array.isArray(node)) { node.forEach((item, i) => walk(item, at + '[' + i + ']')); return; }
+        if (!node || typeof node !== 'object') return;
+        for (const [key, child] of Object.entries(node)) {
+          const childAt = at + '.' + key;
+          if (key === last) add(child, childAt);
+          if (child && typeof child === 'object') walk(child, childAt);
+        }
+      };
+      walk(plan.candidate, '$');
+    }
+  }
+  const names = fields.map(row => row.field);
+  const taken = {};
+  for (const [group, entry] of groups) taken[group] = {
+    alreadyAccepted: entry.accepted,
+    previouslyRejected: entry.rejected.filter(value => !entry.accepted.includes(value))
+  };
+  return {
+    instruction: 'UNIQUENESS: ' + (names.length > 1 ?
+      'Every fix_N key in this JSON response (' + names.join(', ') + ') must be different from every other fix_M key in the same uniqueness group. ' : '') +
+      'Do not reuse any already accepted value. Do not return a previously rejected duplicate again. ' +
+      'Base each correction on the specific room, resident, or item context listed for that key, and choose a different distinguishing detail for each one. ' +
+      'If a correction is an array whose elements must be distinct, never repeat an element inside that array. Compare all corrections before returning the JSON.',
+    taken,
+    fields
+  };
 }
 // Models sometimes answer a fix field with a metadata envelope ({field_path, field_value}, {path, value}, {field, value}),
 // a JSON-stringified envelope, or a broken fragment such as: field_path":"...", "field_value":"..."}
@@ -160,7 +243,8 @@ function instructions(plan) {
     return { field: name, path, anchors, rejectedValue: echoRejected(JSON.stringify(value) ?? '[missing]') };
   });
   // The format note rides inside the rejected-values payload so every repair prompt states it.
-  return Object.assign(rows, { toJSON() { return { correctionFormat: CORRECTION_FORMAT, fixes: [...rows] }; } });
+  const distinct = uniqueness(plan);
+  return Object.assign(rows, { toJSON() { return { correctionFormat: CORRECTION_FORMAT, fixes: [...rows], ...(distinct ? { uniqueness: distinct } : {}) }; } });
 }
 // Diagnostic echo only: a runaway rejected value is shortened in the retry prompt, never in the authored answer.
 const REJECTED_ECHO_LIMIT = 600;

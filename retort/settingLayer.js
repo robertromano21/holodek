@@ -154,7 +154,8 @@ function applyBody(body) {
   }
   const LORE = /^\s*(?:Instructions for the Grave Master:|Hereafter, 'You' refers|Write an interactive fiction adventure|CHILDREN OF THE GRAVE|\[CHILDREN-OF-THE-GRAVE\]|The following is some backstory)/;
   for (const m of body.messages) {
-    const replace = text => ((m.role === 'system' && /Children of the Grave|Grave Master/.test(text)) || LORE.test(text)) ? guidance() : text;
+    const converted = m[Symbol.for('holodek.convertedSystemContext')] === true;
+    const replace = text => (((m.role === 'system' || converted) && /Children of the Grave|Grave Master/.test(text)) || LORE.test(converted ? text.replace(/^Backend context and instructions:\n/, '') : text)) ? guidance() : text;
     if (typeof m.content === 'string') m.content = replace(m.content);
     else if (Array.isArray(m.content)) for (const part of m.content) if (typeof part.text === 'string') part.text = replace(part.text);
   }
@@ -271,7 +272,7 @@ async function generateWorld(seed, { runner, offline = false, picked = null, wor
     for(const field of ['opening','calendar','protagonist','antagonist','resourceName','currency','realm','sky','wilds','peoples'])
       if(!value?.[field])throw Error('Author bible.'+field+'; no stock value will be substituted.');
     if(!value.opening.name?.trim()||typeof value.opening.indoor!=='boolean'||typeof value.opening.city!=='boolean')throw Error('Author the opening room name and its indoor/city flags.');
-    if(value.opening.city&&!value.cities?.some(c=>c.name?.trim().toLowerCase()===value.topology?.start?.trim().toLowerCase()))throw Error('The opening city must match a named city in this authored world.');
+    if(value.opening.city&&!value.cities?.some(c=>c.name?.trim().toLowerCase()===value.topology?.start?.trim().toLowerCase()))throw Error('When opening.city is true, cities[] must include an entry whose name exactly matches topology.start (' + (value.topology?.start || '') + ').');
     if(!value.currency.singular?.trim()||!value.currency.plural?.trim()||!Number.isSafeInteger(value.calendar.now))throw Error('Author the currency and calendar.');
     const result=validateBible({...value,...metadata,deathStory:DeathStory.validate(value.deathStory)});
     History.validate(result,recentWorlds,{brief});
@@ -281,7 +282,7 @@ async function generateWorld(seed, { runner, offline = false, picked = null, wor
     const Contracts = require('./generationContracts');
     const value = await runner(async $ => {
       const naming=History.direction(recentWorlds,{worldSeed,brief});if(naming)await $.user(naming);
-      await $.user(`Author the complete ORIGINAL campaign and setting bible from the player's brief, not a sample world. Seed (player text): ${JSON.stringify(seed)}. Full game prompt: ${JSON.stringify(String(prompt||seed).slice(0,2000))}. Additional player instructions (authoritative): ${JSON.stringify(String(instructions||'').slice(0,3000))}. Selected genres and weights are authoritative: ${JSON.stringify(weights)}. World seed ${worldSeed} is only a variation key, not lore. Invent this world's own geography, peoples, history, factions, beliefs, culture, calendar, conflicts, mysteries, journey and quest possibilities. Derive geography and conflicts from the player's theme, without a preset plot. Author all names yourself, including the opening room, resources and money. No example names or prewritten campaign are supplied. Use varied names fitting the cultures and geography you create. Established player-provided names remain authoritative. topology.start is the opening settlement or region; opening.name is the specific first room there. opening.indoor records its actual physical enclosure and opening.city says whether it is an urban start. Include a matching city entry when it is urban. The normal room construction pass will write the opening room's descriptive prose later. Write complete, grammatical sentences in prose fields, not fragments intended for concatenation. Keep the world self-contained; no references to another game, book, film or real person, and no gods unless the player's premise supports them. ${DeathStory.INSTRUCTIONS} Return deathStory with reason, firstReturn, secondReturn and finalDeath.`);
+      await $.user(`Author the complete ORIGINAL campaign and setting bible from the player's brief, not a sample world. Seed (player text): ${JSON.stringify(seed)}. Full game prompt: ${JSON.stringify(String(prompt||seed).slice(0,2000))}. Additional player instructions (authoritative): ${JSON.stringify(String(instructions||'').slice(0,3000))}. Selected genres and weights are authoritative: ${JSON.stringify(weights)}. World seed ${worldSeed} is only a variation key, not lore. Invent this world's own geography, peoples, history, factions, beliefs, culture, calendar, conflicts, mysteries, journey and quest possibilities. Derive geography and conflicts from the player's theme, without a preset plot. Author all names yourself, including the opening room, resources and money. No example names or prewritten campaign are supplied. Use varied names fitting the cultures and geography you create. Established player-provided names remain authoritative. topology.start is the opening settlement or region; opening.name is the specific first room there. opening.indoor records its actual physical enclosure and opening.city says whether it is an urban start. When opening.city is true, cities[] MUST include an entry whose name exactly matches topology.start. The normal room construction pass will write the opening room's descriptive prose later. Write complete, grammatical sentences in prose fields, not fragments intended for concatenation. Keep the world self-contained; no references to another game, book, film or real person, and no gods unless the player's premise supports them. ${DeathStory.INSTRUCTIONS} Return deathStory with reason, firstReturn, secondReturn and finalDeath.`);
       const r = await Contracts.request($, { component: 'setting-bible', context:{worldSeed,authorship:'model',contentFallback:false,scope:'fresh-world'},
         retryGuidance:History.retryGuidance,
         maxTokens: 4000, parameters: { deathStory: DeathStory.parameters(Contracts), name: Contracts.text(80), tone: Contracts.text(120), history: Contracts.text(600), arc: Contracts.text(400), naming: Contracts.text(160), music: Contracts.text(160),
@@ -292,7 +293,7 @@ async function generateWorld(seed, { runner, offline = false, picked = null, wor
         opening:Contracts.object({name:Contracts.text(80),indoor:Boolean,city:Boolean}),
         topology:Contracts.object({start:Contracts.text(80),goal:Contracts.text(80),layers:[String]}),cities:Contracts.list({name:Contracts.text(60),role:Contracts.text(40)}),
         powers:Contracts.list({name:Contracts.text(60),domain:Contracts.text(120)}),
-        quests: [{ type: String, maxLength: 160 }], factions: Contracts.list({ name: Contracts.text(60), aim: Contracts.text(160) }) }, validate: v => {
+        quests: [{ type: String }], factions: Contracts.list({ name: Contracts.text(60), aim: Contracts.text(160) }) }, validate: v => {
           return validateAuthored(v);
         } });
       if(!r.value)throw Error(r.error?.message || 'No valid world bible returned.');

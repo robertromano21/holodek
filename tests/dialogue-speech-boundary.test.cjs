@@ -57,6 +57,31 @@ test('a redundant label inside tagged or attributed speech does not survive in p
   assert.equal(attributed.content,`Arthos says, "${words}"`);
   assert.equal(attributed.dialogue[0].line,words);
 });
+test('misspelled speech tags from the encounter log become attributed, quoted dialogue', () => {
+  const lines = [
+    ['Aetherian Voidwing', 'Look, the thread is thin.'],
+    ['Veyra Moonwraith', 'I wish I could remember the color of the sky when I was not here.'],
+    ['Marauder Storm Soul Anchor', 'If I were a bird, I would already have left.']
+  ];
+  const names = lines.map(([speaker]) => speaker);
+  const raw = 'The three residents look up.\n\n' +
+    lines.map(([speaker, line]) => `[[SPECH:${JSON.stringify(speaker)}]]${line}[[/SPECH]]`).join('\n\n') +
+    '\n\n[[CHARACTER_DIALOGUE]]{"spoken":[],"replies":[],"exchanges":[]}[[/CHARACTER_DIALOGUE]]';
+  const result = I.extractDialogue(raw, names, { audibleNames: names });
+  assert.deepEqual(result.dialogue.map(({ speaker, line }) => [speaker, line]), lines);
+  assert.equal(result.content, 'The three residents look up.\n\n' +
+    lines.map(([speaker, line]) => `${speaker} says, "${line}"`).join('\n\n'));
+  assert.deepEqual(result.dialogueProtocolWarnings, ['misspelled-speech-marker']);
+});
+test('repairing a speech marker still requires a known, audible speaker', () => {
+  const raw = 'The room falls still.\n\n' +
+    '[[SPECH:"Unlisted Voice"]]Unknown line.[[/SPECH]]\n\n' +
+    '[[SPEECH:"Sella Venn"]]Inaudible line.[[/SPECH]]\n\n' +
+    `[[SPECH:${JSON.stringify(name)}]]I can hear you.[[/SPEECH]]`;
+  const result = I.extractDialogue(raw, [name, 'Sella Venn'], { audibleNames: [name] });
+  assert.deepEqual(result.dialogue.map(({ speaker, line }) => [speaker, line]), [[name, 'I can hear you.']]);
+  assert.equal(result.content, `The room falls still.\n\n${name} says, "I can hear you."`);
+});
 test('nested and escaped quotations inside spoken passages survive extraction',()=>{
   const nested='\u201cShe called it \u201cthe gate\u201d yesterday.\u201d He points. \u201cI agree.\u201d';
   assert.equal(I.spokenLine(nested,name),'She called it \u201cthe gate\u201d yesterday. I agree.');
@@ -77,6 +102,11 @@ test('legacy labelled mixed speech keeps narration in the log but not in subtitl
 test('unknown speakers do not gain speech attribution through quoted extraction',()=>{
   const result=I.extractDialogue(`[[SPEECH:"Unknown"]]${mixed}[[/SPEECH]]`,[name]);
   assert.equal(result.dialogue.length,0);assert.match(result.content,/withdraws/);
+});
+test('silent scene hides dialogue metadata fused to the opening marker',()=>{
+  const result=I.extractDialogue('She turns away.\n\n[[CHARACTER_DIALOGUE{"spoken":[],"replies":[],"exchanges":[]}]]',[name]);
+  assert.equal(result.content,'She turns away.');
+  assert.equal(result.dialogue.length,0);
 });
 test('reply alternatives, exchanges and legacy dialogue metadata receive the same speech-only treatment',()=>{
   assert.equal(I.sanitizeReplies([{speaker:name,lines:[mixed]}],[name])[0].lines[0],expected);

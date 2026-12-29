@@ -5,7 +5,8 @@ const item = changes => ({ name: 'bronze knife', type: 'weapon', attack_modifier
 test('portable items use the same exact modifier enums as generated room objects, not SRD mechanics', () => {
   const value = Items.validate({ items: [item()] }, { count: 1 })[0]; assert.equal(value.item_source, Items.SOURCE);
   for (const changes of [{ damage_modifier: 2 }, { attack_modifier: 1 }, { ac: 4 }, { damage_dice: '1d6' },
-    { price_silver: 10 }, { description: 'Deals 1d6 damage.' }]) assert.throws(() => Items.validate({ items: [item(changes)] }, { count: 1 }));
+    { price_silver: 10 }, { description: 'Deals 1d6 damage.' }, { name: '{"name":"bronze knife"}' }])
+    assert.throws(() => Items.validate({ items: [item(changes)] }, { count: 1 }));
 });
 test('repeated item names are accepted as written, and ordinary items cannot mint a reserved boss key', () => {
   const twins = Items.validate({ items: [item(), item()] }, { count: 2, excluded: [item().name] });
@@ -58,6 +59,28 @@ test('a mixed batch authors all four rolled types in one call using the same gam
   assert.ok(messages.some(text=>text.includes('Engine-selected item types')&&text.includes(JSON.stringify(Items.TYPES))));
 });
 
+test('classic room loot adds the original naming and modifier wording to the existing batch', async () => {
+  const requests = [], prompts = [];
+  const agent = { model: 'gpt-4.1-mini', user: async line => prompts.push(line), assistant: { generation: async request => {
+    requests.push(request);
+    return { content: JSON.stringify({ items: [
+      item({ name: 'iron kris', type: 'weapon', description: 'A wavy blade with a bone grip.', attack_modifier: 3, damage_modifier: 4 }),
+      item({ name: 'marrow salve', type: 'other', description: 'A clay pot packed with pale ointment.',
+        attack_modifier: 0, damage_modifier: 0, ac: 0, magic: 6, consumable_kind: 'healing' })
+    ] }) };
+  } } };
+  const loot = await Items.generate(agent, { count: 2, roomName: 'Court of Petitions', roomDescription: 'A temple where the dead make offerings.',
+    room: {}, typePlan: ['weapon', 'other'] });
+  assert.deepEqual(requests.map(request => request.component), ['portable-items']);
+  assert.equal(requests[0].parameters.items.minItems, 2);
+  assert.match(prompts.join('\n'), /portable object suitable for a fantasy, roleplaying adventure for the Court of Petitions/);
+  assert.match(prompts.join('\n'), /A temple where the dead make offerings/);
+  assert.match(prompts.join('\n'), /Provide the modifiers for each named object and its assigned type/);
+  assert.deepEqual(loot.map(item => [item.name, item.attack_modifier, item.damage_modifier, item.magic, item.consumable_kind]), [
+    ['iron kris', 3, 4, 0, undefined], ['marrow salve', 0, 0, 6, 'healing']
+  ]);
+});
+
 test('generation retries cannot reroll equipment slots or silently accept an all-other response',async()=>{
   let calls=0,rolls=0;
   const agent={user:async()=>{},assistant:{generation:async()=>{calls++;return{content:JSON.stringify({items:[item({type:'other'})]})};}}};
@@ -65,7 +88,7 @@ test('generation retries cannot reroll equipment slots or silently accept an all
   assert.ok(calls>1);assert.equal(rolls,1);
 });
 
-for (const model of ['qwen3.5-9b','qwen3.5-4b','qwen3.5-2b','qwen3.5-hybrid','minicpm5-2b']) test(`${model} equipment uses per-slot mechanics so incompatible healing labels cannot invalidate room loot`, async () => {
+for (const model of ['qwen3.5-9b','qwen3.5-4b','qwen3.5-2b','qwen3.5-0.8b','qwen3.5-hybrid','dory2.0-4b','minicpm5-2b']) test(`${model} equipment uses per-slot mechanics so incompatible healing labels cannot invalidate room loot`, async () => {
   const Models = require('../retort/gameModels'), previous = Models.current().id;
   Models.restore(model);
   try {
@@ -81,6 +104,10 @@ for (const model of ['qwen3.5-9b','qwen3.5-4b','qwen3.5-2b','qwen3.5-hybrid','mi
     const result = await Items.generate(agent, { count:3,typePlan:['shield','armor','other'] });
     assert.equal(calls.length,1);
     assert.equal(calls[0].item_0_shield.type.healing_hp,undefined);
+    assert.deepEqual(calls[0].item_0_shield.type.attack_modifier.enum,[0,3,4,5]);
+    assert.deepEqual(calls[0].item_0_shield.type.damage_modifier.enum,[0,4,5,6]);
+    assert.deepEqual(calls[0].item_0_shield.type.ac.enum,[0,1,2]);
+    assert.deepEqual(calls[0].item_0_shield.type.magic.enum,[0,1,2,3]);
     assert.deepEqual(result.map(i=>i.type),['shield','armor','other']);
     assert.equal(result[0].magic,2);assert.equal(result[0].consumable_kind,undefined);
     assert.deepEqual([result[2].attack_modifier,result[2].damage_modifier,result[2].ac,result[2].magic,result[2].consumable_kind],[0,0,0,7,'healing']);

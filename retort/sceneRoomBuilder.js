@@ -678,7 +678,7 @@ function applySurfaceArt(dungeon,spec) {
     if(!mount)continue;
     const glyphs=spec.puzzleMechanism?.glyphs || [],palette=row.kind==='fresco'||row.kind==='mosaic'&&row.style?SurfaceArt.frescoPalette(row):dungeon.visualStyle?.palette || spec.palette || {};
     if((row.carvingStyle||row.moldingStyle)&&!row.puzzleClue)mount.size[mount.surface==='floor'?'z':mount.axis]=.08;
-    const r=librarySprite({kind:'surface-art',artVersion:row.kind==='mosaic'&&!row.puzzleClue?10:9,art:row,palette,glyphs},'scene_art',ctx=>SurfaceArt.paint(ctx,createCanvas,row,palette,glyphs));
+    const r=librarySprite({kind:'surface-art',artVersion:row.kind==='mosaic'||row.kind==='fresco'?11:9,art:row,palette,glyphs},'scene_art',ctx=>SurfaceArt.paint(ctx,createCanvas,row,palette,glyphs));
     const tile=`surface_art_${hash(r.url)}`;dungeon.tiles[tile]={url:r.url};
     placed.push({...row,...mount,tile,description:row.puzzleClue?require('../assets/physicalPuzzles').clue(spec.puzzleMechanism):row.description});
     for(const key of mount.keys||[mount.key])used.add(key);
@@ -744,7 +744,7 @@ function rebuildSceneGraphics(dungeon, geoKey) {
   for (const art of [...(dungeon.surfaceArt || []), ...(dungeon.moldingArt || [])]) {
     const glyphs = spec.puzzleMechanism?.glyphs || [];
     const palette = art.kind === 'fresco' || art.kind === 'mosaic' && art.style ? SurfaceArt.frescoPalette(art) : dungeon.visualStyle?.palette || spec.palette || {};
-    const r = librarySprite({ kind: 'restored-art', version: 1, art, palette, glyphs }, 'scene_art', ctx => SurfaceArt.paint(ctx, createCanvas, art, palette, glyphs));
+    const r = librarySprite({ kind: 'restored-art', version: art.kind === 'mosaic' || art.kind === 'fresco' ? 2 : 1, art, palette, glyphs }, 'scene_art', ctx => SurfaceArt.paint(ctx, createCanvas, art, palette, glyphs));
     if (dungeon.tiles[art.tile]) dungeon.tiles[art.tile].url = r.url;
   }
 }

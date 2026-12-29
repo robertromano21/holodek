@@ -40,6 +40,22 @@ test('party groups, multiple named residents and undirected questions retain the
   assert.equal(A.resolve('look at Noria', actors, names).directed, false);
 });
 
+test('an explicit spoken command without an addressee asks the nearby room for a response', () => {
+  for (const command of [
+    'Ask, "What news of Hades?"',
+    'say, "Hello! I am Mortacia. Tartarus is my domain. Tell me what has transpired in my exile."',
+    'say "Hello, can you tell me what happened here?"',
+    'ask what news there is of Hades'
+  ]) {
+    const policy = A.resolve(command, actors, ['Noria Helm', 'Erlan Vess']);
+    assert.equal(policy.directed, true, command);
+    assert.equal(policy.kind, 'room', command);
+    assert.deepEqual(policy.responders, ['Noria Helm', 'Erlan Vess'], command);
+    assert.deepEqual(A.missingResponses(policy, []), ['Noria Helm'], command);
+  }
+  assert.deepEqual(A.resolve('Ask, "Noria, what news of Hades?"', actors, names).responders, ['Noria Helm']);
+});
+
 test('an absent or inaudible named recipient never redirects the question to party companions', () => {
   assert.deepEqual(A.resolve('say to Hades, "Hello."', actors, names).responders, []);
   assert.deepEqual(A.resolve('ask Noria about Martellius', actors, names.slice(3)).responders, []);

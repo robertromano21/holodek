@@ -2,48 +2,6 @@
   "version": 1,
   "fictions": [
     {
-      "signature": "[\"children-of-the-grave\",\"the slate is fixed\",\"none\",\"none\"]",
-      "genre": "children-of-the-grave",
-      "cue": "The slate is fixed",
-      "rival": "None",
-      "scarcity": "None"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"ashwind bell frame\",\"the hush beneath the silt\",\"clear-handed labor\"]",
-      "genre": "children-of-the-grave",
-      "cue": "Ashwind Bell Frame",
-      "rival": "the Hush Beneath the Silt",
-      "scarcity": "clear-handed labor"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"the anchored gate of the anchor walk\",\"none\",\"none\"]",
-      "genre": "children-of-the-grave",
-      "cue": "The Anchored Gate of The Anchor Walk",
-      "rival": "None",
-      "scarcity": "None"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"warped-ash-column\",\"corrupted wind-hermaphroditic stone\",\"the broken column cannot anchor the warning beacon high enough\"]",
-      "genre": "children-of-the-grave",
-      "cue": "Warped-Ash-Column",
-      "rival": "corrupted wind-hermaphroditic stone",
-      "scarcity": "The broken column cannot anchor the warning beacon high enough"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"the ocular keep's breach\",\"no rival exists in this keep. the only enemies are the dust, the friction, and the silence of things left to rot. there is no named boss to fight here, only a hazard that must be fixed.\",\"a kit piece—a fractured brass lens shard found near the central column, attached to a rusted iron key at the gate hinge.\"]",
-      "genre": "children-of-the-grave",
-      "cue": "The Ocular Keep's Breach",
-      "rival": "No rival exists in this keep. The only enemies are the dust, the friction, and the silence of things left to rot. There is no named boss to fight here, only a hazard that must be fixed.",
-      "scarcity": "A kit piece—a fractured brass lens shard found near the central column, attached to a rusted iron key at the gate hinge."
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"}{\\\"cloc\\\": 1736980749839,\\\"cloc2\\\": 1737573966641}\",\"wickhaven's silence\",\"}{\\\"cloc\\\": 1736980759451,\\\"cloc2\\\": 1737573966641}\"]",
-      "genre": "children-of-the-grave",
-      "cue": "}{\"cloc\": 1736980749839,\"cloc2\": 1737573966641}",
-      "rival": "Wickhaven's Silence",
-      "scarcity": "}{\"cloc\": 1736980759451,\"cloc2\": 1737573966641}"
-    },
-    {
       "signature": "[\"children-of-the-grave\",\"the ash-shelf collapse\",\"none (the hazard must be fixed.)\",\"the obsidian grate.\"]",
       "genre": "children-of-the-grave",
       "cue": "The Ash-Shelf Collapse",
@@ -168,6 +126,48 @@
       "cue": "Ashwind Turning Frame",
       "rival": "the breath-thief in the wastes",
       "scarcity": "clear intervals"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"ashglass wind-slip record\",\"the breath-thief in the wastes\",\"clear harp notes\"]",
+      "genre": "children-of-the-grave",
+      "cue": "Ashglass Wind-Slip Record",
+      "rival": "the breath-thief in the wastes",
+      "scarcity": "clear harp notes"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"ashwind weir loss book\",\"the ash-thirst beneath the weir\",\"meltwater\"]",
+      "genre": "children-of-the-grave",
+      "cue": "Ashwind Weir Loss Book",
+      "rival": "the ash-thirst beneath the weir",
+      "scarcity": "meltwater"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the ashwind baffle\",\"the grit gust\",\"dry peat cakes\"]",
+      "genre": "children-of-the-grave",
+      "cue": "the Ashwind Baffle",
+      "rival": "the grit gust",
+      "scarcity": "dry peat cakes"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"ashwind bell frame\",\"the ash squalls\",\"safe-work intervals\"]",
+      "genre": "children-of-the-grave",
+      "cue": "Ashwind Bell Frame",
+      "rival": "the ash squalls",
+      "scarcity": "safe-work intervals"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"the watchers\",\"the shifting sand\",\"the broken tally record\"]",
+      "genre": "children-of-the-grave",
+      "cue": "the watchers",
+      "rival": "the shifting sand",
+      "scarcity": "The Broken Tally Record"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"a gathering storm\",\"not a rival\",\"the storm is already gathering, and the broken signal can no longer reach what comes next.\"]",
+      "genre": "children-of-the-grave",
+      "cue": "a gathering storm",
+      "rival": "not a rival",
+      "scarcity": "the storm is already gathering, and the broken signal can no longer reach what comes next."
     }
   ]
 }

@@ -11,7 +11,7 @@ function load(name, stubs, processFake) {
     (id => Object.hasOwn(stubs, id) ? stubs[id] : nativeRequire(id), module, module.exports, path.dirname(file), processFake);
   return module.exports;
 }
-function fixture({ remote = true, engine = false, pc = ['holodek-1:latest'], web = ['gpt-oss:20b'], dory = [], failPC = false, failWeb = false, pcClient } = {}) {
+function fixture({ remote = true, engine = false, pc = ['holodek-1:latest'], web = ['gpt-oss:20b'], dory = [], failPC = false, failWeb = false, pcClient, kvbits = false } = {}) {
   const calls = [], sdk = [], env = { HOLODEK_OLLAMA_URL: 'http://localhost:11434/v1', ...(engine ? { HOLODEK_REMOTE_ENGINE: '1' } : {}) };
   const processFake = { env, cwd: () => root };
   const pcMarker = pcClient || { source: 'pc' }, webMarker = { source: 'website' };
@@ -27,6 +27,8 @@ function fixture({ remote = true, engine = false, pc = ['holodek-1:latest'], web
   const models = load('gameModels', {
     './websiteAi': { service: () => website, modelClient: () => webMarker },
     './pcModelHost': { localOllamaURL: () => Host.localOllamaURL(env), modelClient: () => pcMarker },
+    './doryMP3Host': { installed: () => false, ensure: async () => { throw Error('Unexpected Dory start'); } },
+    './kvbitsHost': { installed: () => kvbits, ensure: async () => { throw Error('Unexpected kvbits start'); } },
     'node:fs': { readFileSync() { throw Error('No key files read in this fixture.'); } },
     openai: { OpenAI: class { constructor(options) { this.source = 'local-sdk'; this.options = options; sdk.push(this); } } }
   }, processFake);
@@ -102,6 +104,20 @@ test('cloud/website model lists cannot falsely advertise PC holodek-1; error is 
   await assert.rejects(models.select('holodek-1', 0), /PC Ollama.*No other model was substituted/);
   assert.equal(models.current().id, 'gpt-6-luna'); assert.equal(completions, 0);
   await f.models.chooseStartupDefault(models, { env: {}, log() {} }); assert.equal(models.current().id, 'gpt-6-luna');
+});
+
+test('installed kvbits models are discovered only on the PC and do not start during discovery', async () => {
+  const ids = ['dory2.0-4b-kvbits', 'qwen3.5-4b-kvbits'];
+  for (const remote of [true, false]) {
+    const f = fixture({ remote, kvbits: true });
+    assert.deepEqual((await f.probe()).filter(row => row.kvbits).map(row => row.id), ids);
+    assert.equal(f.sdk.length, 0);
+  }
+  for (const options of [{ kvbits: false }, { kvbits: true, engine: true }]) {
+    const f = fixture(options);
+    assert.deepEqual((await f.probe()).filter(row => ids.includes(row.id)), []);
+    assert.equal(f.sdk.length, 0);
+  }
 });
 
 function transportFixture(message, { remoteEngine = false } = {}) {

@@ -1,5 +1,6 @@
 'use strict';
 const { retortSchemaToJsonSchema } = require('retort-js/dist/tooling');
+const LocalGrammar = require('./localGrammar');
 
 // Retort's converter omits array cardinality. Preserve it before provider/local validation.
 function toJSON(parameters) {
@@ -55,6 +56,7 @@ function toJSON(parameters) {
   const schema = retortSchemaToJsonSchema(parameters);
   function bounds(source, target) {
     if (!source || !target || typeof source !== 'object') return;
+    LocalGrammar.carry(source, target);
     if (source.alternatives) {
       for (const key of ['type', 'properties', 'required']) delete target[key];
       target.anyOf = source.alternatives.map(toJSON);
@@ -77,16 +79,27 @@ function toJSON(parameters) {
       return;
     }
     if (!Array.isArray(source) && Object.hasOwn(source, 'type')) {
+      // Forward declared constraints that the Retort converter does not copy.
+      for (const key of ['uniqueItems', 'additionalProperties']) if (source[key] !== undefined) target[key] = source[key];
       for (const key of ['minItems', 'maxItems']) if (source[key] !== undefined) {
         if (!Number.isInteger(source[key]) || source[key] < 0) throw Error(`Invalid array ${key}.`);
         target[key] = source[key];
       }
       if (target.minItems > target.maxItems) throw Error('Array minItems exceeds maxItems.');
       source = source.type;
+      LocalGrammar.carry(source, target);
     }
     if (Array.isArray(source)) bounds(source[0], target.items);
-    else if (source && typeof source === 'object')
+    else if (source && typeof source === 'object') {
+      // Retort omits required lists on bare nested objects. Without them, strict
+      // conversion treats every nested field as optional and permits null.
+      if (target.type === 'object' && target.properties && target.required === undefined) {
+        const required = Object.entries(source).filter(([key, value]) => Object.hasOwn(target.properties, key) &&
+          !(value && typeof value === 'object' && !Array.isArray(value) && Object.hasOwn(value, 'type') && value.optional)).map(([key]) => key);
+        if (required.length) target.required = required;
+      }
       for (const [key, value] of Object.entries(source)) bounds(value, target.properties?.[key]);
+    }
   }
   bounds(parameters, schema);
   return schema;

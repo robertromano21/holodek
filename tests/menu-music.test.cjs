@@ -37,9 +37,12 @@ test('character scores are one minute and stable across sprite updates', () => {
 function responseFor(parameters) {
   const value = {};
   for (const [key, shape] of Object.entries(parameters)) if (shape.enum) value[key] = shape.enum[0];
+  const Theory = require('../retort/sidMusicTheory');
+  const compatible = parameters.progression.enum.filter(name => Theory.PROGRESSIONS[name]?.modes?.includes(value.scale));
+  value.progression = compatible[0];
+  value.contrastProgression = compatible[1] || compatible[0];
   for (const field of ['motif', 'contrast']) {
-    const rhythm = parameters[`${field}Rhythm`].enum.find(row => row.split(',').length === 6);
-    value[`${field}Rhythm`] = rhythm;
+    value[`${field}Rhythm`] = field === 'motif' ? [8, 8, 4, 8, 8, 4] : [4, 8, 8, 4, 8, 8];
     value[`${field}Contour`] = field === 'motif' ? [0, 2, 4, 3, 1, 0] : [0, -2, 1, 2, 3, 2];
   }
   value.title = 'Embers in the Hollow';

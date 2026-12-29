@@ -1226,7 +1226,7 @@ async function generateKey($, coordinates, direction) {
   let keyResult;
   try {
     keyResult = typeof StoryPrompts !== 'undefined' && (StoryPrompts.isHolodek1() || StoryPrompts.isLocalPlay?.()) ? await require('./holodekAdjudication').json($,
-      'ordinary-key', { ...parameters, name: { type: String, maxLength: 40 } }, { coordinates, direction },
+      'ordinary-key', { ...parameters, name: { type: String, minLength: 1 } }, { coordinates, direction },
       'Name one ordinary key for this engine-locked door, not a reserved quest seal; 1-4 lower-case words.') :
       await $.assistant.generation({ maxTokens: 80, parameters });
   } catch (error) {
@@ -2410,7 +2410,7 @@ async function generateMonstersBlockIsolated($, roomName, roomDescription, roomC
 
 async function generateMonsterEquipmentName($, objectType, ownerName) {
     if (typeof StoryPrompts !== 'undefined' && StoryPrompts.isHolodek1())
-        return require('./holodekRoomWork').request($, 'monster-equipment-name', { name: { type: String, minLength: 1, maxLength: 40 } },
+        return require('./holodekRoomWork').request($, 'monster-equipment-name', { name: { type: String, minLength: 1 } },
           `Name ONE ordinary portable ${objectType} for ${JSON.stringify(ownerName)}. Return only a lowercase noun phrase, no punctuation, statistics or reserved quest item.`,
           require('./holodekObjectName').validate);
     $.model = 'gpt-4.1-mini';
@@ -2656,6 +2656,7 @@ if (currentCoordinatesMatch) {
         // Explicitly ask for race and class in a format that can be easily split
         $.model = "gpt-4.1-mini";
         $.temperature = 1.0;
+        // Live room context: local transport sends this after the leading static system prefix.
         $.system`Room Name: ${roomName} Room Description: ${roomDescription}`;
         if (WorldSetting.current()) await $.assistant(require('./homebrewStoryPrompts').raceClass({ roomName, roomDescription }));
         else await $.assistant`Generate a fantasy race and class for an intelligent or unintelligent animal, monster, spirit or other NPC in ${roomName} from the underworld plane, Tartarus, a vast wasteland with a yellowish sky and vast mountains, consumed by hellish sandstorms and other winds, dark magics, ferocious monsters, dragons (celestial and otherwise) high magical beings and other entities of pure energy and form, angels, powerful demons, formatted exactly as 'Race: [race], Class: [class] and nothing else with no line breaks.'`;
@@ -2898,13 +2899,13 @@ async function generateRoomInhabitantPopulation($, roomName, roomDescription, ge
     groups: result.population.groups.map(g => ({ id: g.id, members: g.members.length })) }));
 }
 
-async function generateRoomObjects($, roomName, roomDescription) {
+async function generateRoomObjects($, roomName, roomDescription, room = {}) {
     const database = JSON.parse(sharedState.getRoomNameDatabase() || '{}');
     return require('./itemAuthoring').generate($, {
         count: Math.floor(Math.random() * 5) + 1, roomName, roomDescription, database, random: Math.random,
         world: database['0,0,0']?.setting || WorldSetting.current(),
         excluded: Object.values(database).flatMap(room => (room?.objects || []).map(item => item.name)).slice(-40),
-        purpose: 'objects in this room'
+        purpose: 'objects in this room', room
     });
 }
 
@@ -2928,8 +2929,8 @@ Ops: background(style flat|dark_radial|horizon_glow), tile_grid, column, block, 
       For this Tartarus ${isOutdoor ? 'wasteland' : 'indoor'} room: "${roomDesc}".
       Puzzle context (if any): "${puzzleDesc || 'none'}".
     
-    Design 2–4 distinct **obstacle feature tiles** that visually fit this specific room
-    (based on its imagery, mood, and motifs).
+    Design distinct **obstacle feature tiles** that visually fit this specific room
+    (based on its imagery, mood, and motifs): 2–4 tiles, or one tile for every required type when more than four are required.
     
     For each tile, decide:
     - a short semantic TYPE label such as "crystal_spire", "ash_flora",
@@ -2966,9 +2967,7 @@ Ops: background(style flat|dark_radial|horizon_glow), tile_grid, column, block, 
 
       Each PROCEDURE includes:
       - "material": one of "stone","obsidian","ash","bone","rust","crystal","marble","metal","wood"
-      - optional "primitives": "triangles,lines,rects,ellipse,arcs,blocks,archway,spire,ruin_wall,rubble,stairs,crystal_cluster,ribcage,totem"
-        (low-level shapes, comma-separated)
-    - a "program": an ordered array of drawing steps, e.g.
+      - a "program": an ordered array of drawing steps, e.g.
 
       "program": [
         { "op": "background", "style": "dark_radial" },
@@ -3003,8 +3002,8 @@ Ops: background(style flat|dark_radial|horizon_glow), tile_grid, column, block, 
     
     Output ONLY JSON of the form:
     {
-      "tiles": {
-        "tile1": {
+      "tiles": [
+        {
           "type": "crystal_spire",
           "spriteSpec": {
             "profile": "cylinder",
@@ -3034,7 +3033,6 @@ Ops: background(style flat|dark_radial|horizon_glow), tile_grid, column, block, 
             },
           "procedure": {
             "material": "crystal",
-            "primitives": "triangles,arcs",
             "program": [
               { "op": "background", "style": "dark_radial" },
               { "op": "column", "width": 0.35, "height": 0.9 },
@@ -3043,16 +3041,14 @@ Ops: background(style flat|dark_radial|horizon_glow), tile_grid, column, block, 
             ]
           }
         },
-        "tile2": { ... },
-        ...
-      }
+        { ... }
+      ]
     }
 
     Rules:
     - You MUST include tiles for these exact types if present: ${requiredTypes.length ? requiredTypes.join(', ') : 'none'}.
     - "type" is NOT chosen from a list; invent labels that match this room's description.
-    - Prefer using "program" to describe how to draw the sprite.
-    - "primitives" can be omitted; it is only a low-level hint.
+    - Use "program" to describe how to draw the sprite. Each drawing step uses only the fields listed for that operation.
     - "material" controls the color feel: "obsidian"=very dark, "ash"=dusty,
       "bone"=pale, "rust"=orange-brown, "crystal"=cool glowing, "stone"=neutral,
       "marble"=clean, "metal"=cold reflective, "wood"=warm.
@@ -3064,70 +3060,7 @@ Ops: background(style flat|dark_radial|horizon_glow), tile_grid, column, block, 
   `;
 
   const tilesResult = StoryPrompts.isHolodek1() ? await require('./holodekTiles').generate($,
-    { roomDesc, puzzleDesc, isOutdoor, requiredTypes }) : await $.assistant.generation({ maxTokens: 400,
-    parameters: {
-      tiles: {
-        type: Object,
-        properties: {
-          tile1: {
-            type: Object,
-            properties: {
-              type: { type: String }, // free-form slug
-              spriteSpec: {
-                type: Object,
-                properties: {
-                  profile: { type: String },
-                  depth: { type: Number },
-                  heightRatio: { type: Number },
-                  baseWidth: { type: Number },
-                  gridWidth: { type: Number },
-                  collisionRadius: { type: Number },
-                  detail: {
-                    type: Object,
-                    properties: {
-                      bandCount: { type: Number },
-                      grooveCount: { type: Number },
-                      grooveDepth: { type: Number },
-                      taper: { type: Number },
-                      baseHeight: { type: Number },
-                      capHeight: { type: Number },
-                      baseFlare: { type: Number },
-                      capFlare: { type: Number },
-                      wear: { type: Number },
-                      chips: { type: Number },
-                      cracks: { type: Number },
-                      noise: { type: Number },
-                      skin: { type: String },
-                      skinStrength: { type: Number },
-                      carving: { type: String },
-                      accentColor: { type: String },
-                      accentStrength: { type: Number }
-                    }
-                  }
-                }
-              },
-              procedure: {
-                type: Object,
-                properties: {
-                  material: {
-                    type: String,
-                    enum: ['stone', 'obsidian', 'ash', 'bone', 'rust', 'crystal', 'marble', 'metal', 'wood']
-                  },
-                  primitives: { type: String }, // comma-separated
-                  params: { type: Object, additionalProperties: true },
-                  program: { type: Array }      // ordered list of ops
-                }
-              }
-            }
-          },
-          tile2: { type: Object, properties: {} }, // optional, same shape
-          tile3: { type: Object, properties: {} },
-          tile4: { type: Object, properties: {} }
-        },
-        additionalProperties: false
-      }
-    }
-  });
+    { roomDesc, puzzleDesc, isOutdoor, requiredTypes }) : await require('./customTileContract').generate($, requiredTypes);
 
   const responseString = tilesResult.content || String(tilesResult.result || '');
   const firstBrace = responseString.indexOf('{');
@@ -3578,7 +3511,7 @@ async function generateDungeonBlueprint($, roomDescription, puzzleDesc, classifi
       props:[],designContract:{version:1,source:'saved-city-building-plan',added:[],rejected:[]}},generation);
   }
   const selectedBlueprintModel=typeof require==='function'?require('./gameModels')?.snapshot?.().id:null;
-  const traditionalBlueprint=selectedBlueprintModel==='qwen3.5-9b'||selectedBlueprintModel==='dory2.0-4b';
+  const traditionalBlueprint=selectedBlueprintModel==='qwen3.5-9b';
   if (!traditionalBlueprint && ((typeof StoryPrompts !== 'undefined' && (StoryPrompts.isHolodek1() || StoryPrompts.isLocalPlay?.())) ||
       (typeof require === 'function' && require('./genreAssetPolicy').catalog(sceneSpec || {}).strict))) {
     const parsed = await require('./holodekBlueprint').generate($, { roomDescription, puzzleDesc, classification, size, customTiles, generation, sceneSpec });
@@ -5342,7 +5275,7 @@ async function generateBossMonster($, updatedGameConsole, bossName) {
     else await $.assistant`Generate a fantasy race and class for a powerful boss character named ${bossName} from the underworld plane, Tartarus, a vast wasteland with a yellowish sky and vast mountains, consumed by hellish sandstorms and other winds, dark magics, ferocious monsters, dragons (celestial and otherwise), high magical beings, and other entities of pure energy and form, angels, powerful demons. Format exactly as 'Race: [race], Class: [class]' and nothing else with no line breaks.`;
     const raceClassResult = typeof StoryPrompts !== 'undefined' && StoryPrompts.isHolodek1() ? await (async () => {
       const value = await require('./holodekRoomWork').request($, 'boss-identity', {
-        race: { type: String, minLength: 1, maxLength: 70 }, className: { type: String, minLength: 1, maxLength: 70 }
+        race: { type: String, minLength: 1 }, className: { type: String, minLength: 1 }
       }, `Choose only the race and occupation/class for the existing boss ${JSON.stringify(bossName)} at level ${bossLevel}. Not a god, goddess, party member or a new boss identity. No stats, lore paragraph or events. ${StoryPrompts.settingOnce({})}`);
       return { content: `Race: ${value.race}, Class: ${value.className}` };
     })() : await $.assistant.generation({ maxTokens: 30 });
@@ -6468,7 +6401,6 @@ async function generateMissingRoomDetails($, object, construction = null) {
         console.log("Generating new room details due to missing description or incomplete exits.");
             $.model = "gpt-4.1-mini";
             $.temperature = 1.2;
-            $.user`FYI: Variability seed for this turn—infuse subtle contrast: ${diversitySeed}. Await next.`;
             StoryPrompts.appendOriginal($);
             if (StoryPrompts.isHolodek1()) await StoryPrompts.injectRecall($, { userInput: 'describe this newly entered room: look, light, sounds, smells, objects, exits', consoleText: updatedGameConsole, focus: roomName });
         
@@ -6501,16 +6433,21 @@ async function generateMissingRoomDetails($, object, construction = null) {
 Use only known facts here, not an invented list of exits. If outdoors, describe real terrain, walkable approaches and suitable dead vegetation, not only abstract metaphors. If a known route leads to an indoor building, describe that destination's exterior, forecourt and physical entrance; its other walls enclose the building, while the surrounding perimeter can be explored. If a route leads outdoors, it is a continuation through the region rather than an arbitrary indoor hall. If indoors and linked to the same complex, distinguish deeper interior passages from gateways to exterior courts or wasteland. The Ruined Temple is a large complex, not a single shed, and can have multiple entrance rooms connected by its interior. Keep each known complex's architectural identity coherent. The journey ultimately heads toward Hades and Arithus, but do not rush, teleport, complete quests, invent visible exits, or change encounter mechanics. Plan a few plausible developments ahead using existing neighbor names and quest context, leaving branches, surprises, settlements, ruins and environmental challenges imaginative and responsive to player choices. Choose what lies along the road; this is not a fixed sequence of scenes. Hints of Hades can motivate the journey without prematurely revealing the finale. These distinctions supplement the existing system prompt and never replace startup, monster, item, puzzle or quest generation.`;
     await $.assistant`Physical architecture guidance for newly described locations: describe concrete, navigable buildings, not only metaphors. Match the existing room name and biome; never replace an already described room. Use one dominant plan, with a few coherent nested structures: Roman temples, basilicas, forums, amphitheaters, theaters, chariot circuses, bathhouses, granaries/horrea, atrium houses/domus, villas, insula courtyards, aqueduct arcades or monumental arches; or motte-and-bailey, shell-keep, stone-keep or concentric castles. Indoor halls and corridors are normally roofed, with explicitly located open courtyards or ruined sections. Mention an appropriate roof where relevant: barrel/groin/ribbed/fan vault, timber or hammerbeam roof, boarded or gold-coffered ceiling, pendentive or squinch dome. Pillars support grouped buildings, not random farms. A pedimented portico may lead into a rotunda inside a larger complex. These are visual construction cues, not new inventory items, exits, characters or rules. Do not list every style; choose what serves this location's lore and physical use.`;
     if (!(typeof StoryPrompts !== 'undefined' && StoryPrompts.isHolodek1())) // holodek-1 only: the compact room work order below carries this instruction
-    await $.assistant`Generate a unique description in a single paragraph with no line breaks or using the word "you" for the ${roomName} taking into account the previous locations in the maze including whether the character was inside or outside to ensure that rooms are connected in a manner that tells the story of underworld, its characteristics and the game's lore, using the current game console as a guide, including the room's features, history and purpose in the functioning of the underworld, but don't mention any exits, portable objects or NPCs. Make up the room's purpose based on the name, its features and the history of the room while drawing upon the game's lore. To make each room and story element feel unique and captivating, draw inspiration from diverse sources like ancient myths (e.g., Greek labyrinths with psychological twists), surreal literature (e.g., infinite libraries or absurd bureaucracies), or modern fantasy (e.g., dreamlike underworlds). Avoid repeating themes from history,choose a new one: madness, rebirth, betrayal, etc. Infuse strangeness: subvert expectations (e.g., a 'wasteland' room that's a living memory palace of forgotten gods). Vary from history: Scan conversation history for last motif (e.g., 'decay' → subvert with contrast element from  ${diversitySeed}); limit repeats (e.g., 'whispers/shadows' ≤1). Merge sensory/lore into 1 flowing para—no stacking motifs. Make it thought-provoking: Tie to 1 theme (mortality/corruption/redemption) with personal stakes (e.g., [generalized: a haunting echo of lost oaths])—vary from examples, no direct repeats. Vary tone per room: One might be eerie and introspective, another chaotic and humorous. Ensure every description, quest, or interaction reveals a new lore fragment or moral dilemma, building toward the overarching Mortacia plot. Avoid repetition—make this room distinctly different from previous ones in the conversation history. Occasionally include a quote in the past tence from a sage or some other prominent figure from Danae who once wrote describing the significance, purpose or history of the room dating the text and include the book's title. STYLE — Storybook:- Occasionally adopt a fairy-tale / story lilt with light rhyme and meter. - Keep crystal clarity for actions/adjudication. Do NOT rhyme rules, coordinates, inventory, or outcomes like damage/XP. - Do not alter proper nouns, item names, stats, exits, or coordinates; never obscure actionable info with rhyme. - Rhymes can carry character flavor (friendly NPCs = playful riddles; monsters = sly or crooked half-rhymes; ancients = solemn couplets). - Cap lilt/rhymes: Use in 1 element only if seed fits; skip for auditory. - If apt, echo a regional refrain once in a while (not every turn). - Motif cap: Replace repeats with seed alternatives.`;
+    await $.assistant`Generate a unique description without using the word "you" for the ${roomName} taking into account the previous locations in the maze including whether the character was inside or outside to ensure that rooms are connected in a manner that tells the story of underworld, its characteristics and the game's lore, using the current game console as a guide, including the room's features, history and purpose in the functioning of the underworld, but don't mention any exits, portable objects or NPCs. Make up the room's purpose based on the name, its features and the history of the room while drawing upon the game's lore. To make each room and story element feel unique and captivating, draw inspiration from diverse sources like ancient myths (e.g., Greek labyrinths with psychological twists), surreal literature (e.g., infinite libraries or absurd bureaucracies), or modern fantasy (e.g., dreamlike underworlds). Avoid repeating themes from history,choose a new one: madness, rebirth, betrayal, etc. Infuse strangeness: subvert expectations (e.g., a 'wasteland' room that's a living memory palace of forgotten gods). Vary from history: Scan conversation history for last motif (e.g., 'decay' → subvert with contrast element from  ${diversitySeed}); limit repeats (e.g., 'whispers/shadows' ≤1). Connect sensory details to the history or purpose of the room—no stacking motifs. Make it thought-provoking: Tie to 1 theme (mortality/corruption/redemption) with personal stakes (e.g., [generalized: a haunting echo of lost oaths])—vary from examples, no direct repeats. Vary tone per room: One might be eerie and introspective, another chaotic and humorous. Ensure every description, quest, or interaction reveals a new lore fragment or moral dilemma, building toward the overarching Mortacia plot. Avoid repetition—make this room distinctly different from previous ones in the conversation history. Occasionally include a quote in the past tence from a sage or some other prominent figure from Danae who once wrote describing the significance, purpose or history of the room dating the text and include the book's title. STYLE — Storybook:- Occasionally adopt a fairy-tale / story lilt with light rhyme and meter. - Keep crystal clarity for actions/adjudication. Do NOT rhyme rules, coordinates, inventory, or outcomes like damage/XP. - Do not alter proper nouns, item names, stats, exits, or coordinates; never obscure actionable info with rhyme. - Rhymes can carry character flavor (friendly NPCs = playful riddles; monsters = sly or crooked half-rhymes; ancients = solemn couplets). - Cap lilt/rhymes: Use in 1 element only if seed fits; skip for auditory. - If apt, echo a regional refrain once in a while (not every turn). - Motif cap: Replace repeats with seed alternatives.`;
     if (coordKey === startKey && !currentRoomData.cityFloorContext) await $.assistant`[START-ROOM] Ruined Temple Entrance at 0,0,0 is an INDOOR temple chamber with a roof, walls and interior floor. Describe the party inside it. Tartarus's dunes and yellow sky are beyond the outdoor exit, not the ground or open sky of this chamber. This fixed physical rule overrides environmental poetry and variability hints. [/START-ROOM]`;
     }
+    $.user`FYI: Variability seed for this turn—infuse subtle contrast: ${diversitySeed}. Await next.`;
     // A matching background description is consumed once; mechanics and population still run here.
     const pregeneratedDescription = AdjacentRooms.take(coordKey, roomName, sharedState.getDungeonRunId?.() || '', currentRoomData);
     if (pregeneratedDescription) roomDescription = pregeneratedDescription;
     else roomDescription = await RoomDescription.generate($, { name: roomName, coordinates: coordKey,
       classification: currentRoomData.classification, room: currentRoomData, worldContext,
       physicalGuidance: [floorGuidance, villageGuidance, cityGuidance, planarGuidance].filter(Boolean) });
-    updatedGameConsole = updatedGameConsole.replace(/Room Description: .*/, `Room Description: ${roomDescription}`);
+    // The console protocol reads one line per field. Keep the authored paragraphs in the room record for display.
+    if (roomDescription.includes('\n\n')) currentRoomData.descriptionProse = roomDescription;
+    else delete currentRoomData.descriptionProse;
+    roomDescription = RoomDescription.consoleLine(roomDescription);
+    updatedGameConsole = updatedGameConsole.replace(/Room Description: .*/, () => `Room Description: ${roomDescription}`);
     roomDescriptionGenerated = true;
 
     // NOW (and only now): decide palette from DESCRIPTION for the CURRENT room
@@ -6520,7 +6457,7 @@ Use only known facts here, not an invented list of exits. If outdoors, describe 
     const shouldGenerateObjects = Math.random() < 1.00;
     let objects = [];
     if (shouldGenerateObjects) {
-      objects = await $.run($ => generateRoomObjects($, roomName, roomDescription));
+      objects = await $.run($ => generateRoomObjects($, roomName, roomDescription, currentRoomData));
       let objectsInRoomArr = [];
       let objectMetadata = [];
       for (const object of objects) {
@@ -7761,7 +7698,7 @@ Use the existing quest and characters for context. Do not place it inside the bo
       if (elType === 'object') {
         let objDb = (room.objects || []).find(object => !isReservedBossKeyName(roomNameDatabasePlain, object?.name)) || null;
         if (!objDb) {
-          const objs = await generateRoomObjects($, room.name || 'Room', room.description || 'A room');
+          const objs = await generateRoomObjects($, room.name || 'Room', room.description || 'A room', room);
           if (objs && objs.length) {
             objDb = toDbObject(objs[0], objs[0]?.type);
             objDb = await ensureObjectHasModifiers($, objDb);
@@ -11290,7 +11227,7 @@ if (typeof currentRoomData.trapTriggered !== "boolean") {
     numberOfObjects = Math.max(0, Math.min(5, numberOfObjects));
     for (let i = 0; i < numberOfObjects; i++) {
       await $.user`Generate a name for a portable object suitable for a fantasy roleplaying game, as described in the outcomes of actions. Respond with ONLY the JSON object in the format: {"name": "X"} where X is the lowercased object name (single-line text without punctuation, fitting the game's narrative). No explanations, comments, or text before or after the JSON.`;
-      const nameResponse = localEffects ? await effectLink('discovery-name', { name: { type: String, maxLength: 40 } },
+      const nameResponse = localEffects ? await effectLink('discovery-name', { name: { type: String, minLength: 1 } },
         'Name only one newly discovered portable object, 1-4 lower-case words, no narration or reserved quest item.') : await $.assistant.generation({ maxTokens: 30 });
       const nameStr = nameResponse.content || String(nameResponse.result || "");
       let objectName = "unknown object";
@@ -11330,7 +11267,7 @@ if (typeof currentRoomData.trapTriggered !== "boolean") {
   // ---------- exit generation ----------
   if (exitToBeDiscovered) {
     await $.user`Generate a unique room name for a room connected to "${roomName}", considering the conversation history, current location, coordinates in the game console, previous locations in the maze, and the game's lore. Respond with ONLY {"name":"X"} where X is lowercased, single-line, no punctuation.`;
-    const roomNameResponse = localEffects ? await effectLink('discovery-room-name', { name: { type: String, maxLength: 70 } },
+    const roomNameResponse = localEffects ? await effectLink('discovery-room-name', { name: { type: String, minLength: 1 } },
       'Name only the engine-approved newly discovered connected location, no description.') : await $.assistant.generation({ maxTokens: 40 });
     const rnStr = roomNameResponse.content || String(roomNameResponse.result || "");
     let newRoomName = "unknown chamber";
@@ -12353,6 +12290,8 @@ async function logThreadMessages() {
     const database = JSON.parse(roomNameDatabaseString || '{}'), target = database[job.key];
     const buildBase = job.baseRooms || JSON.parse(JSON.stringify(database));
     if (!target || target.name !== job.name || sharedState.getDungeonRunId() !== job.runId) throw Error('Stale room work order.');
+    const resumeStage = buildStage === 'all' && job.resumeStage && target.preparedBuild?.id === job.id &&
+      target.preparedBuild?.stage === job.resumeStage ? job.resumeStage : null;
     require('./roomBuildTopology').prepare(database, job.key, { seed: job.runId,
       protectedKeys: new Set([...(job.assignment?.assignments || []).filter(other => other.owner !== job.id).map(other => other.destination),
         ...(job.assignment?.reservations || []).filter(other => other.id !== job.id).map(other => other.key)]) });
@@ -12377,16 +12316,16 @@ async function logThreadMessages() {
     return runtime.run(runtime.retort(async $ => {
       StoryPrompts.appendOriginal($);
       await $.user`Background construction work order for ${job.name} at ${job.key}. Author this registered room only, using the supplied adventure, regional and quest context. The PC game server alone owns live state, assignments and commits. Other assigned destinations and visited rooms are read-only context; shared topology is a proposal for the PC. Other assignments: ${(job.assignment?.assignments || []).filter(other => other.owner !== job.id && !['complete', 'failed', 'discarded', 'cancelled'].includes(other.phase)).map(other => other.destination).join(', ') || 'none'}. Do not simulate a player turn, advance a quest or make a character act.${job.assignment?.livingRegion ? '\nLiving-region obligations for this room (engine-reserved and checked when the room is returned; keep these exits, this identity and these places, and author the scenery, people and story around them): ' + JSON.stringify(job.assignment.livingRegion) : ''}\n${updatedGameConsole}`;
-      if (buildStage === 'all' || buildStage === 'population') await $.run(agent => generateMissingRoomDetails(agent, null, job));
+      if (buildStage === 'population' || buildStage === 'all' && !resumeStage) await $.run(agent => generateMissingRoomDetails(agent, null, job));
       const populated = JSON.parse(sharedState.getRoomNameDatabase() || '{}');
       populated[job.key].description = updatedGameConsole.match(/^Room Description:[ \t]*(.*)$/m)?.[1] || '';
       populated[job.key].puzzleDescription = updatedGameConsole.match(/^Puzzle in Room:[ \t]*(.*)$/m)?.[1] || 'None';
       populated[job.key].puzzleSolution = updatedGameConsole.match(/^Puzzle Solution:[ \t]*(.*)$/m)?.[1] || 'None';
       sharedState.setRoomNameDatabase(JSON.stringify(populated)); roomNameDatabaseString = sharedState.getRoomNameDatabase();
       if (buildStage === 'population') return checkpoint('population');
-      if (buildStage === 'all') checkpoint('population');
+      if (buildStage === 'all' && !resumeStage) checkpoint('population');
       const description = Build.description(populated[job.key]);
-      if (buildStage === 'all' || buildStage === 'geometry') {
+      if (buildStage === 'geometry' || buildStage === 'all' && (!resumeStage || resumeStage === 'population')) {
       await buildGeneratedRoom($, description, updatedGameConsole.match(/^Puzzle in Room:[ \t]*(.*)$/m)?.[1] || 'None', false, {});
       const dungeon = sharedState.getRoomDungeonForSimulation(job.coords);
       const population = populationService.prepare(updatedGameConsole, dungeon);
@@ -12395,7 +12334,7 @@ async function logThreadMessages() {
       checkpoint('geometry');
       if (buildStage === 'geometry') return;
       }
-      if (buildStage === 'all' || buildStage === 'music') {
+      if (buildStage === 'music' || buildStage === 'all' && resumeStage !== 'music') {
       await $.run(agent => getOrGenerateRoomMusic(agent, job.coords, description, []));
       checkpoint('music');
       if (buildStage === 'music') return;
@@ -12435,15 +12374,8 @@ async function logThreadMessages() {
             // a full character (with chosen sprite) was set via setCurrentPC. Inject the selection fact here
             // (in the *same* retort session that will generate the first room response) so the model knows
             // to start directly in the Ruined Temple Entrance and does *not* re-offer the 1/2/3 start menu.
-            const preSelected = sharedState.getCurrentPC && sharedState.getCurrentPC();
-            if (preSelected && (preSelected.Name || preSelected.name)) {
-              const slimForLLM = { ...preSelected };
-              if (slimForLLM.sprite && slimForLLM.sprite.dataUrl) {
-                slimForLLM.sprite = { hasCustomSprite: true, spec: slimForLLM.sprite.spec || null };
-              }
-              await $.assistant`The player has selected and confirmed their starting character: ${JSON.stringify(slimForLLM)}. Begin the game in the Ruined Temple Entrance with this exact character. Do not re-offer the start menu.`;
-            }
 
+            const coreMessageStart = Array.isArray($.messages) ? $.messages.length : -1;
             if (typeof WorldSetting !== 'undefined' && WorldSetting.current()) StoryPrompts.appendOriginal($);
             else if (typeof StoryPrompts !== 'undefined' && StoryPrompts.isHolodek1()) $.user`${StoryPrompts.SHORT_GM}${StoryPrompts.settingOnce($)}`; // holodek-1 only: compact rules instead of the inline 12.5k-token lore copy
             else $.user`Instructions for the Grave Master:
@@ -12513,6 +12445,21 @@ Game Mechanics and Progression
 Narrative Guidelines
 
 Backend Integration: Programmatic vs. Narrative Handling`;
+
+            await require('./coreNarrativeContext').bind($, sharedState, coreMessageStart);
+            // RAM-KV turn archive: register static prefix
+            if (typeof process !== 'undefined' && process.env?.HOLODEK_RAMKV_URL) {
+              require('./ramkvWarehouse').defaultWarehouse.scheduleTurnArchive($, sharedState);
+            }
+            // End RAM-KV prefix registration
+            const preSelected = sharedState.getCurrentPC && sharedState.getCurrentPC();
+            if (preSelected && (preSelected.Name || preSelected.name)) {
+              const slimForLLM = { ...preSelected };
+              if (slimForLLM.sprite && slimForLLM.sprite.dataUrl) {
+                slimForLLM.sprite = { hasCustomSprite: true, spec: slimForLLM.sprite.spec || null };
+              }
+              await $.assistant`The player has selected and confirmed their starting character: ${JSON.stringify(slimForLLM)}. Begin the game in the Ruined Temple Entrance with this exact character. Do not re-offer the start menu.`;
+            }
       /*  const thread = await createThread();
         // Debugging: Check if the thread is properly created
         console.log("Thread object:", thread);*/
@@ -12789,6 +12736,7 @@ Backend Integration: Programmatic vs. Narrative Handling`;
         // Iterate through each dialogue part
         
 console.log("personalNarrative:", personalNarrative);
+const liveTurnMessageStart = Array.isArray($.messages) ? $.messages.length : -1;
     for (let part of dialogueParts) {
       console.log("Processing part:", part); // Debugging log
       // Check if the part starts with user or assistant prompt correctly formatted
@@ -12822,7 +12770,7 @@ console.log("personalNarrative:", personalNarrative);
     roomDescription = updatedGameConsole.match(/Room Description: ([^\n]+)/)?.[1]?.trim() || '';
 if (userInput && userInput.trim() !== '') {
    $.user`${userInput}`;
-   if (typeof DialogueAudience !== 'undefined') $.user(DialogueAudience.commandPrompt(userInput));
+   if (typeof DialogueAudience !== 'undefined') $.user(DialogueAudience.commandPrompt(userInput, { cotg: StoryPrompts.cotgPlay() }));
 } else if (isAutoSimAdvance && !isFirstTurn && !enteringRoom) {
     // For the 45s periodic simulation loop (auto advance with blank input), make it occur in the
     // main conversation line using the most recent conversation history (passed via liveWorldState.currentConversation
@@ -13096,8 +13044,10 @@ const monstersState2 = monstersStateMatch2 ? monstersStateMatch2[1].trim() : '';
   $.model = "gpt-4.1-mini";
   //$.temperature = 1.0;
   const diversitySeed = ['vitality_contrast', 'auditory_twist', 'conversational_detail'][Math.floor(Math.random() * 3)];
+  const staticTurnMessages = [];
+  const hintMessageStart = Array.isArray($.messages) ? $.messages.length : -1;
   await $.user(LivingEnvironments.HINT_POLICY);
-  $.user`FYI: Variability seed for this turn—infuse subtle contrast: ${diversitySeed}. Await next.`;
+  if (hintMessageStart >= 0) staticTurnMessages.push(...$.messages.slice(hintMessageStart));
 
   // --- Feed FYI state every turn ---
   if (activeTask) {
@@ -13107,8 +13057,17 @@ const monstersState2 = monstersStateMatch2 ? monstersStateMatch2[1].trim() : '';
     $.user`FYI: Quest update. Store this information and await the next prompt. ${questUpdate}`
   }
   
+const storyMessageStart = Array.isArray($.messages) ? $.messages.length : -1;
 StoryPrompts.appendStory($, { roomName, activeTask, questUpdate, currentSituation, questJustSeeded,
   updatedGameConsole, sharedState, parseNpcPartyNamesFromConsole });
+// Intermediate adjudication has finished. Put the static story rules before this turn's live context.
+if (liveTurnMessageStart >= 0 && storyMessageStart >= liveTurnMessageStart && Array.isArray($.messages)) {
+  staticTurnMessages.push(...$.messages.slice(storyMessageStart));
+  const staticSet = new Set(staticTurnMessages);
+  const liveMessages = $.messages.slice(liveTurnMessageStart).filter(message => !staticSet.has(message));
+  $.messages.splice(liveTurnMessageStart, $.messages.length - liveTurnMessageStart, ...staticTurnMessages, ...liveMessages);
+}
+$.user`FYI: Variability seed for this turn—infuse subtle contrast: ${diversitySeed}. Await next.`;
 if (StoryPrompts.isHolodek1()) await StoryPrompts.injectRecall($, { userInput, consoleText: updatedGameConsole, task: activeTask });
 console.log('Starting final Retort-JS execution...');
 // Provide character positions context (from live client world state) so periodic simulation
@@ -13288,6 +13247,54 @@ After the prose append [[CHARACTER_DIALOGUE]] {"spoken":[{"speaker":"exact nearb
       console.warn("holodek-1 memory retrieval skipped:", err.message);
     }
   }
+  // Local Qwen/Dory structured long-tail assembly + RAM-KV warehouse high-value block pin
+  if (!isHolodek1 && typeof StoryPrompts !== 'undefined' && StoryPrompts.isLocalPlay?.()) {
+    try {
+      const MicroscopeAssembly = require('./microscopeAssembly');
+      if (MicroscopeAssembly.isAssemblyInjectionEnabled({ isLocal: true })) {
+        const recall = typeof CampaignMemory !== 'undefined'
+          ? CampaignMemory.context(sharedState, userInput || '', typeof updatedGameConsole === 'string' ? updatedGameConsole : '', sharedState.getActiveTask?.())
+          : {};
+        const asm = MicroscopeAssembly.buildFromHolodekState(sharedState, {
+          consoleText: typeof updatedGameConsole === 'string' ? updatedGameConsole : '',
+          userInput: typeof userInput === 'string' ? userInput : '',
+          geoKey,
+          quest: sharedState.getCurrentQuest?.(),
+          activeTask,
+          questUpdate,
+          localFavors: residentFavorContext,
+          characters: describeCharacters(dialogueRoster, population),
+          recall,
+        }, { packAssembly: false });
+        const { unpackMemoryText } = require('./memoryUnpack');
+        const semanticCandidates = (recall?.evidence || []).map((ev, idx) => ({
+          id: ev.id || ('recall:' + idx), kind: ev.kind || 'memory', speaker: unpackMemoryText(ev.speaker || ''),
+          roomName: unpackMemoryText(ev.roomName || ''), turn: ev.turn ?? 0, text: unpackMemoryText(ev.text || '')
+        }));
+        const rankedTail = await MicroscopeAssembly.selectRankedLongTail(
+          { roomName: asm?.pinTargets?.currentRoomName || '', playerInput: typeof userInput === 'string' ? userInput : '' },
+          semanticCandidates, { topK: 5, maxInjectTokens: 384, deferPacking: true }
+        );
+        if (asm?.text && asm.keptCold > 0) {
+          let assemblyInjection;
+          if (MicroscopeAssembly.isPackingEnabled()) {
+            assemblyInjection = MicroscopeAssembly.prepareLiveAssemblyInjection(asm, rankedTail).text;
+          } else {
+            const rankedBlock = rankedTail?.assemblyLines?.length ? '\n' + rankedTail.assemblyLines.join('\n') : '';
+            assemblyInjection = asm.text + rankedBlock;
+          }
+          retrievedContext += '\n\n=== MICROSCOPE ASSEMBLY v1 (LONG-TAIL MEMORY) ===\n' + assemblyInjection + '\n=== END ASSEMBLY ===\n';
+        }
+        if (asm?.pinTargets && process.env.HOLODEK_RAMKV_ENABLED !== '0') {
+          const wh = require('./ramkvWarehouse').defaultWarehouse;
+          wh.pinHighValueBlocks(asm.pinTargets).catch(() => {});
+          wh.rankAndPinSemanticHits({ roomName: asm.pinTargets.currentRoomName || '', playerInput: typeof userInput === 'string' ? userInput : '' }, { topK: 5 }).catch(() => {});
+        }
+      }
+    } catch (err) {
+      console.warn('[MicroscopeAssembly] skipped:', err.message);
+    }
+  }
   await $.user`${retrievedContext}FINAL STORY RESPONSE: Follow the full Integrate and interactive-fiction action/dialogue instructions above. Write the player-facing narrative FIRST, then append the CHARACTER_DIALOGUE metadata. Cache planning is secondary and must not replace the story. ${initialArrival ? 'This is the full opening scene: develop the established TURN 0 premise and the call to adventure without deciding actions for the PC.' : enteringRoom ? 'This is a full room-entry story continuation, not another static room or puzzle description.' : 'Resolve the latest player input and continue the scene; a genuine automatic idle tick keeps its requested short format.'} If no characters are permitted to speak, still narrate an appropriate environmental or story development without inventing dialogue, discoveries or completed actions. Preserve player agency, current mechanics, exact names and the nearby-speaker limits. Return actual prose before metadata, not a metadata-only answer.`;
   // Social mechanics are model-independent; all live resident replies use the same enum contract.
   const socialInteractions = typeof ResidentFavors !== 'undefined' && !enteringRoom && userInput?.trim() && !isAutoSimAdvance ?
@@ -13309,7 +13316,7 @@ After the prose append [[CHARACTER_DIALOGUE]] {"spoken":[{"speaker":"exact nearb
     premise: initialArrival ? { pc: Inhabitants.parseSheets(updatedGameConsole, 'PC').map(actor => ({ name: actor.name,
       race: actor.race, className: actor.className, background: actor.originProfile })),
       arrival: WorldSetting.isCotGPlay() ? 'Newly dead souls awaken without knowledge of their companions; an established divine visitor retains her own prior identity.' : WorldSetting.creationPrompt() } : null
-  }) : await $.assistant.generation({maxTokens:Math.min(6000,autoMax+replyNames.length*160+400)});
+  }) : await $.assistant.generation({maxTokens:Math.min(6000,autoMax+replyNames.length*160+400),coreNarrative:true});
   if(result.socialResults?.length) {
     require('./economy').refresh(sharedState);updatedGameConsole=sharedState.getUpdatedGameConsole();
     dialogueRoster.splice(0,dialogueRoster.length,...JSON.parse(sharedState.getCombatCharactersString() || '[]'));
@@ -13360,6 +13367,10 @@ if (population && responseAudience?.directed) {
 } else if (population) delete population.dialogueFocus;
 Inhabitants.applyReplies(population,spoken.replies,dialogueRoster,{exchanges:spoken.exchanges});
 Inhabitants.noteSpoken(population,spoken.dialogue,enteringRoom || playerConversation);
+if (population && (enteringRoom || initialArrival)) {
+  const encounteredActors = dialogueRoster.filter(a => a.type !== 'pc' && Inhabitants.canAct(a) && Inhabitants.hasEncountered(a, population));
+  if (encounteredActors.length && Inhabitants.dialogueRefreshDelay(population, encounteredActors) === 0) population.dialogueResumePending = true;
+}
 
 // Include musicArrangement here
 if (userInput.toLowerCase().includes("attack") && monstersInRoom && monstersInRoom.toLowerCase() !== 'none') {
@@ -13441,6 +13452,19 @@ try {
 } catch (e) {
   console.warn('[QuestDBG] logging failed:', e);
 }
+// RAM-KV turn archive: append completed turn
+if (typeof process !== 'undefined' && process.env?.HOLODEK_RAMKV_URL) {
+  const archiveConsole = String(updatedGameConsole || '');
+  const archiveRoom = archiveConsole.match(/^Room Name:[ \t]*([^\r\n]*)/m);
+  require('./ramkvWarehouse').defaultWarehouse.scheduleTurnArchive($, sharedState, {
+    userInput: typeof userInput === 'string' ? userInput : '',
+    content: returnObj.content,
+    roomKey: geoKey,
+    roomName: archiveRoom ? archiveRoom[1].trim() : '',
+    speakers: (spoken.dialogue || []).map(row => row.speaker),
+  });
+}
+// End RAM-KV completed turn
 return returnObj;
 } catch (err) {
   console.error('Error in final Retort-JS execution or response compilation:', err);
@@ -13493,8 +13517,7 @@ weapon: sword_broad scythe_long staff_crook dagger axe mace spear wand bow
 accessory: flowing_cape skeletal_wings none
 pose: idle_stand_male striding_walk_male attack_thrust_male idle_stand_female striding_elegant_female cast_spell_female
 Design numbers are integers; vary each by up to 2.`;
-      const reply = await $.assistant.generation({ maxTokens: 600 });
-      const parsed = extractAndParseJson((reply && reply.content) ? reply.content : '');
+      const parsed = await require('./characterSpriteContract').generate($, { compact: true });
       const base = SpriteDefaults.createCharacterSpriteSpec(baseCharacter);
       return { ...base, ...parsed, palette: { ...base.palette, ...(parsed.palette || {}) }, parts: { ...base.parts, ...(parsed.parts || {}) },
         design: { ...base.design, ...(parsed.design || {}) } };
@@ -13698,13 +13721,8 @@ Respond ONLY with the raw JSON object. No grid, no ascii, no freeform procedure.
     // CRITICAL FIX: We must solicit an *assistant* generation to actually invoke the LLM API and get a reply.
     // Awaiting $.user only "sends" our prompt (the log you see) and returns the user message itself.
     // Using $.assistant.generation() is what triggers the real API call and populates the reply.
-    const reply = await $.assistant.generation({ maxTokens: 600 });
-    const raw = (reply && reply.content) ? reply.content : '';
-
-    console.log('[SpriteArtist] Received reply from LLM, raw length:', raw ? raw.length : 0);
-
-    // Robust extraction + repair for LLM JSON output (very common for artistic prompts)
-    const spriteSpec = extractAndParseJson(raw);
+    const spriteSpec = await require('./characterSpriteContract').generate($);
+    console.log('[SpriteArtist] Received structured sprite specification from LLM.');
     return spriteSpec;
   }));
 }
@@ -13781,13 +13799,20 @@ async function runNpcAutonomyTick(isCurrent = () => true) {
   const context = describeCharacters(roster.filter(a=>a.type==='npc'||population.actors[a.name]?.status==='present'),population);
   if (!context.length) return { dialogue: [], summary: '' };
   const nearby = Inhabitants.perceive(dungeon,roster,population).conversational.filter(a => Inhabitants.hasEncountered(a, population)).map(a=>a.name);
+  const needsDialogueSeed = Inhabitants.dialogueRefreshDelay(population, roster.filter(actor => nearby.includes(actor.name))) === 0;
   if (Date.now()-refreshAtStart < Inhabitants.DIALOGUE_REFRESH_MS &&
-      !(population.dialogueResumePending && Inhabitants.dialogueRefreshDelay(population, roster.filter(actor => nearby.includes(actor.name))) === 0))
+      !((population.dialogueResumePending || !refreshAtStart || Date.now()-refreshAtStart >= 15000) && needsDialogueSeed))
     return {dialogue:[],summary:'',cached:true};
   const recollections = DialogueMemory.memoryContext(sharedState,[...nearby,...context.map(a=>a.name)],population,2400);
   const personalMemories = typeof CampaignMemory !== 'undefined' ? CampaignMemory.dialogueContext(sharedState, context,
     `${live.currentConversation || ''} ${sharedState.getCurrentQuest() || ''}`) : [];
   const journey = typeof JourneyMemory !== 'undefined' ? JourneyMemory.progressSynopsis(sharedState) : population.journey;
+  const activeTask = sharedState.getActiveTask?.();
+  const ambientContext = {
+    history: sharedState.getPersonalNarrative?.() || '',
+    console: Inhabitants.perceivedConsole(consoleAtStart, nearby).replace(/^Puzzle Solution:[^\r\n]*(?:\r?\n|$)/gm, ''),
+    task: activeTask ? { type: activeTask.type, description: activeTask.desc, status: activeTask.status } : null
+  };
   let parsed;
   try {
     parsed = await run(retort(agent=>generateCharacterDialogue(agent,{characters:context,recollections,
@@ -13795,7 +13820,7 @@ async function runNpcAutonomyTick(isCurrent = () => true) {
       factionMemory: typeof FactionMemory !== 'undefined' && sharedState.getRoomNameDatabase ? FactionMemory.describe(JSON.parse(sharedState.getRoomNameDatabase()||'{}')) : '',
       roomDescription:consoleAtStart.match(/^Room Description:\s*(.*)$/m)?.[1],quest:sharedState.getCurrentQuest(),
       journey,
-      conversation:live.currentConversation})));
+      conversation:live.currentConversation, ambientContext})));
   } catch (error) { console.warn('[RoomAutonomy]', error.message); return { dialogue: [], summary: '' }; }
   const current = sharedState.getLastCoords();
   if (!isCurrent() || sharedState.getGamePaused() || sharedState.getDungeonRunId() !== runId || `${current.x},${current.y},${current.z}` !== geoKey ||
@@ -13928,9 +13953,8 @@ async function generateFullCharacterWithRetortSprite(baseCharacter) {
   try {
     spriteSpec = await generateCharacterSpriteSpecWithRetort(baseCharacter);
   } catch (e) {
-    console.warn('[CharacterGen] Retort spriteSpec generation failed, falling back to deterministic spec:', e.message);
-    const { createCharacterSpriteSpec } = require('../assets/renderCharacterSprite.js');
-    spriteSpec = createCharacterSpriteSpec(baseCharacter);
+    console.error('[CharacterGen] Retort spriteSpec generation failed:', e.message);
+    throw e;
   }
 
   const dataUrl = generateCharacterSprite(baseCharacter, spriteSpec);

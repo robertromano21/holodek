@@ -87,7 +87,9 @@ test('every configured model sends the isolated world prompt at the actual compl
       let wire;
       const client = { chat: { completions: { create: async body => {
         wire = body;
-        return { choices: [{ finish_reason: 'stop', message: { content: 'The signal panel is steady.' } }] };
+        const answer = 'The signal panel is steady.';
+        const content = row.microscopeVersion === 3 ? require('../retort/microscopePacker').packV3(answer, { side: 'output' }).packed : answer;
+        return { choices: [{ finish_reason: 'stop', message: { content } }] };
       } } } };
       const service = Models.createModelService({ initial: row.id, clientFor: () => client });
       const models = { ...service, getLocalClient: () => client, getXaiClient: () => client, getGroqClient: () => client };
@@ -96,8 +98,13 @@ test('every configured model sends the isolated world prompt at the actual compl
         { role: 'user', content: Journey.progressPrompt(state) },
         ...capture($ => Prompts.appendStory($, { roomName: 'Docking Ring' }))
       ] }, { models, timeoutMs: 1000 });
-      assert.ok(wire, row.id); assert.doesNotMatch(JSON.stringify(wire.messages), foreign, row.id);
-      assert.match(JSON.stringify(wire.messages), /Tidemark Observatory/, row.id);
+      assert.ok(wire, row.id);
+      const inspected = row.microscopeVersion === 3 ? wire.messages.map(m => ({ ...m,
+        content: typeof m.content === 'string' ? require('../retort/microscopePacker').unpack(m.content) :
+          Array.isArray(m.content) ? m.content.map(p => p.type === 'text' ? { ...p, text: require('../retort/microscopePacker').unpack(p.text) } : p) : m.content
+      })) : wire.messages;
+      assert.doesNotMatch(JSON.stringify(inspected), foreign, row.id);
+      assert.match(JSON.stringify(inspected), /Tidemark Observatory/, row.id);
     }
   } finally { Setting.setActive(null); }
 });

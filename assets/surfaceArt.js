@@ -282,7 +282,7 @@
           c.fillStyle=light;c.fillRect(7.4+j*4.5+x*.5,43.4+row*7+y*.5,.4,.4);
         }}));
       }
-    }else if(art.text){
+    }else if(art.text&&art.kind!=='mosaic'&&art.kind!=='fresco'){
       c.fillStyle=light;c.font='4px Georgia';const lines=[];let line='';
       for(const word of art.text.split(/\s+/)){if((line+' '+word).length>40){lines.push(line);line=word;}else line+=(line?' ':'')+word;}if(line)lines.push(line);
       lines.slice(0,4).forEach((text,i)=>c.fillText(text,7,49+i*4,82));

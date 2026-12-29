@@ -2,12 +2,13 @@
 const Q = require('./questProgress');
 const Factions = require('./factionMemory');
 const ResidentFavors = require('./residentFavors');
+const { stageReadableName } = require('./readableActions');
 const Scenes = () => require('./questScenes');
 function factsFor(task, database, history) {
   return history.flatMap(h => {
     const stage=task.story?.stages?.find(s=>s.id===h.from);if(!stage)return [];
     const document=stage.kind==='read'&&[...(database[stage.roomKey]?.inscriptions||[]),...(database[stage.roomKey]?.readables||[])].find(d=>d.id===stage.readableId);
-    return [{title:stage.kind==='read'?'Read: '+stage.name:stage.id,
+    return [{title:stage.kind==='read'?'Read: '+stageReadableName(database,stage):stage.id,
       text:stage.kind==='read'?document?.chapters?.[0]?.text||stage.text:h.evidence?.action==='recruit'?stage.actor+' joined for the escort.':
         stage.kind==='encounter'?'Verified encounter resolved: '+stage.targets.join(', '):stage.kind==='escort'?
           h.evidence.source==='engine-escort-arrival-v1'?stage.actor+' arrived alive.':'The escort could not be completed; recover the prison testimony.':
@@ -27,14 +28,14 @@ function archive(database, task) {
       'Rescued and escorted alive':'Recovered prison testimony; rescue not completed'):null });
   if (records.length > 64) records.shift();
 }
-function stageAction(stage,spoken=false) {
-  return stage?.kind === 'read' ? `Read "${stage.name}"` :
+function stageAction(stage,database,spoken=false) {
+  return stage?.kind === 'read' ? `Read "${stageReadableName(database,stage)}"` :
     stage?.kind === 'encounter' ? `Defeat or recruit ${(stage.targets || []).join(' and ')}` :
     stage?.kind === 'escort' ? `Escort ${stage.actor} alive` :
     stage?.kind === 'objective' ? stage.text :
     stage?.kind === 'complete' ? 'Resolve the story' :
     spoken && stage?.actor ? `${stage.id==='resolution'?'Choose the conclusion':'Choose how to respond'} with ${stage.actor}` :
-    stage?.actor ? `Speak with ${stage.actor}` : stage?.name ? `Read "${stage.name}"` : null;
+    stage?.actor ? `Speak with ${stage.actor}` : stage?.name ? `Read "${stageReadableName(database,stage)}"` : null;
 }
 function project(state) {
   const database = JSON.parse(state.getRoomNameDatabase() || '{}'), tasks = state.getCurrentTasks?.() || [], index = state.getCurrentTaskIndex?.() || 0;
@@ -61,11 +62,11 @@ function project(state) {
     pendingNextStep: index > 0 && index < 3 && !state.getQuestSeeded?.() && tasks[index-1]?.status === 'Completed',
     objective: task ? { title: task.story?.title || task.type, description: task.desc, requirements: Q.describeQuestRequirements(task, database),
       status: task.status || 'Pending', verified: task.progress?.satisfied || 0,
-      nextAction: stageAction(stage,record?.contactConversation?.stageId===stage?.id), room: stage?.roomKey ? database[stage.roomKey]?.name || null : null,
+      nextAction: stageAction(stage,database,record?.contactConversation?.stageId===stage?.id), room: stage?.roomKey ? database[stage.roomKey]?.name || null : null,
       roomKey: stage?.roomKey || null } : null,
     route: known ? (task.story?.stages || []).filter(s => s.kind !== 'complete').map(s => ({ stage: s.id,
       room: database[s.roomKey]?.name, roomKey: s.roomKey, actor: s.actor || null,
-      action: stageAction(s,s.id===record.stage&&record?.contactConversation?.stageId===s.id),
+      action: stageAction(s,database,s.id===record.stage&&record?.contactConversation?.stageId===s.id),
       status: s.id === record.stage ? 'Current' : visited.has(s.id) ? 'Visited' : 'Planned' })) : [],
     facts, rumors: [...archive.flatMap(r=>r.rumors||[]),...(known && rumor ? [{ text: rumor.text, source: rumor.source,
       status: history.some(h => h.from === rumor.resolvedBy) ? 'Checked against the records' : 'Unverified; not a completion requirement' }] : [])].slice(-24),

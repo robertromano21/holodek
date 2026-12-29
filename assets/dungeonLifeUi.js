@@ -82,6 +82,10 @@
       noticePursuers(p);
       root.applyOutdoorDiscoveries?.(p);
       if (p.lastDialogueRefreshAt && p.lastDialogueRefreshAt !== previous?.lastDialogueRefreshAt) lastAutonomy=time();
+      const encounteredNearby = ctx.actors.filter(actor => actor.type !== 'pc' && I.canAct(actor) && I.hasEncountered(actor, p));
+      if ((!p.lastDialogueRefreshAt || p.dialogueResumePending) && encounteredNearby.length && I.dialogueRefreshDelay(p, encounteredNearby) === 0) {
+        lastAutonomy = Math.min(lastAutonomy, time() - I.DIALOGUE_REFRESH_MS + 1500);
+      }
     }
     root.persistDungeonPopulation?.(p);
     root.refreshDungeonConsoleStates?.();

@@ -147,6 +147,91 @@ test('LLM-authored room-plan ornament pass places mosaics & friezes in authored 
   }
 });
 
+test('the compact temple ornament contract prevents repeated media and compiles the first complete answer', async () => {
+  const Transport = require('../retort/modelTransport'), Schema = require('../retort/structuredSchema');
+  const Models = require('../retort/gameModels');
+  const sceneSpec = { indoor: true, architecture: 'temple', source: { roomName: 'The Pale Witness' } };
+  const rooms = ['entrance', 'hall', 'sanctum', 'chapel', 'crypt', 'gallery'].map(role => ({ role, w: 16, h: 16 }));
+  const anchors = { entranceIndex: 0, approachIndex: 1, destinationIndex: 2 };
+  const storyThread = { title: 'The Pale Witness', focalSubject: 'Pale figure', recurringMotifs: ['myrrh', 'grave markers'] };
+  const suite = Policy.architecturalSuite(sceneSpec);
+  const quotas = Policy.suiteAssetQuotas({ suite, sceneSpec, rooms, anchors });
+  const context = { rooms, anchors, suite, quotas, storyThread };
+  const item = OrnamentPass.itemParameters(suite.ornamentVocabulary, rooms.length);
+  const portfolio = OrnamentPass.compactPortfolio(item, context);
+  const schema = Transport.strictSchema(Schema.toJSON(C.authoringParameters(portfolio.parameters)));
+  assert.deepEqual(schema.required, ['mosaic', 'fresco', 'relief', 'detail', 'accents']);
+  assert.equal(schema.properties.accents.minItems, 1);
+  assert.equal(schema.properties.accents.maxItems, 4);
+  const art = (kind, roomIndex, placementRole, label, fields) => ({ kind, roomIndex, placementRole, label,
+    pigments: item.pigments.enum[0], description: 'Myrrh marks the procession of mourners.', motifs: ['myrrh'], ...fields });
+  const answer = {
+    mosaic: art('mosaic', 1, 'aisle_runner', 'Ash Procession', { surface: 'floor',
+      mosaicPattern: item.mosaicPattern.enum[0], mosaicShape: 'rectangle' }),
+    fresco: art('fresco', 2, 'shrine_backdrop', 'The Witness Unveiled', { aspectRatio: 2 }),
+    relief: art('relief', 3, 'wall_frieze', 'Mourners at the Gate', { carvingStyle: item.carvingStyle.enum[0],
+      carvingBorder: null, carvingDepth: null, ornamentSecond: null, ornamentWeave: null }),
+    detail: art('inscription', 2, 'side_accent', 'The Keepers’ Epitaph', { text: 'Keep the names of the lost' }),
+    accents: [art('mosaic', 5, 'wall_frieze', 'The Last Offering', { surface: 'wall',
+      mosaicPattern: item.mosaicPattern.enum[0], mosaicShape: 'circle' })]
+  };
+  assert.ok(Transport.matches(answer, schema));
+  assert.throws(() => portfolio.decode(answer), error => error.issues?.some(issue => issue.path === '$.fresco.description'));
+  for (const piece of [answer.mosaic, answer.fresco, answer.relief, answer.detail, ...answer.accents])
+    piece.description = 'Myrrh marks the procession of mourners in ' + piece.label + '.';
+  const repeat = { ...answer, relief: answer.mosaic, detail: answer.mosaic };
+  assert.equal(Transport.matches(repeat, schema), false, 'the logged two-medium failure is excluded by the grammar');
+  assert.equal(Transport.matches({ ...answer, fresco: { ...answer.fresco, roomIndex: 0 } }, schema), false);
+  assert.equal(Transport.matches({ ...answer, mosaic: { ...answer.mosaic, text: 'an accidental label inside the art' } }, schema), false);
+  const controller = new AbortController();
+  const models = Models.createModelService({ initial: 'dory2.0-4b' });
+  let calls = 0;
+  models.getLocalClient = () => ({ chat: { completions: { create: async body => {
+    calls++;
+    assert.equal(body.max_tokens, 4200);
+    const Grammar = require('../retort/localGrammar');
+    const wire = body.response_format.json_schema.schema;
+    assert.deepEqual(wire, Grammar.plainText(Grammar.expand(schema)));
+    assert.equal(wire.$defs.plainTitle.pattern, Grammar.PATTERNS.plainTitle);
+    assert.equal(wire.$defs.plainText.pattern, Grammar.PATTERNS.plainText);
+    return { controller, async *[Symbol.asyncIterator]() {
+      yield { choices: [{ delta: { content: JSON.stringify(answer) } }] };
+      assert.fail('the transport should stop after the complete portfolio');
+    } };
+  } } } });
+  const result = await C.request({ assistant: { async generation(options) {
+    let content = '';
+    for await (const chunk of Transport.stream({ ...options, model: 'dory2.0-4b' },
+      [{ role: 'user', content: portfolio.brief }], { models })) content += chunk.contentDelta;
+    return { content };
+  } } }, { component: 'blueprint-ornaments', parameters: portfolio.parameters, outputTokenLimit: 4200, validate: portfolio.decode });
+  assert.equal(calls, 1);
+  assert.equal(result.attempt, 1);
+  assert.equal(controller.signal.aborted, true);
+  assert.deepEqual(result.value.ornaments.map(piece => [piece.kind, piece.surface, piece.roomIndex]), [
+    ['mosaic', 'floor', 1], ['fresco', 'wall', 2], ['relief', 'wall', 3], ['inscription', 'wall', 2], ['mosaic', 'wall', 5]
+  ]);
+  assert.throws(() => portfolio.decode({ ...answer, relief: { ...answer.relief, label: 'untitled' } }),
+    error => error.issues?.[0]?.path === '$.relief.label');
+});
+
+test('ornament title repair preserves the placement and authored imagery', () => {
+  const Repair = require('../retort/generationRepair');
+  const original = { ornaments: [
+    { roomIndex: 0, placementRole: 'wall_frieze', kind: 'fresco', surface: 'wall', label: 'none', description: 'A gatekeeper lights three lamps.', motifs: ['lamps'] },
+    { roomIndex: 0, placementRole: 'wall_frieze', kind: 'fresco', surface: 'wall', label: 'None', description: 'A pilgrim hangs a bronze key.', motifs: ['key'] }
+  ] };
+  const params = { ornaments: { type: [{ type: { label: { type: String } } }] } };
+  assert.throws(() => OrnamentPass.validateAuthoredOrnaments(original.ornaments), error => {
+    assert.deepEqual(error.issues.map(issue => issue.path), ['$.ornaments[0].label', '$.ornaments[1].label']);
+    const plan = Repair.prepare(params, original, error.issues);
+    const repaired = Repair.apply(plan, { fix_0: 'The Three Lamps', fix_1: 'The Pilgrim’s Key' });
+    assert.deepEqual(repaired.ornaments.map(piece => piece.description), original.ornaments.map(piece => piece.description));
+    assert.equal(repaired.ornaments[1].placementRole, 'wall_frieze');
+    assert.doesNotThrow(() => OrnamentPass.validateAuthoredOrnaments(repaired.ornaments));
+    return true;
+  });
+});
 test('validateAuthoredOrnaments rejects invalid patterns, shapes, carving styles, and room indices (no silent fallbacks)', () => {
   const rooms = [{ role: 'entrance' }, { role: 'hall' }];
   assert.throws(() => OrnamentPass.validateAuthoredOrnaments([

@@ -6,6 +6,7 @@ const Helpers = require('./roomHelpers');
 const Build = require('./roomBuildState');
 const Coordination = require('./roomBuildCoordination');
 const Names = require('./generatedNames');
+const { prioritizesGameplay } = require('./gameModels');
 const OFFSETS = { north: [0, 1, 0], south: [0, -1, 0], east: [1, 0, 0], west: [-1, 0, 0], up: [0, 0, 1], down: [0, 0, -1],
   northeast: [1, 1, 0], northwest: [-1, 1, 0], southeast: [1, -1, 0], southwest: [-1, -1, 0] };
 const coords = key => Object.fromEntries(['x', 'y', 'z'].map((k, i) => [k, Number(key.split(',')[i])]));
@@ -25,9 +26,9 @@ function candidates(db, currentKey, exits) {
   return [...result.values()];
 }
 const localSpawn = (job, snapshot) => Helpers.service().local(
-  Object.fromEntries(['id', 'key', 'name', 'coords', 'runId', 'model', 'assignment'].map(k => [k, job[k]])), snapshot);
+  Object.fromEntries(['id', 'key', 'name', 'coords', 'runId', 'model', 'assignment', 'resumeStage'].map(k => [k, job[k]])), snapshot);
 const legacyLocalSpawn = (job, snapshot) => new Worker(path.join(__dirname, 'roomBuildWorker.js'), {
-  workerData: { job: Object.fromEntries(['id', 'key', 'name', 'coords', 'runId', 'model', 'assignment'].map(k => [k, job[k]])), snapshot },
+  workerData: { job: Object.fromEntries(['id', 'key', 'name', 'coords', 'runId', 'model', 'assignment', 'resumeStage'].map(k => [k, job[k]])), snapshot },
   stdout: true, stderr: true, resourceLimits: { maxOldGenerationSizeMb: 768 }
 });
 function createService(state, { models = require('./gameModels'), website = require('./websiteAi').service(),
@@ -35,7 +36,7 @@ function createService(state, { models = require('./gameModels'), website = requ
   conflictRetries = 2, retryDelayMs = 250 } = {}) {
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 3) throw Error('Room build concurrency must be between 1 and 3.');
   if (!Number.isInteger(conflictRetries) || conflictRetries < 0 || conflictRetries > 2 || !Number.isFinite(retryDelayMs) || retryDelayMs < 0) throw Error('Invalid bounded room retry policy.');
-  const jobs = new Map(), active = new Set(), terminations = new Set(); let runId = state.getDungeonRunId(), capacityTimer = null, closed = false;
+  const jobs = new Map(), active = new Set(), terminations = new Set(); let runId = state.getDungeonRunId(), capacityTimer = null, closed = false, foreground = 0;
   const helperPolicy = () => Helpers.policy(website, models.current().id);
   let registry = Coordination.registryFor(state);
   const log = (job, phase, extra = {}) => logger.info('[AdjacentRoomBuild]', JSON.stringify({ phase,
@@ -78,7 +79,7 @@ function createService(state, { models = require('./gameModels'), website = requ
     stopAttempt(job); registry.release(job.id);
     const previousId = job.id;
     job.id = randomUUID(); job.attempt++; job.phase = 'backoff'; job.reason = error.message;
-    job.stage = null; job.checkpoint = null; job.checkpoints = {}; job.worker = null;
+    job.stage = null; job.resumeStage = null; job.checkpoint = null; job.checkpoints = {}; job.worker = null;
     registry.assign(job);
     const delayMs = retryDelayMs * 2 ** (job.attempt - 2);
     log(job, 'retry', { previousId, delayMs, reason: error.message });
@@ -107,7 +108,7 @@ function createService(state, { models = require('./gameModels'), website = requ
       snapshot.roomDungeonDatabase = Object.fromEntries(Object.entries(snapshot.roomDungeonDatabase).filter(([key]) => key === job.key || key === current));
       job.dungeonBase = structuredClone(state.getRoomDungeonForSimulation?.(job.coords) ?? snapshot.roomDungeonDatabase[job.key] ?? null);
       active.add(job); job.remote = remote; job.phase = 'running'; job.assignment = assignment(job);
-      const attemptId = job.id;
+      const attemptId = Symbol();
       job.liveAttempt = attemptId;
       log(job, 'running', { remote, assignment: { authority: 'pc-game-server', writeSet: job.assignment.writeSet,
         peers: job.assignment.assignments.filter(other => other.owner !== job.id).map(other => ({ key: other.destination, stage: other.stage, phase: other.phase })) } });
@@ -116,7 +117,7 @@ function createService(state, { models = require('./gameModels'), website = requ
       // Do not forward full prompts, console dumps or credentials into the player log.
       job.worker.stdout?.resume(); job.worker.stderr?.resume();
       job.worker.on('message', message => {
-        if (job.finished || job.id !== attemptId || job.liveAttempt !== attemptId) return;
+        if (job.finished || job.liveAttempt !== attemptId) return;
         if (!valid(job)) return finish(job, 'cancelled', 'Adventure, model, quest or website connection changed.');
         if ((message?.jobId !== undefined && message.jobId !== job.id) || (message?.runId !== undefined && message.runId !== job.runId))
           return finish(job, 'discarded', 'Room build message identity mismatch.');
@@ -162,13 +163,30 @@ function createService(state, { models = require('./gameModels'), website = requ
     } catch { /* An unavailable capacity check must not dispatch or crash the server. */ }
     const limit = Number.isInteger(capacity) && capacity >= 0 ? Math.min(concurrency, capacity, 3) : 0;
     while (active.size < limit) {
-      const job = [...jobs.values()].find(j => j.phase === 'queued'); if (!job) return;
+      const job = [...jobs.values()].find(j => j.phase === 'queued' && (!foreground || remote || j.entering || !prioritizesGameplay(j.model))); if (!job) return;
       start(job, remote);
     }
     // A configured remote engine must become ready; never replace it with PC construction.
     if (((remoteRequested && !remote) || (remote && limit < concurrency)) && [...jobs.values()].some(job => job.phase === 'queued')) {
       capacityTimer = setTimeout(pump, 100); capacityTimer.unref?.();
     }
+  }
+  function prioritize() {
+    foreground++;
+    for (const job of active) {
+      if (!job.remote && !job.entering && job.stage !== 'complete' && prioritizesGameplay(job.model)) {
+        stopAttempt(job);
+        job.resumeStage = job.stage;
+        job.worker = null; job.activity = null; job.phase = 'queued';
+        log(job, 'yielded', { reason: 'Foreground gameplay inference.' });
+      }
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      if (!--foreground) setImmediate(pump);
+    };
   }
   function reset() {
     clearTimeout(capacityTimer); capacityTimer = null;
@@ -229,10 +247,10 @@ function createService(state, { models = require('./gameModels'), website = requ
     for (const job of jobs.values()) if (!job.finished) finish(job, 'cancelled', 'Game window closed.');
     await Promise.allSettled([...terminations]);
   }
-  return { queueNeighbors, join, close, _reset: reset, status: () => [...jobs.values()].map(j => ({ key: j.key, name: j.name, id: j.id, runId: j.runId,
+  return { queueNeighbors, join, prioritize, close, _reset: reset, status: () => [...jobs.values()].map(j => ({ key: j.key, name: j.name, id: j.id, runId: j.runId,
     phase: j.phase, stage: j.stage, model: j.model, remote: !!j.remote, reason: j.reason || null, retryable: !!j.retryable,
     attempt: j.attempt, leaseOwner: j.id, activity: j.activity || null, elapsedMs: Date.now() - j.queuedAt })) };
 }
 const services = new WeakMap();
 function service(state) { if (!services.has(state)) services.set(state, createService(state)); return services.get(state); }
-module.exports = { candidates, createService, service, close: state => services.get(state)?.close() };
+module.exports = { candidates, createService, service, prioritize: state => services.get(state)?.prioritize(), close: state => services.get(state)?.close() };

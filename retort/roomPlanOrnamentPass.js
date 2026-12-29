@@ -4,6 +4,7 @@ const Mosaics = require('../assets/mosaicDesigns');
 const Carvings = require('../assets/stoneCarvings');
 const DesignCatalog = require('../assets/designCatalog');
 const FrescoDesigns = require('../assets/frescoDesigns');
+const Repair = require('./generationRepair');
 const { mountFloorMosaic, mountWallInRoom, roomCenter } = require('./surfaceArtPlacement');
 
 const VERSION = 1;
@@ -83,6 +84,7 @@ function promptGuidance({ indoor, genre, styleLabel, roomCount, anchors = null, 
       destLine,
       ...(anchors?.mainRoute?[`The authored walking route follows room indices ${anchors.mainRoute.join(' -> ')}. The reveal is ${anchors.reveal?.kind||'threshold'} from room ${anchors.reveal?.roomIndex??anchors.approachIndex}; tie threshold inlays and aisle runners to those actual rooms, and place focal ornaments in the destination. If a focal landmark is selected (${anchors.focalFeature||'architecture'}), let the decoration lead toward or explain it.`]:[]),
       'Give each work a distinctive title and a specific narrative subject from the supplied room identity and world: a remembered rite, event, creature, craft, patron or local tradition. Use the medium and placement to express that story. Avoid labels that merely repeat the kind or placement role, and do not import a foreign civilization solely because the room contains stone or sand. Decoration may depict history, never new completed quests or puzzle solutions.',
+      'Use label for the title and description for its inspected caption. Frescoes and mosaics tell their stories through imagery and ornament. Reserve carved words for inscriptions. Write player-facing captions in ordinary prose. Give every ornament, including every accent, its own meaningful title and its own caption. No two titles or descriptions may repeat, even in different rooms. Each label must be a short descriptive title made of words, never punctuation or a placeholder. Each description must be one or two plain English sentences about a different image, material, or detail specific to the room and placement.',
       `REQUIRED SUITE QUOTAS for multi-room plans: include at least one wall fresco/mural (kind:"fresco", surface:"wall", format:"mural", aspectRatio:2), at least one mosaic (kind:"mosaic", surface:"floor" or "wall", with mosaicPattern & mosaicShape), at least one architectural stonework or epigraphic piece (relief, molding, or inscription — every kind:"inscription" MUST supply a non-empty single-line carved text string, never null), and at least ${quotas?.ornaments?.minDistinctCategories || 3} distinct ornament types/surfaces overall.${quotas?.ornaments?.requiredRooms?.length ? ' Required rooms that must receive >=1 ornament: roomIndex ' + quotas.ornaments.requiredRooms.join(', ') + '. Scale ornament density by room footprint and role (grand halls/sanctums get 1-2 focal pieces; compact side rooms stay lighter).' : ' Include at least one ornament in the destination/climax room.'}`
 ,
       formatStoryBrief(storyThread)
@@ -91,8 +93,95 @@ function promptGuidance({ indoor, genre, styleLabel, roomCount, anchors = null, 
   return [
     `OUTDOOR ORNAMENT PASS (${genre || 'fantasy'}${styleDesc}):`,
     'Author 1-3 surface ornaments (threshold_inlay, focal_medallion, wall_frieze, or shrine_backdrop) tied to the primary approach, monument, or building facade using the genre ornament and mosaic vocabulary.',
+    'Use label for the title and description for its inspected caption. Frescoes and mosaics tell their stories through imagery and ornament. Give every ornament, including every accent, its own meaningful title and its own caption. No two titles or descriptions may repeat, even in different rooms. Each label must be a short descriptive title made of words, never punctuation or a placeholder. Each description must be one or two plain English sentences about a different image, material, or detail specific to the room and placement.',
     formatStoryBrief(storyThread)
   ].filter(Boolean).join(' ');
+}
+
+function itemParameters(vocab, roomCount) {
+  const C = require('./generationContracts');
+  return {
+    roomIndex: { type: Number, enum: Array.from({ length: Math.max(1, roomCount) }, (_, i) => i) },
+    placementRole: C.choice(PLACEMENT_ROLES),
+    kind: C.choice(vocab.kinds),
+    surface: C.choice(vocab.surfaces),
+    format: C.choice(['mural', 'panel']),
+    mosaicPattern: { ...C.choice(vocab.mosaicPatterns.slice(0, 12)), optional: true },
+    mosaicShape: { ...C.choice(vocab.mosaicShapes), optional: true },
+    carvingStyle: { ...C.choice(vocab.carvingStyles.slice(0, 16)), optional: true },
+    ornamentSecond: { ...C.choice(vocab.carvingStyles.slice(0, 16)), optional: true },
+    ornamentWeave: { ...C.choice(vocab.weaves), optional: true },
+    carvingBorder: { ...C.choice(vocab.carvingBorders), optional: true },
+    carvingDepth: { ...C.choice(['incised', 'raised']), optional: true },
+    aspectRatio: { type: Number, enum: [1.5, 2, 2.5], optional: true },
+    text: { ...C.text(90), optional: true },
+    pigments: C.choice(vocab.pigments),
+    label: require('./localGrammar').attach(C.nonblankText(72, 'A unique, meaningful single-line title of several words separated by spaces for this ornament. Use words, not punctuation or underscores, and never repeat another ornament title.'), { kind: 'title' }),
+    description: C.nonblankText(180, 'One or two concise plain English sentences describing this ornament. Name an image or detail specific to its room and placement; do not repeat another ornament description.'),
+    motifs: { type: [C.nonblankText(28)], minItems: 1, maxItems: 4 }
+  };
+}
+
+function compactPortfolio(item, context) {
+  const { rooms, quotas: { ornaments: quota } } = context;
+  if (rooms.length < 3 || !quota.minimums.fresco) return null;
+  const C = require('./generationContracts');
+  const { alternatives } = require('./structuredSchema');
+  const { roomIndex, placementRole, pigments, label, description, motifs } = item;
+  const [destination = rooms.length - 1, approach] = quota.requiredRooms;
+  const floorRoles = ['threshold_inlay', 'aisle_runner', 'focal_medallion', 'side_accent'];
+  const wallRoles = ['wall_frieze', 'shrine_backdrop', 'side_accent'];
+  const requiredField = field => ({ ...field, optional: false });
+  const carving = { carvingStyle: requiredField(item.carvingStyle), carvingBorder: item.carvingBorder,
+    carvingDepth: item.carvingDepth, ornamentSecond: item.ornamentSecond, ornamentWeave: item.ornamentWeave };
+  const media = {
+    mosaic: { surface: item.surface, mosaicPattern: requiredField(item.mosaicPattern), mosaicShape: requiredField(item.mosaicShape) },
+    fresco: { aspectRatio: requiredField(item.aspectRatio) },
+    relief: carving,
+    inscription: { text: requiredField(item.text) },
+    molding: carving
+  };
+  const roles = { mosaic: placementRole, fresco: C.choice(wallRoles), relief: C.choice(wallRoles),
+    inscription: C.choice(wallRoles), molding: C.choice(['cornice_band', 'dado_band', 'skirting_band']) };
+  const piece = (kind, roomChoices = roomIndex) => ({
+    roomIndex: roomChoices, kind: C.choice([kind]), placementRole: roles[kind], pigments, label, description, motifs,
+    ...media[kind]
+  });
+  const choice = branches => alternatives(branches[0], branches);
+  const mosaicRooms = Number.isInteger(approach) ? [approach] : roomIndex.enum.filter(i => i !== destination);
+  const mosaic = piece('mosaic', { ...roomIndex, enum: mosaicRooms });
+  const mosaicOptions = ['floor', 'wall'].map(surface => ({
+    ...mosaic, surface: C.choice([surface]), placementRole: C.choice(surface === 'floor' ? floorRoles : wallRoles)
+  }));
+  const parameters = {
+    mosaic: choice(mosaicOptions),
+    fresco: C.object(piece('fresco', { ...roomIndex, enum: [destination] })),
+    relief: C.object(piece('relief'))
+  };
+  if (quota.minDistinctCategories >= 4) parameters.detail = choice([piece('inscription'), piece('molding')]);
+  const required = Object.keys(parameters);
+  const otherMedia = Object.keys(media).filter(kind => kind !== 'mosaic').map(kind => piece(kind));
+  const anyMosaicRoom = mosaicOptions.map(branch => ({ ...branch, roomIndex }));
+  parameters.accents = { type: [choice([...anyMosaicRoom, ...otherMedia])], minItems: quota.min - required.length, maxItems: quota.max - required.length };
+
+  function decode(answer) {
+    const paths = [...required, ...answer.accents.map((_, i) => `accents[${i}]`)];
+    const items = [...required.map(key => answer[key]), ...answer.accents].map(piece => ({
+      ...piece, surface: piece.surface || 'wall', format: piece.kind === 'inscription' ? 'panel' : 'mural'
+    }));
+    try { validateAuthoredOrnaments(items, context); }
+    catch (error) {
+      if (!error.issues) throw error;
+      throw Repair.invalid(error.issues.map(issue => ({ ...issue,
+        path: issue.path.replace(/^\$\.ornaments\[(\d+)\]/, (_, i) => '$.' + paths[i]) })));
+    }
+    return { ornaments: items };
+  }
+  const brief = 'Author one coordinated set of surface artworks for the built rooms. Fill each named artwork slot and use accents for other pieces. ' +
+    'Use the room indices and placement roles allowed by each field. Make the works lead along the walking route toward its reveal where it fits the story. ' +
+    'Give each piece an original title, a concrete image or pattern tied to the supplied story and world, and an ordinary prose caption. Give every ornament, including every accent, its own meaningful title and its own caption. No two titles or descriptions may repeat, even in different rooms. Each label must be a short descriptive title made of words, never punctuation or a placeholder. Each description must be one or two plain English sentences about a different image, material, or detail specific to the room and placement. ' +
+    'Mosaics and frescoes depict imagery. Only an inscription carries carved words. Keep established world facts and puzzle solutions intact.';
+  return { parameters, decode, brief };
 }
 
 function validateAuthoredOrnaments(items, { rooms = [], anchors = null, suite = null, quotas = null, storyThread = null } = {}) {
@@ -106,6 +195,10 @@ function validateAuthoredOrnaments(items, { rooms = [], anchors = null, suite = 
   const validWeaves = new Set(DesignCatalog.WEAVES || []);
   const validPigments = new Set(['vermilion', 'lapis', 'verdigris', 'ochre']);
   const maxRoom = Math.max(0, rooms.length - 1);
+  const labelIssues = [];
+  const seenKeys = new Set();
+  const seenDescriptions = new Set();
+  const descriptionIssues = [];
 
   for (let i = 0; i < items.length; i++) {
     const a = items[i];
@@ -125,12 +218,21 @@ function validateAuthoredOrnaments(items, { rooms = [], anchors = null, suite = 
     if (rooms.length && (!Number.isInteger(a.roomIndex) || a.roomIndex < 0 || a.roomIndex > maxRoom)) {
       throw new Error(`ornaments[${i}].roomIndex must be an integer between 0 and ${maxRoom}.`);
     }
-    if (typeof a.label !== 'string' || !a.label.trim() || /[<>\r\n]/.test(a.label)) {
-      throw new Error(`ornaments[${i}].label must be a single-line string.`);
-    }
     if (typeof a.description !== 'string' || !a.description.trim() || /[<>\r\n]/.test(a.description)) {
       throw new Error(`ornaments[${i}].description must be a single-line string.`);
     }
+    const label = typeof a.label === 'string' ? a.label.trim() : '';
+    const key = label.toLowerCase().replace(/[_\s]+/g, ' ');
+    const descriptionKey = a.description.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    if (seenDescriptions.has(descriptionKey)) {
+      descriptionIssues.push({ unique: true, path: '$.ornaments[' + i + '].description',
+        message: 'Write a distinct plain English caption for this ' + a.kind + ' in room ' + a.roomIndex +
+          '. Describe a different image, material, or detail specific to this room and placement.' });
+    } else seenDescriptions.add(descriptionKey);
+    if (!label || /[<>\r\n]/.test(a.label) || !/[\p{L}]/u.test(label) || /^(?:none|null|n\/a|untitled)$/i.test(label) || seenKeys.has(key)) {
+      labelIssues.push({ unique: true, path: `$.ornaments[${i}].label`,
+        message: `Give this ${a.kind} in room ${a.roomIndex} a distinct single-line title reflecting its existing description: ${a.description.slice(0, 180)}` });
+    } else seenKeys.add(key);
     if (!Array.isArray(a.motifs) || !a.motifs.length || a.motifs.some(m => typeof m !== 'string' || !m.trim() || /[<>\r\n]/.test(m))) {
       throw new Error(`ornaments[${i}].motifs must be 1-6 single-line strings.`);
     }
@@ -166,15 +268,32 @@ function validateAuthoredOrnaments(items, { rooms = [], anchors = null, suite = 
     }
   }
   // Prevent duplicate identical ornaments in the same room and single-medium collapse on multi-room plans.
-  const seenKeys = new Set();
-  for (let i = 0; i < items.length; i++) {
-    const a = items[i];
-    const dupKey = [a.roomIndex, a.placementRole, String(a.label || '').trim().toLowerCase()].join('|');
-    if (seenKeys.has(dupKey)) {
-      throw new Error('Duplicate ornament in room ' + a.roomIndex + ' (' + a.label + '). Give each ornament a distinct placement or label.');
+  if (labelIssues.length) {
+    const repairing = new Set(labelIssues.map(issue => issue.path));
+    const taken = [...new Set(items.filter((item, i) => !repairing.has('$.ornaments[' + i + '].label'))
+      .map(item => typeof item.label === 'string' ? item.label.trim() : '').filter(Boolean))];
+    const usedWords = new Set(items.flatMap(item => String(item.label || '').toLowerCase().match(/[a-z]+/g) || []));
+    const assigned = new Set();
+    const common = new Set(['with','from','this','that','these','those','wall','walls','floor','shows','bears','bearing','along','beside','their','there','into','under','beneath','above','across','small','row','rows','scene','depicts','records','purpose','place','where','while','which','stone','carved','raised','band']);
+    for (const issue of labelIssues) {
+      const index = Number(issue.path.match(/[0-9]+/)[0]), item = items[index];
+      const room = rooms[item.roomIndex];
+      const candidates = [...new Set([...(item.motifs || []), item.description, room?.role || '', item.kind]
+        .join(' ').toLowerCase().match(/[a-z]{4,}/g) || [])].filter(word => !common.has(word));
+      let words = candidates.filter(word => !usedWords.has(word) && !assigned.has(word));
+      if (!words.length) words = candidates.filter(word => !assigned.has(word));
+      if (!words.length) words = candidates;
+      words = words.slice(0, 3);
+      words.forEach(word => assigned.add(word));
+      if (words.length) issue.titleWords = words;
+      issue.message += ' This title is for ' + item.kind + ' (' + String(item.placementRole).replace(/_/g, ' ') + ') in room ' + item.roomIndex +
+        (room && room.role ? ' (' + room.role + ')' : '') + '. Write a meaningful title using words. Already accepted titles: ' + JSON.stringify(taken) + '.' +
+        ' Every replacement title must differ from these titles and from every other replacement title.' +
+        (words.length ? ' Include at least one of these distinguishing words in the new title: ' + words.join(', ') + '.' : '');
     }
-    seenKeys.add(dupKey);
+    throw Repair.invalid([...labelIssues, ...descriptionIssues]);
   }
+  if (descriptionIssues.length) throw Repair.invalid(descriptionIssues);
   if (items.length >= 3 && rooms.length >= 2) {
     const kindsUsed = new Set(items.map(a => a.kind));
     if (kindsUsed.size < 2) {
@@ -383,7 +502,7 @@ function apply(dungeon, spec = {}, runtime = {}) {
     const tileName = (librarySprite && createCanvas && hash)
       ? (() => {
         const r = librarySprite(
-          { kind: 'surface-art', artVersion: row.kind === 'mosaic' ? 10 : 9, art: row, palette, glyphs },
+          { kind: 'surface-art', artVersion: row.kind === 'mosaic' || row.kind === 'fresco' ? 11 : 9, art: row, palette, glyphs },
           'scene_art',
           ctx => SurfaceArt.paint(ctx, createCanvas, row, palette, glyphs)
         );
@@ -439,6 +558,8 @@ module.exports = {
   buildRoomSummary,
   promptGuidance,
   validateAuthoredOrnaments,
+  itemParameters,
+  compactPortfolio,
   compileAuthoredEntry,
   apply
 };

@@ -7,16 +7,24 @@
   const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const COMMAND_SEMANTICS = `Player commands are directions to the Game Master, not verbatim character speech. Unquoted recipient selectors such as "the monsters", "Monsters in Room", "NPCs in Party", "the party" and character names choose whom to address; characters do not hear those routing labels and must not take offense at them. Preserve actual quoted speech, including a deliberate insult inside it; do not censor the word monster when it really is spoken. Unquoted questions and indirect speech still communicate their intended meaning, not their command syntax.
 An instruction such as "tell the monsters my tale", "tell them my story" or "explain my exile" authorizes the PC to convey the established account now. Draw its content from the ACTIVE world's supplied lore, the selected PC's established premise and personal history, never another campaign's hero or plot. Narrate that established account rather than requiring the player to repeat it. Narrate the telling and the addressed listeners' informed responses; do not turn it into a mere offer, insist the tale was not told, or ask the player for a quoted script. This fulfills the requested action, not an unsolicited decision for the PC. Do not invent a new past, private motives, an unrequested promise, a recovered artifact or completed quest. Only the actual nearby audience learns what was shared; other residents do not acquire private knowledge remotely. A listener's existing spoken.remember metadata may retain a new disclosure only after the narrative actually conveys it; never label the PC's words as that listener's speech. Stored player-input commands and recollection.player entries are also directions, not literal speech transcripts.`;
-  function commandPrompt(input) {
-    return `PLAYER COMMAND INTERPRETATION: ${COMMAND_SEMANTICS}\nCurrent command (data): ${JSON.stringify(String(input || '').trim())}`;
+  function responsePrompt(input, { cotg = false } = {}) {
+    if (!String(input || '').trim()) return '';
+    const publicLore = cotg && /\b(?:Mortacia|goddess of death)\b/i.test(input)
+      ? ' In Tartarus, Mortacia is known by name and reputation as the goddess of death. A resident can know that lore while doubting the person before them is really her. React to the claim in character without treating it as proof.'
+      : '';
+    return 'When the player addresses a character, answer the specific question or react directly to the latest statement before changing subjects. Do not repeat introductions already exchanged or ask for a name the player just gave. A spoken introduction or claim is not a party invitation and authorizes no unrelated action.' + publicLore;
+  }
+  function commandPrompt(input, options) {
+    return `PLAYER COMMAND INTERPRETATION: ${COMMAND_SEMANTICS}\n${responsePrompt(input, options)}\nCurrent command (data): ${JSON.stringify(String(input || '').trim())}`;
   }
   function resolve(input, actors, audibleNames = actors.map(a => a.name)) {
     const living = actors.filter(a => a.type !== 'pc' && (a.hp ?? a.HP ?? 1) > 0 && (a.state || a.State) !== 'Dead');
     const audible = new Set(audibleNames.map(key)), original = String(input || '').trim();
     const prefix = original.split(/["\u201c]/)[0].trim();
-    const verbal = prefix.match(/^(?:please\s+|i\s+)?(?:say|ask|tell|talk|speak|chat|address|greet|question|whisper|shout|call)\b\s*(.*)$/i);
-    let tail = verbal ? verbal[1].replace(/^(?:to|with|at)\b\s*/i, '') : prefix;
-    const explicitTo = !!verbal && /^(?:to|with|at)\b/i.test(verbal[1]);
+    const verbal = prefix.match(/^(?:please\s+|i\s+)?(say|ask|tell|talk|speak|chat|address|greet|question|whisper|shout|call)\b\s*(.*)$/i);
+    const address = verbal?.[2].replace(/^[,:]\s*/, '');
+    let tail = verbal ? address.replace(/^(?:to|with|at)\b\s*/i, '') : prefix;
+    const explicitTo = !!verbal && /^(?:to|with|at)\b/i.test(address);
     const firstCounts = new Map();
     for (const actor of living) { const first = key(actor.name).split(' ')[0]; firstCounts.set(first, (firstCounts.get(first) || 0) + 1); }
     const aliases = living.flatMap(actor => {
@@ -25,9 +33,10 @@ An instruction such as "tell the monsters my tale", "tell them my story" or "exp
     }).sort((a, b) => b.alias.length - a.alias.length);
     const matches = value => aliases.find(row => new RegExp(`^${escape(row.alias)}(?=$|[^\\p{L}\\p{N}_])`, 'iu').test(key(value)));
     // A name in the question body is its subject, not necessarily its addressee.
-    if (!tail && verbal) {
-      const quote = original.match(/["\u201c]([^"\u201d]*)/);
-      if (quote && /,/.test(quote[1])) tail = quote[1].split(',')[0].trim();
+    const quote = verbal ? original.match(/["\u201c]([^"\u201d]*)/) : null;
+    if (!tail && verbal && quote?.[1].includes(',')) {
+      const vocative = quote[1].split(',')[0].trim();
+      if (matches(vocative)?.alias === key(vocative)) tail = vocative;
     }
     let directed = false, kind = 'general', targets = [], requestedState = null;
     const group = tail.match(/^(?:the\s+|my\s+|our\s+)?(?:(friendly|neutral|hostile|dead)\s+)?(monsters?|residents?|inhabitants?|npcs?|companions?|party(?:\s+members)?|everyone|everybody|all(?:\s+of\s+you)?)\b/i);
@@ -51,7 +60,17 @@ An instruction such as "tell the monsters my tale", "tell them my story" or "exp
         directed = true; kind = 'unavailable';
       }
     }
-    if (!directed) targets = living;
+    if (!directed) {
+      targets = living;
+      const quotedAddress = verbal && !address && quote?.[1].trim() && /^(?:say|ask|tell|whisper|shout)$/i.test(verbal[1]);
+      const openQuestion = verbal && /^ask$/i.test(verbal[1]) && /^(?:what|who|where|why|how|when|whether)\b/i.test(address);
+      // Unquoted room-wide requests such as "ask for help" also address nearby listeners.
+      const indirectRequest = verbal && /^ask$/i.test(verbal[1]) && /^(?:(?:them|you)\s+)?(?:for|about|if)\b/i.test(address);
+      if (quotedAddress || openQuestion || indirectRequest) {
+        directed = true;
+        kind = 'room';
+      }
+    }
     const responders = [...new Set(targets.filter(a => audible.has(key(a.name))).map(a => a.name))];
     const residentConversation = directed && (kind === 'residents' || targets.some(a => a.type === 'monster'));
     const reactors = residentConversation ? living.filter(a => a.type === 'npc' && audible.has(key(a.name)) && !responders.includes(a.name)).map(a => a.name) : [];
@@ -93,5 +112,5 @@ An instruction such as "tell the monsters my tale", "tell them my story" or "exp
       reactionSpeaker = speaker; return true;
     };
   }
-  return { resolve, prompt, gate, requiredResponders, selectSpeakers, missingResponses, COMMAND_SEMANTICS, commandPrompt };
+  return { resolve, prompt, gate, requiredResponders, selectSpeakers, missingResponses, COMMAND_SEMANTICS, commandPrompt, responsePrompt };
 });

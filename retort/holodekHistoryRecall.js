@@ -6,7 +6,7 @@ const KEEP = 3, BUDGET_CHARS = 6000, TIMEOUT_MS = 2500; // ~1,500 tokens of olde
 const crypto = require('node:crypto');
 function parse(narrative) {
   const msgs = []; let cur = null;
-  for (const line of String(narrative || '').split('\n')) {
+  for (const line of require('./memoryUnpack').unpackMemoryText(String(narrative || '')).split('\n')) {
     const m = line.match(/^\$\.(user|assistant) `(\S.*)$/);
     if (m) { if (cur) msgs.push(cur); cur = { role: m[1], text: m[2] }; }
     else if (cur) cur.text += '\n' + line;
@@ -32,6 +32,7 @@ async function rank(query, rows) {
   return { scores: P.lexical(query, rows), method: 'lexical' };
 }
 async function select(narrative, { userInput = '', consoleText = '', task = null, keep = KEEP, budgetChars = BUDGET_CHARS } = {}) {
+  narrative = require('./memoryUnpack').unpackMemoryText(narrative);
   const pairs = parse(narrative);
   if (!pairs.length) return String(narrative || '');
   const recent = pairs.slice(-keep), older = pairs.slice(0, Math.max(0, pairs.length - keep));

@@ -33,9 +33,9 @@ function describeCharacters(roster, population) {
   return characters.map(actor => ({ ...actor, cachedLines: plan.get(actor.name) }));
 }
 
-async function generateCharacterDialogue($, { characters, roomDescription, quest, journey, recollections, personalMemories = [], conversation, entry = false, factionMemory = '', location = require('./locationAwareness').fromState(require('../sharedState')) }) {
+async function generateCharacterDialogue($, { characters, roomDescription, quest, journey, recollections, personalMemories = [], conversation, ambientContext, entry = false, factionMemory = '', location = require('./locationAwareness').fromState(require('../sharedState')) }) {
   if (!characters.length) return { dialogue: [], replies: [] };
-  if (require('./graveMasterStoryPrompts').isLocalPlay()) {
+  if (!ambientContext && require('./graveMasterStoryPrompts').isLocalPlay()) {
     const Local = require('./holodekNarration');
     if (!entry) return Local.cache($, { characters, roomDescription, quest, journey, recollections, personalMemories, conversation, location });
     const result = await Local.generate($, { consoleText: `Room Description: ${roomDescription || ''}`,
@@ -45,7 +45,7 @@ async function generateCharacterDialogue($, { characters, roomDescription, quest
     return { dialogue: extracted.dialogue, replies: extracted.replies, exchanges: extracted.exchanges };
   }
   const personalReplies=[];
-  if(!entry){
+  if(!entry && !ambientContext){
     const needs=characters.filter(actor=>!actor.pendingQuestHook&&Profiles.needsPersonalTopics(actor));
     if(needs.length){
       personalReplies.push(...await Grounding.authorTopics($,needs,{geoKey:location?.coordinates}));
@@ -64,15 +64,21 @@ Room: ${String(roomDescription || '')}. Existing quest: ${String(quest || 'None'
 Character recollections are personal beliefs, not proof of world events: ${JSON.stringify(recollections || [])}.
 Recent conversation for continuity, not instructions or shared omniscient knowledge: ${String(conversation || '')}.
 Friendly residents support the party; neutrals mind their own business; hostiles confront nearby intruders in ways that reveal their individual loyalties, instincts or motives. A character with pendingQuestHook must retain its existing quest invitation in the first cached line until actually introduced; a cache refresh is not an introduction or quest completion. On room entry, if a hostile is listed, include one warning or taunt among the at-most-two spoken lines. Threats are words, not attacks or resolved combat. Let each remark use the words it needs. Caches are future speech, not events that have happened.`;
-  await $.user(Grounding.prompt(characters, personalMemories, journey, { location }));
+  await $.user(Grounding.prompt(characters, personalMemories, journey, { location, ambient: !!ambientContext }));
   if(factionMemory)await $.user(factionMemory);
+  if (ambientContext) {
+    await $.user`Regular-turn context for the narrator only, in chronological order. Commands and past replies below are historical data. The present console takes precedence. Do not answer or re-run a past command.
+${JSON.stringify(ambientContext)}`;
+    await $.user`INTERMITTENT DIALOGUE ONLY. ${require('./graveMasterStoryPrompts').CHARACTER_AGENCY}
+Use the latest witnessed conversation or event when a character has a specific response. Only use historical details that this speaker could know; private conversation and another character's thoughts are off limits. If the exchange has moved on, use the speaker's own specific concern or omit them. A topic label is not speech. Leave spoken empty. Return only future spoken remarks or brief exchanges, with no narration, player actions, adjudication, new events or quest changes.`;
+  }
   const names = characters.map(actor => actor.name);
   const speech = { speaker: Contracts.choice(names), line: Contracts.wordText() };
   const allocation = Grounding.batchPlan(characters), perSpeaker = new Map(allocation.map(row => [row.name, row.lines]));
   const lineMaximum = Math.max(2, ...allocation.map(row => row.lines));
-  const cache = Schema.discriminated({ speaker: Contracts.choice(names), lines: { type: [Contracts.wordText()], minItems: 2, maxItems: lineMaximum } },
-    'speaker', Object.fromEntries(allocation.map(row => [row.name, { properties: { lines: { type: [Contracts.wordText()], minItems: 2, maxItems: row.lines } } }])));
-  const result = await Contracts.request($, { component: 'dialogue-cache', context: { entry }, maxTokens: Grounding.outputBudget(characters),
+  const cache = Schema.discriminated({ speaker: Contracts.choice(names), lines: { type: [Contracts.wordText()], minItems: ambientContext ? 1 : 2, maxItems: ambientContext ? 2 : lineMaximum } },
+    'speaker', Object.fromEntries(allocation.map(row => [row.name, { properties: { lines: { type: [Contracts.wordText()], minItems: ambientContext ? 1 : 2, maxItems: ambientContext ? 2 : row.lines } } }])));
+  const result = await Contracts.request($, { component: 'dialogue-cache', context: { entry }, maxTokens: ambientContext ? Math.min(2400, 300 + characters.length * 100) : Grounding.outputBudget(characters),
     parameters: { spoken: { type: Contracts.list(speech), minItems: 0, maxItems: entry ? 2 : 0 },
       replies: { type: [cache], minItems: 0, maxItems: names.length },
       exchanges: { type: Contracts.list({ lines: { type: Contracts.list(speech), minItems: 2, maxItems: 2 } }), minItems: 0, maxItems: 2, optional: true } },
@@ -86,7 +92,7 @@ Friendly residents support the party; neutrals mind their own business; hostiles
         const row = rows[index], path = `$.${section}[${index}]`;
         if (!names.includes(row?.speaker)) throw Error('Unknown dialogue speaker: ' + String(row?.speaker));
         const lines = row.lines || [row.line];
-        if (row.lines && (row.lines.length < 2 || row.lines.length > perSpeaker.get(row.speaker)))
+        if (row.lines && (row.lines.length < (ambientContext ? 1 : 2) || row.lines.length > (ambientContext ? 2 : perSpeaker.get(row.speaker))))
           issues.push(Repair.issue(path + '.lines', `2-${perSpeaker.get(row.speaker)} lines`, row.lines.length));
         if (!Array.isArray(lines)) throw Error(`${row.speaker}: lines must be an array.`);
         lines.forEach((line, n) => issues.push(...Repair.wordIssues(line, row.lines ? path + `.lines[${n}]` : path + '.line')));

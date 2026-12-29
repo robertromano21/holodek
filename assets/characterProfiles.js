@@ -45,7 +45,7 @@
     if(/\b(?:apprentice|mentor|teacher|friend|sister|brother|mother|father|daughter|son|partner|family|child|promise|forgave|betrayal|rival|favorite|favourite|proud|ashamed|embarrass|i (?:miss|prefer|enjoy|love|regret|remember learning|want to learn|used to play))\b/.test(line))return false;
     return senses.length>=2||/\b(?:the (?:sound|noise|silence|wind|air|sky|smell|scent|taste|echo|hum)|i (?:hear|heard|smell|can hear)|sounds? (?:like|different)|(?:too|this|so) loud|listen to)\b/.test(line)||/\b(?:smell|noise|sound|odo[u]?r)(?:['’]s| is)\s/.test(line);
   }
-  function dialogueScaffold(value){return /^(?:different thought|encounterid|reply|remark|focus|speaker|line)\s*[:.]?$/i.test(clean(value));}
+  function dialogueScaffold(value){return /^(?:different thought|encounterid|reply|remark|focus|speaker|line)\s*[:.]?$|^a_[a-z_]+[.!?]?$|^(?:ownLife|differentThought|greeting|reply|remark|speaker|line)\s*:/i.test(clean(value));}
   function needsPersonalTopics(actor){
     const profile=actor?.profile||actor?.background||{};
     if(conversationTopics(profile.conversationTopics||actor?.conversationTopics).length)return false;

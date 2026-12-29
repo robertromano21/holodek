@@ -119,8 +119,15 @@ function install(app, options) {
         characterTraits: { ...Traits.getCachedTraitSpecs(), ...(browser.data.characterTraits || {}) },
         server: snapshot, browser }, req.body);
     });
-    console.info('[GameSaved]', JSON.stringify({ slot: result.slot, runId: result.runId, roomKey: result.roomKey, bytes: result.bytes }));
-    res.json({ saved: true, ...result });
+    let ramkv = null;
+    try {
+      ramkv = await require('./retort/ramkvWarehouse').defaultWarehouse.saveSession(req.params.slot, {
+        directory: path.dirname(store.file(req.params.slot)),
+        meta: { runId: result.runId, roomKey: result.roomKey, turns: result.turns },
+      });
+    } catch (e) { ramkv = { saved: false, reason: e.message }; }
+    console.info('[GameSaved]', JSON.stringify({ slot: result.slot, runId: result.runId, roomKey: result.roomKey, bytes: result.bytes, ramkvSaved: !!ramkv?.saved }));
+    res.json({ saved: true, ...result, ...(ramkv?.saved ? { ramkv: { path: ramkv.path, prefixHash: ramkv.prefixHash, pinnedBlocks: ramkv.pinnedBlocks?.length || 0 } } : {}) });
   }));
   router.post('/:slot/load', handle(async (req, res) => {
     const loaded = await exclusive(req, async () => {
@@ -152,8 +159,14 @@ function install(app, options) {
         updatedGameConsole: state.getUpdatedGameConsole(), roomNameDatabaseString: state.getRoomNameDatabase(),
         combatCharactersString: state.getCombatCharactersString(), dungeon, population: state.getRoomPopulation(geo) };
     });
-    console.info('[GameLoaded]', JSON.stringify({ slot: req.params.slot, runId: loaded.runId, roomKey: loaded.roomKey }));
-    res.json(loaded);
+    let ramkv = null;
+    try {
+      ramkv = await require('./retort/ramkvWarehouse').defaultWarehouse.loadSession(req.params.slot, {
+        directory: path.dirname(store.file(req.params.slot)),
+      });
+    } catch (e) { ramkv = { loaded: false, reason: e.message }; }
+    console.info('[GameLoaded]', JSON.stringify({ slot: req.params.slot, runId: loaded.runId, roomKey: loaded.roomKey, ramkvLoaded: !!ramkv?.loaded }));
+    res.json({ ...loaded, ...(ramkv?.loaded ? { ramkv: { path: ramkv.path, tokensRestored: ramkv.tokensRestored, repinnedBlocks: ramkv.repinnedBlocks?.length || 0 } } : {}) });
   }));
   router.use((e, req, res, next) => res.status(e.type === 'entity.too.large' ? 413 : 400).json({ error: 'Invalid or oversized save request.' }));
   // Install ahead of the old general JSON parser as well, so this can be added

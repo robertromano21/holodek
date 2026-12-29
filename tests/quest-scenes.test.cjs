@@ -42,6 +42,30 @@ function noticeFixture(kind='npc') {
     dialogue:[{speaker,line:'I have an obligation to discuss with you.',recipient:'PC'}],...extra},f.broadcast);
   return f;
 }
+test('a saved prose-as-name quest uses its inscription title and keeps the bound reading playable', () => {
+  const f = noticeFixture('writing'), db = f.db(), task = f.task();
+  const hook = task.story.stages[0], room = db[f.roomKey];
+  const writing = room.inscriptions.find(record => record.id === hook.readableId);
+  const badName = 'the player stands at the ruined temple and must find the hidden stairway';
+  writing.name = badName;
+  writing.title = 'The Hollow Webs';
+  hook.name = task.story.hook.name = task.story.fallback.name = badName;
+  f.d.questWritings.find(record => record.id === writing.id).name = badName;
+  f.state.setRoomNameDatabase(JSON.stringify(db));
+  const oldBinding = Q.taskBinding(task);
+  const action = Journal.project(f.state).objective.nextAction;
+  assert.equal(action, 'Read "The Hollow Webs"');
+  assert.match(S.describe(task, db), /Read "The Hollow Webs"/);
+  const plan = Read.prepare({ input: action, consoleText: f.state.getUpdatedGameConsole(), database: f.db(),
+    dungeon: f.d, actor: JSON.parse(f.state.getCombatCharactersString())[0], geoKey: f.roomKey });
+  assert.equal(plan.allowed, true);
+  assert.equal(plan.record.id, writing.id);
+  assert.equal(plan.record.name, badName);
+  S.onRead(f.state, plan, f.broadcast);
+  assert.equal(Q.taskBinding(task), oldBinding);
+  assert.equal(f.view().stageId, 'objective');
+  assert.equal(Journal.project(f.state).objective.nextAction, task.desc);
+});
 test('quest preparation, room polling and unrelated speakers do not announce the saved hook',()=>{
   const f=noticeFixture();assert.equal(f.view().stageId,'hook');assert.equal(f.events.length,0);
   assert.equal(f.dialogue('Another resident'),false);assert.equal(f.events.length,0);
@@ -136,7 +160,7 @@ test('direct answered dialogue offers the current quest scene without choosing i
   assert.equal(f.view().stageId,'hook','dialogue only offers the scene');
   f.choose('accept');f.carry();assert.equal(f.view().stageId,'resolution');
   assert.equal(Journal.project(f.state).objective.nextAction,`Speak with ${f.name}`);
-  for(const input of ['ask another resident about Edrin','look at Edrin Farrows'])
+  for(const input of ['ask another resident about Edrin','look at Edrin Farrows','Ask, "What news of Hades?"'])
     assert.equal(S.dialogueOffer(f.state,input,speech),null);
   assert.equal(S.dialogueOffer(f.state,'ask Edrin about the promise',[{speaker:'Another resident',line:'Hello.',recipient:'PC'}]),null);
   assert.equal(S.dialogueOffer(f.state,'ask Edrin about the promise',[{speaker:f.name,line:'Hello.',recipient:'Another resident'}]),null);

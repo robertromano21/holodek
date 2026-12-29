@@ -227,7 +227,7 @@ CATALOG: ${JSON.stringify(Object.fromEntries(Object.entries(CATALOG).filter(([id
       const result = await Contracts.request($, { component: 'environment-intent', context: { geoKey: sourceKey }, maxTokens: 600,
         localWork: { brief: `Choose only an environment template and atmospheric hint for the requested declared neighbor. No actors, items, exits, quests, rewards or completed events. Exact allowed template enums are in each part's schema. root-first-wasteland means wasteland; root-other-indoor and z<0 mean covered indoor space. Natural underground places retain real rock ceilings and connected dry routes; a village in a cavern is cavern-scale, not a house. Preserve bound targets and use the supplied quest only for spatial affordances. Existing saved places are never renamed or replaced. Read-only context: ${JSON.stringify({ ...context, atlas: undefined })}` },
         parameters: { directions: Contracts.object(Object.fromEntries(candidates.map(candidate => [candidate.direction, Contracts.object({
-          template: Contracts.choice(allowed(candidate)), hint: { type: String, maxLength: 240 } })]))) },
+          template: Contracts.choice(allowed(candidate)), hint: { type: String } })]))) },
         validate(parsed) {
           if (!record(parsed?.directions)) throw Error('directions: expected one object keyed by the requested directions.');
           const errors = [];

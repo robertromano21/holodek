@@ -32,6 +32,51 @@ function model(answers) {
 const fresh = { proof: 'dispatch', issue: 'the drowned ledger', topics: ['the ledger'], record: 'harbour manifest', refuge: 'lamp-lit hostel', desk: 'tide clerks',
   testimony: 'sworn statement', survey: 'tide count', countersign: 'clerk seal', closure: 'lamp-out notice', closureText: 'The hostel lamps have gone out.', window: 'Ledger hatch',
   lateEnd: 'the clerks seal the ledger for good', routeMark: 'chalk tally', actions: ['hand the statement to'], lead: 'The clerk seal still names the buyer.', ties: [] };
+test('the compact district route ends on complete JSON and keeps the cap during targeted repair', async t => {
+  const Models = require('../retort/gameModels'), { createRuntime } = require('../retort/gameRetort');
+  const prior = Models.current().id;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'district-wire-'));
+  t.after(() => { Models.restore(prior); fs.rmSync(dir, { recursive: true, force: true }); });
+  const ctx = { proofs: ['dispatch'], genre: 'noir', community: { name: 'Lantern Quay' }, keep: { refuge: fresh.refuge },
+    campaign: { quest: { 'Current Quest': 'Recover the Lantern' },
+      journal: Array.from({ length: 6 }, (_, i) => ({ text: 'Journal entry number ' + i })) } };
+  const expected = { ...fresh, ties: [{ kind: 'follows-quest', ref: 'quest', how: 'The manifest records the lantern.' }] };
+  for (const [id, repair] of [['qwen3.5-0.8b'], ['qwen3.5-2b'], ['qwen3.5-4b'], ['qwen3.5-hybrid'], ['dory2.0-4b'], ['dory2.0-4b', true]]) {
+    Models.restore(id);
+    const requests = [], controllers = [];
+    const answers = repair ? [{ ...expected, refuge: 'wrong hostel' }, { fix_0: fresh.refuge }] : [expected];
+    const client = { chat: { completions: { create: async body => {
+      requests.push(body);
+      assert.ok(answers.length, 'unexpected additional generation');
+      const answer = JSON.stringify(answers.shift()), controller = new AbortController();
+      controllers.push(controller);
+      return { controller, async *[Symbol.asyncIterator]() {
+        yield { choices: [{ delta: { content: answer.slice(0, -1) } }] };
+        yield { choices: [{ delta: { content: '}' } }] };
+        assert.fail('The model should be stopped before any further output.');
+      } };
+    } } } };
+    const runtime = createRuntime({ models: { ...Models, getLocalClient: () => client }, log() {} });
+    const plan = await runtime.run(runtime.retort(async $ => {
+      await $.user('previous room transcript');
+      return Plan.author($, ctx, { dir });
+    }), null, { shouldSaveToLog: false });
+    assert.deepEqual(plan, expected, id);
+    assert.equal(requests.length, repair ? 2 : 1, id);
+    for (const body of requests) {
+      assert.equal(body.max_tokens, 2048, id);
+      assert.equal(body.response_format.type, 'json_schema', id);
+    }
+    assert.ok(controllers.every(controller => controller.signal.aborted), id);
+    const prompt = requests[0].messages.map(message => message.content).join('\n');
+    assert.match(prompt, /Lantern Quay/);
+    assert.match(prompt, /Recover the Lantern/);
+    assert.match(prompt, /Keep these exactly: \{"refuge":"lamp-lit hostel"\}/);
+    assert.match(prompt, /Journal entry number 5/);
+    assert.doesNotMatch(prompt, /previous room transcript|Journal entry number 0/);
+    if (repair) assert.deepEqual(Object.keys(requests[1].response_format.json_schema.schema.properties), ['fix_0']);
+  }
+});
 function withQuest(w) { const text = w.state.getUpdatedGameConsole; w.state.getUpdatedGameConsole = () => text() + QUEST; return w; }
 async function runQueue(w, fake, userInput = '') {
   await Region.ensure(fake.$, w.state, { request: fake.request, userInput });

@@ -237,7 +237,19 @@ function validate(raw,recent=[],revision){
         return {path:'$.'+field[1]+'.'+field[2],message:field[3],...sized};
       return {path:(index<0?'$':'$.themes['+index+']')+'.'+field[2],message:field[3],...sized};
     });
-    throw Repair.invalid([...issues,...ambienceIssue()]);
+    // Report invalid episode rhythms in the same repair instead of discovering them on the next attempt.
+    const earlyEpisodeIssues=[];
+    if(revision>=Grammar.VERSION){
+      for(const [index,theme] of [raw,...raw.themes].entries()){
+        if(!Array.isArray(theme?.episodes))continue;
+        const prefix=index===0?'$':'$.themes['+(index-1)+']';
+        theme.episodes.forEach((row,i)=>{
+          try{rhythm(row?.motifRhythm,'motifRhythm');}
+          catch(error){earlyEpisodeIssues.push({path:prefix+'.episodes['+i+'].motifRhythm',message:error.message});}
+        });
+      }
+    }
+    throw Repair.invalid([...issues,...earlyEpisodeIssues,...ambienceIssue()]);
   }
   if(revision>=Grammar.VERSION){
     const episodeIssues=[];
@@ -378,20 +390,97 @@ Provide title and a concise rationale tied to THIS room. All musical choices mus
     themes:parameters.themes.map(row=>({...row,type:{...row.type,leitmotif:enumField(guide.motif),style:enumField(guide.styles)}}))};
   const contract=Choices.create(themedParameters,seed,guide.genres,{direction},suiteChoices(context));
   const episodePaths=Object.keys(offered).flatMap(name=>['A','B'].map(part=>name+'/'+part));
+  const offeredProgressionNames=Object.keys(offered);
+  const episodeRhythm={type:[{type:Number,enum:[4,8,16]}],minItems:5,maxItems:9};
   const episodeSchema=count=>({type:Contracts.list({
     role:enumField(Episodes.ROLES), weight:{type:Number,enum:Episodes.WEIGHTS}, scale:enumField(spec.scales),
     keyShift:{type:Number,enum:Episodes.KEY_SHIFTS},
-    paths:{type:[enumField(episodePaths)],minItems:count,maxItems:count},
-    motifRhythm:enumField(contract.bars),motifContour:contourNumbers(Array.from({length:12},(_,i)=>i-4)),
+    paths:{type:Contracts.list({progression:enumField(offeredProgressionNames),part:enumField(['A','B'])}),minItems:count,maxItems:count},
+    motifRhythm:episodeRhythm,motifContour:contourNumbers(Array.from({length:12},(_,i)=>i-4)),
     groove:enumField(Grammar.GROOVES),bassStyle:enumField(spec.bassStyles),texture:enumField(spec.textures)
   }),minItems:Episodes.ROLES.length,maxItems:Episodes.ROLES.length});
-  await $.user`STRUCTURED CHOICES: harmony is one complete mode/progression/contrastProgression enum. orchestration is one complete texture/percussion/framing/transients enum (themes omit transients). Choose each as a unit; do not return those individual fields. Each rhythm is a STRING enum containing a complete valid bar, not an array to invent or add up. Choose the statement from its motifRhythm enum, whose cells carry a weak onset across a beat; answerRhythm and contrastRhythm also offer straight cells for contrast. Count comma-separated events to match each contour. You still author every contour, development and performance choice. Drumless transients are already off in the orchestration choice.`;
+  await $.user`STRUCTURED CHOICES: Choose scale, progression, and contrastProgression as separate short enums (both progressions must support the chosen scale). Choose texture, percussion, frameArp (boolean), and extensions.transients as separate short fields (when percussion is none, extensions.transients must be off). Write motifRhythm, answerRhythm, contrastRhythm, and each episode motifRhythm as arrays of 5-9 durations from [4, 8, 16] summing to one 4/4 bar (4=4 units, 8=2 units, 16=1 unit, total=16 units, at least two distinct durations; valid examples: [4,8,8,4,4], [8,8,4,8,8,4], [4,8,8,4,8,8], [8,16,16,8,8,4,4], [4,8,16,16,8,8,4]). Match each contour array length to its rhythm array length. Write each episode's paths as distinct { progression, part } entries (no duplicates within an episode) where every progression supports that episode's scale and part is A or B.`;
   const themeRows=contract.parameters.themes.map(row=>({...row,type:{...row.type,episodes:episodeSchema(Episodes.SIDE_PATHS_PER_EPISODE)}}));
   const chosenRoles=local?spec.suiteForms[direction.suiteForm]:null;
   const roomParameters={...contract.parameters,episodes:episodeSchema(Episodes.PATHS_PER_EPISODE),
     themes:chosenRoles?{type:themeRows,minItems:chosenRoles.length,maxItems:chosenRoles.length}:themeRows,
     suiteForm:enumField(local?[direction.suiteForm]:forms),...Object.fromEntries(Object.entries(diversity.allowed).map(([field,choices])=>[field,enumField(choices)]))};
-  const result=await Contracts.request($,{component:'sid-composition',context:{geoKey:roomKey,runId},parameters:roomParameters,maxTokens:6400,attempts:3,
+  const harmonyTable=spec.scales.map(scale=>scale+': '+Object.keys(offered).filter(name=>offered[name].modes.includes(scale)).join(', ')).join('; ');
+  const harmonyGuide='HARMONY COMPATIBILITY (authoritative list for every theme, side theme and episode): '+harmonyTable+'. '+
+    'For the room theme and each side theme, first choose scale, then choose BOTH progression and contrastProgression from that same scale row. '+
+    'For each episode, independently choose its scale, then choose every path progression only from that episode scale row. '+
+    'Each episode needs exactly '+Episodes.PATHS_PER_EPISODE+' distinct paths in the room theme and '+Episodes.SIDE_PATHS_PER_EPISODE+
+    ' in a side theme; the same progression and part pair may not appear twice in one episode. '+
+    'In mixolydian, mixo_march/A and western_horizon/A are the same chords; do not use both in one episode. '+
+    'Each episode must introduce at least one path not used immediately before it: the first episode differs from the theme progression/A and contrastProgression/B, and later episodes differ from the previous episode. '+
+    'Release episodes use keyShift 0. Before answering, check every harmony field against this table.';
+  await $.user(harmonyGuide);
+  const rhythmCombinations=[];
+  for(let n=5;n<=9;n++)for(let q=0;q<=4;q++)for(let e=0;e<=8;e++){
+    const s=n-q-e;
+    if(s>=0&&4*q+2*e+s===16&&[q,e,s].filter(v=>v>0).length>=2)
+      rhythmCombinations.push(n+' events: '+[q?[q+' quarter notes (4)']:null,e?[e+' eighth notes (8)']:null,s?[s+' sixteenth notes (16)']:null].filter(Boolean).join(' + '));
+  }
+  const rhythmRule='One 4/4 bar is exactly 16 sixteenth-note units. The values are note denominators: 4 lasts 4 units, 8 lasts 2 units, 16 lasts 1 unit. '+
+    'Choose exactly one of these complete combinations, then arrange its notes in any original order: '+rhythmCombinations.join('; ')+'. '+
+    'Do not add, remove or change any note after choosing the combination. The matching contour must have the same number of entries.';
+  await $.user('RHYTHM COMPOSITION (applies to motifRhythm, answerRhythm, contrastRhythm and every episode motifRhythm, in the room theme and all side themes): '+rhythmRule);
+  const describe=(field,description)=>({...field,description});
+  roomParameters.progression=describe(roomParameters.progression,'Choose a progression compatible with this theme scale. '+harmonyTable+'.');
+  roomParameters.contrastProgression=describe(roomParameters.contrastProgression,'Choose a contrast progression compatible with this theme scale. '+harmonyTable+'.');
+  const describeEpisodes=episodes=>{
+    const item=episodes.type[0];
+    const body={...item.type,
+      paths:{...item.type.paths,description:'Distinct harmonic paths, all compatible with this episode scale. '+harmonyTable+'.'},
+      motifRhythm:describe(item.type.motifRhythm,rhythmRule),
+      keyShift:{...item.type.keyShift,description:'Use 0 for the release episode.'}};
+    return {...episodes,type:[{...item,type:body}]};
+  };
+  roomParameters.episodes=describeEpisodes(roomParameters.episodes);
+  const rhythmFields=['motifRhythm','answerRhythm','contrastRhythm'];
+  for(const field of rhythmFields)roomParameters[field]=describe(roomParameters[field],rhythmRule);
+  const describeTheme=row=>({...row,type:{...row.type,
+    ...Object.fromEntries(rhythmFields.map(field=>[field,describe(row.type[field],rhythmRule)])),
+    progression:describe(row.type.progression,'Choose a progression compatible with this side theme scale. '+harmonyTable+'.'),
+    contrastProgression:describe(row.type.contrastProgression,'Choose a contrast progression compatible with this side theme scale. '+harmonyTable+'.'),
+    episodes:describeEpisodes(row.type.episodes)}});
+  roomParameters.themes=Array.isArray(roomParameters.themes)?roomParameters.themes.map(describeTheme):
+    {...roomParameters.themes,type:roomParameters.themes.type.map(describeTheme)};
+  if(!local){
+    // Every offered string is a complete 16-unit bar, matching the rhythms offered to local models.
+    const cloudRhythmRule='Return one complete rhythm string from this field enum. Each string is a comma-separated list of note denominators totaling exactly 16 units. '+
+      'The matching contour must have exactly one degree per note in the chosen string.';
+    const motifBars=contract.bars.filter(bar=>Choices.rhythmProfile(bar).anticipations>0);
+    const cloudRhythm=key=>({type:String,enum:(key==='motifRhythm'?motifBars:contract.bars).slice(),
+      description:cloudRhythmRule+(key==='motifRhythm'?' Each offered motif rhythm contains an anticipation across a beat.':'')});
+    const episodeRhythmChoice={type:String,enum:contract.bars.slice(),description:cloudRhythmRule};
+    const constrainEpisodes=episodes=>{
+      const item=episodes.type[0];
+      return {...episodes,type:[{...item,type:{...item.type,motifRhythm:episodeRhythmChoice}}]};
+    };
+    const constrainTheme=body=>({...body,
+      ...Object.fromEntries(rhythmFields.map(field=>[field,cloudRhythm(field)])),
+      episodes:constrainEpisodes(body.episodes)});
+    Object.assign(roomParameters,constrainTheme(roomParameters));
+    const constrainRow=row=>({...row,type:constrainTheme(row.type)});
+    roomParameters.themes=Array.isArray(roomParameters.themes)?roomParameters.themes.map(constrainRow):
+      {...roomParameters.themes,type:roomParameters.themes.type.map(constrainRow)};
+    await $.user('RHYTHM OUTPUT FORMAT: Write every motifRhythm, answerRhythm, contrastRhythm and episode motifRhythm as a single comma-separated string selected exactly from that field schema enum, not as an array. All offered rhythms are complete 16-unit bars.');
+  }
+  const contourRule='Start at 0 and write exactly one degree per note of the matching rhythm. The arranger moves strong beats and long notes to chord tones, which compresses narrow melodies. '+
+    'Make this motif span 5 to 7 scale degrees between its lowest and highest degree, and use at least four different degrees. '+
+    'Include at least one chord tone away from the tonic, such as 2, 4 or 7, or -3 or -5. Move mostly by 1 or 2 scale steps, with at most two leaps of 3 to 5. '+
+    'Do not keep the whole melody within three scale degrees of its start, as in [0,1,2,1,-1]. '+
+    'Examples by length: 5 notes [0,2,4,5,2]; 6 notes [0,2,4,5,3,1]; 7 notes [0,1,2,4,5,3,2]; 8 notes [0,1,2,4,5,4,2,0]; 9 notes [0,1,2,4,5,4,3,2,0]. Compose an original contour of similar breadth.';
+  const describeContour=body=>({...body,motifContour:{...body.motifContour,description:contourRule}});
+  if(!local){
+    Object.assign(roomParameters,describeContour(roomParameters));
+    const row=r=>({...r,type:describeContour(r.type)});
+    roomParameters.themes=Array.isArray(roomParameters.themes)?roomParameters.themes.map(row):
+      {...roomParameters.themes,type:roomParameters.themes.type.map(row)};
+  }
+  await $.user('MOTIF CONTOUR (room theme and every side theme): '+contourRule);
+  const result=await Contracts.request($,{component:'sid-composition',context:{geoKey:roomKey,runId},parameters:local?Choices.constrainLocalTheme(roomParameters,offered,contract.bars):roomParameters,maxTokens:6400,attempts:3,
     localWork:{...LocalWork.rules(episodePaths),leading:['title','rationale','style','key','bpm','suiteForm','leadPatch','bassPatch','arpPatch','harmony','orchestration','motifRhythm','motifContour','answerRhythm','contrastRhythm','contrastContour'],
       brief:`Compose original SID music for ${roomKey}. Room: ${LocalWork.roomBrief(description)}. Setting: ${localSetting}.
 Use the room's own lore. The schema gives the permitted leitmotifs and suite forms.
@@ -419,8 +508,7 @@ Choose exact enums from the schema. A main hook leads to departure, development,
       }
       const accepted=validate(decoded,recent,Grammar.VERSION);
       const mismatches=DIRECTION_FIELDS.filter(field=>accepted[field]!==direction[field]);
-      if(mismatches.length)throw Repair.invalid(mismatches.map(field=>({path:'$.'+
-        (['texture','percussion'].includes(field)?'orchestration':field),message:field+' from musical direction: choose exactly '+direction[field]})));
+      if(mismatches.length)throw Repair.invalid(mismatches.map(field=>({path:'$.'+field,message:field+' from musical direction: choose exactly '+direction[field]})));
       for(const theme of [accepted,...accepted.themes]){
         if(theme.style!==undefined)choice(theme.style,guide.styles,'style');
         choice(theme.leitmotif,guide.motif,'leitmotif');

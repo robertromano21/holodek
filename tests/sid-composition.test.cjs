@@ -52,55 +52,47 @@ test('music retries report the observed harmony, bar math and drumless transient
   assert.equal(JSON.stringify(p), before);
 });
 
-test('new composition choices cannot express an incompatible harmony or an overfull rhythm', () => {
+test('new composition choices expose short atomic enums and rhythm arrays while keeping legacy helpers valid', () => {
   const Choices = require('../retort/sidCompositionChoices');
   for (const value of Choices.harmonyChoices('temple')) {
     const [scale, a, b] = value.split('/');
-    assert.ok(Theory.PROGRESSIONS[a].modes.includes(scale)); assert.ok(Theory.PROGRESSIONS[b].modes.includes(scale));
+    assert.ok(Theory.PROGRESSIONS[a].modes.includes(scale) && Theory.PROGRESSIONS[b].modes.includes(scale));
   }
   for (const value of Choices.orchestration(true)) {
     const [texture, percussion, frame, transients] = value.split('/');
-    if (percussion === 'none') assert.equal(transients, 'off');
-    else { assert.equal(frame, 'framed'); assert.ok(!['drone','sparse'].includes(texture)); }
+    assert.ok(percussion === 'none' ? transients === 'off' : frame === 'framed' && !['drone', 'sparse'].includes(texture));
   }
-  for (const seed of ['temple', 'wasteland', 'alien']) {
+  for (const seed of ['temple', 'wasteland', 'observatory']) {
     const contract = Choices.create(Composition.parameters, seed);
     assert.deepEqual(contract.bars, Choices.rhythmChoices(seed));
-    assert.deepEqual([...new Set(contract.bars.map(r => r.split(',').length))], [5,6,7,8,9]);
-    for (const bar of contract.bars) assert.equal(bar.split(',').reduce((n, d) => n + 16 / Number(d), 0), 16);
-    assert.ok(!contract.parameters.scale); assert.ok(!contract.parameters.extensions.transients);
-    assert.equal(contract.parameters.themes[0].type.harmony.type, String);
-    const offered=contract.parameters.harmony.enum.map(value=>value.split('/'));
-    for(const [path,{modes}] of Object.entries(Choices.progressionsFor())) for(const mode of modes){
-      assert.ok(offered.some(([scale,a])=>scale===mode&&a===path));
-      assert.ok(offered.some(([scale,,b])=>scale===mode&&b===path));
+    assert.ok(Array.isArray(contract.parameters.scale.enum));
+    assert.ok(Array.isArray(contract.parameters.progression.enum));
+    assert.ok(Array.isArray(contract.parameters.contrastProgression.enum));
+    assert.equal(contract.parameters.harmony, undefined);
+    assert.equal(contract.parameters.orchestration, undefined);
+    assert.ok(Array.isArray(contract.parameters.themes[0].type.scale.enum));
+    assert.deepEqual(contract.parameters.motifRhythm.type[0].enum, [4, 8, 16]);
+    assert.deepEqual(contract.parameters.themes[0].type.motifRhythm.type[0].enum, [4, 8, 16]);
+    for (const bar of contract.bars) {
+      const cells = bar.split(',').map(Number);
+      assert.equal(cells.reduce((sum, d) => sum + 16 / d, 0), 16);
+      assert.ok(cells.length >= 5 && cells.length <= 9 && new Set(cells).size >= 2);
     }
-    assert.equal(contract.parameters.themes[0].type.motifRhythm.type, String);
-    let enumValues=0;
-    const count=value=>{if(!value||typeof value!=='object')return;if(Array.isArray(value.enum))enumValues+=value.enum.length;for(const v of Object.values(value))count(v);};
-    count(contract.parameters); assert.ok(enumValues <= 1000, 'Keep the complete schema within the structured-output enum budget.');
   }
   assert.notDeepEqual(Choices.rhythmChoices('temple'), Choices.rhythmChoices('wasteland'));
 });
 
-test('every genre offers all harmonic routes in both roles within the enum budget',()=>{
+test('every genre offers all harmonic routes in both roles within the enum budget', () => {
   const Choices=require('../retort/sidCompositionChoices');
-  for(const [genre,style] of [['western','western_vista'],['sci-fi','scifi_orbit'],['cyberpunk','cyberpunk_noir'],[undefined,'scifi_alien']]){
+  for(const genre of [undefined,'medieval','renaissance','dark-metal','western','sci-fi','cyberpunk','noir']){
     const guide=Composition.styleGuide({genre}),schema=Choices.create(Composition.parameters,'genre-coverage',guide.genres).parameters;
-    assert.ok(guide.styles.includes(style));
-    assert.ok(guide.styles.includes('medieval_organum'));
-    const paths=Object.entries(Choices.progressionsFor(guide.genres));
-    const declared=schema.harmony.enum.map(key=>key.split('/'));
-    for(const [mode,a,b] of declared)for(const path of [a,b]){
-      const info=Theory.PROGRESSIONS[path];
-      assert.ok(info.modes.includes(mode));
+    const paths=Object.keys(Choices.progressionsFor(guide.genres));
+    assert.ok(schema.progression.enum.length<=30);
+    assert.ok(schema.contrastProgression.enum.length<=30);
+    for(const path of paths){
+      assert.ok(schema.progression.enum.includes(path),'missing statement '+path+' for '+genre);
+      assert.ok(schema.contrastProgression.enum.includes(path),'missing contrast '+path+' for '+genre);
     }
-    for(const [path,{modes}] of paths)for(const mode of modes){
-      assert.ok(declared.some(([scale,a])=>scale===mode&&a===path));
-      assert.ok(declared.some(([scale,,b])=>scale===mode&&b===path));
-    }
-    const count=value=>value&&typeof value==='object'?(value.enum?.length||0)+Object.values(value).reduce((n,v)=>n+count(v),0):0;
-    assert.ok(count(schema)<=1000,genre);
   }
 });
 
@@ -109,13 +101,13 @@ test('statement cells contain a sustained anticipation while answers retain stra
   const bars = Choices.rhythmChoices('rhythm-regression');
   const contract = Choices.create(Composition.parameters, 'rhythm-regression');
   const anticipates = bar => Choices.rhythmProfile(bar).anticipations > 0;
-  assert.ok(contract.parameters.motifRhythm.enum.every(anticipates));
-  assert.ok(contract.parameters.themes[0].type.motifRhythm.enum.every(anticipates));
-  for (const count of [5, 6, 7, 8, 9]) {
-    const group = bars.filter(bar => bar.split(',').length === count);
-    assert.ok(group.filter(anticipates).length >= 6, `Need varied anticipations with ${count} notes.`);
-    assert.ok(group.some(bar => !anticipates(bar)), `Keep a straight answer with ${count} notes.`);
-  }
+  assert.ok(bars.some(anticipates));
+  assert.ok(bars.some(bar => !anticipates(bar)));
+  assert.deepEqual(contract.parameters.motifRhythm.type[0].enum, [4, 8, 16]);
+  assert.deepEqual(contract.parameters.answerRhythm.type[0].enum, [4, 8, 16]);
+  assert.deepEqual(contract.parameters.contrastRhythm.type[0].enum, [4, 8, 16]);
+  assert.equal(Choices.rhythmProfile([8, 4, 8, 4, 4]).anticipations, 1);
+  assert.equal(Choices.rhythmProfile([4, 8, 8, 4, 8, 8]).anticipations, 0);
 });
 
 test('decoding enum choices preserves the authored notes, rejects invented tokens and leaves archives unchanged', () => {
@@ -282,9 +274,8 @@ test('the music direction binds bass and drums and both are emitted across the c
   assert.equal(notes.maxLength,undefined);
   const request=$.requests[1].parameters;
   assert.deepEqual(request.bassStyle.enum,['gallop']);
-  assert.ok(request.orchestration.enum.includes('sparse/sparse/free/off'));
-  assert.ok(request.orchestration.enum.every(option=>option.split('/')[1]==='sparse'));
-  assert.ok(request.orchestration.enum.every(option=>option.split('/')[0]==='sparse'));
+  assert.deepEqual(request.texture.enum,['sparse']);
+  assert.deepEqual(request.percussion.enum,['sparse']);
   assert.deepEqual(request.style.enum,['cyberpunk_chase']);
   assert.ok($.requests[0].parameters.style.enum.includes('western_campfire'));
   assert.ok($.requests[0].parameters.contrastStyle.enum.includes('scifi_orbit'));

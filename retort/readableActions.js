@@ -3,6 +3,18 @@ const R=require('../assets/readableItems'),P=require('../assets/physicalPuzzles'
 const {position,lineClear}=require('./dungeonReach');
 const I=require('../assets/dungeonInhabitants');
 const Discovery=require('../assets/outdoorDiscovery');
+const {isQuestWritingName}=require('./holodekObjectName');
+function questReadableName(record) {
+  if (!record.questStoryId) return record.name;
+  const prose = [record.backstory, ...(record.chapters || []).map(chapter => chapter.text)];
+  if (isQuestWritingName(record.name, prose)) return record.name;
+  return isQuestWritingName(record.title, prose) ? record.title : 'quest inscription';
+}
+function stageReadableName(database, stage) {
+  const room = database[stage.roomKey];
+  const record = room?.inscriptions?.find(row => row.id === stage.readableId && row.name === stage.name);
+  return record ? questReadableName(record) : stage.name;
+}
 function prepare({input,consoleText,database,dungeon,actor,geoKey}){
   let action=R.intent(input);if(!action)return null;
   const inventory=String(consoleText.match(/^Inventory:[ \t]*([^\r\n]*)/m)?.[1]||'').split(',').map(R.key);
@@ -12,7 +24,10 @@ function prepare({input,consoleText,database,dungeon,actor,geoKey}){
   const seen=new Set();
   const entries=Object.entries(database).flatMap(([sourceKey,room])=>[...(room.readables||[]),...(room.inscriptions||[])].map(record=>({record,sourceKey,room})))
     .filter(entry=>{const id=entry.sourceKey+':'+JSON.stringify(entry.record);if(seen.has(id))return false;seen.add(id);return true;});
-  const named=action.name?entries.filter(e=>R.key(e.record.name).replace(/^the /,'')===action.name.replace(/^the /,'')):entries.filter(e=>inventory.includes(R.key(e.record.name))||e.sourceKey===geoKey&&floorNames.includes(R.key(e.record.name)));
+  const requested=action.name.replace(/^"(.+)"$/, '$1').replace(/^the /,'');
+  const named=requested?entries.filter(e=>R.key(e.record.name).replace(/^the /,'')===requested||
+    e.sourceKey===geoKey&&e.record.questStoryId&&R.key(questReadableName(e.record)).replace(/^the /,'')===requested):
+    entries.filter(e=>inventory.includes(R.key(e.record.name))||e.sourceKey===geoKey&&floorNames.includes(R.key(e.record.name)));
   if(!named.length)return null;
   const focus=database[geoKey]?.readableFocus?.[actor?.name];
   const local=action.name?named.filter(e=>e.sourceKey===geoKey):[];
@@ -54,4 +69,4 @@ function prepare({input,consoleText,database,dungeon,actor,geoKey}){
   return{allowed:true,message:R.passage(record,action,clue)+(notes.length?'\nRecorded obligation:\n'+notes.map(h=>h.text).join('\n'):''),record,sourceKey,chapter:action.chapter??1,inspect:action.inspect,
     metadata:{activity:'Inspection',result:'observed',readableId:record.id,mechanismId:record.mechanismId,source:'stored-readable-metadata'}};
 }
-module.exports={prepare};
+module.exports={prepare,stageReadableName};

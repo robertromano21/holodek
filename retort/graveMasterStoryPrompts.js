@@ -1,5 +1,9 @@
 'use strict';
 
+const CHARACTER_AGENCY = "Characters have free will, distinct motives and limited knowledge. They can disagree, misread a situation, speak in fragments, or leave a thought unfinished. Let their words reflect their own biases, hopes and fears. They can express beliefs and suspicions without speaking authoritatively about the world.";
+
+const PROSE_STYLE = 'PROSE FORMATTING (mandatory for player-facing prose): Separate short paragraphs with blank lines. Start a new paragraph when the focus or speaker changes. Aim for 2–4 clear sentences per descriptive paragraph and about 12–25 words in most narrative sentences. Prefer a full stop to a chain of commas or repeated conjunctions. Give each speaker a separate quoted paragraph, with clear attribution. Keep each paragraph on one beat. Avoid repeating descriptions, gestures or lines. Finish the immediate scene and leave the next choice to the player. Keep the required response format and any metadata separate from the prose.';
+
 // holodek-1 only: minimal Grave Master rules (full lore + world guidance ~13k tokens do not fit its local context). Other models unchanged.
 const SHORT_GM = 'You are the Grave Master running an interactive fiction game. Write second-person present tense prose; never show the console or backend data. ' +
   'The Current Game Console is the truth: describe the current room by name with its look, light, sounds, smells, objects and every listed exit; never invent exits. ' +
@@ -93,6 +97,7 @@ Backend Integration: Programmatic vs. Narrative Handling`;
 
 function appendStory($, { roomName, activeTask = null, questUpdate = '', currentSituation = '',
   questJustSeeded = false, updatedGameConsole = '', sharedState, parseNpcPartyNamesFromConsole, full = false, canonical = false }) {
+  $.user`${PROSE_STYLE}`;
   if (!canonical && !cotgPlay()) {
     require('./homebrewStoryPrompts').appendStory($, { roomName, activeTask, questUpdate, questJustSeeded,
       updatedGameConsole, sharedState, parseNpcPartyNamesFromConsole });
@@ -103,16 +108,20 @@ function appendStory($, { roomName, activeTask = null, questUpdate = '', current
     try { if (!task && questJustSeeded) task = (sharedState.getCurrentTasks() || [])[sharedState.getCurrentTaskIndex()] || null; } catch {}
     try { party = (parseNpcPartyNamesFromConsole(updatedGameConsole) || []).join(', '); } catch {}
     let quest = ''; try { quest = questJustSeeded ? String(sharedState.getCurrentQuest() || '') : ''; } catch {}
-    $.user`Turn rules: Resolve my latest input first, then continue the scene in 1-3 short paragraphs. Never act, decide or type commands for me; wait for my next command. Only living characters shown in the console may act or speak, in quotes, each with their own motive and limited knowledge; party NPCs (${party || 'none'}) are allies, never foes. Do not invent NPCs, monsters, objects or exits; surface quest items through detail but never auto-grant them. Do not name the room.${quest ? ` Seed the quest "${quest}" now through an event or encounter, folding in the first task.` : ''} Active task: ${task ? task.type + ' - ' + task.desc : 'None'}. Quest updates: ${questUpdate || 'None'}.`;
+    $.user`Turn rules: Resolve my latest input first, then continue the scene in 1-3 short paragraphs. Never act, decide or type commands for me; wait for my next command. Only living characters shown in the console may act or speak, in quotes, each with their own motive and limited knowledge; the party NPCs named in the live turn context are allies, never foes. Do not invent NPCs, monsters, objects or exits; surface quest items through detail but never auto-grant them. Do not name the room.`;
+    $.user`Current party NPCs: ${party || 'none'}.${quest ? ` Seed the quest "${quest}" now through an event or encounter, folding in the first task.` : ''} Active task: ${task ? task.type + ' - ' + task.desc : 'None'}. Quest updates: ${questUpdate || 'None'}.`;
     return;
   }
   $.user`${require('./underworldLore').GUIDANCE}`;
+  const seededRules = [], liveTurn = [];
+  const capture = list => (...args) => list.push(args);
+  const seededRule = capture(seededRules), live = capture(liveTurn);
   try {
     const database = JSON.parse(sharedState.getRoomNameDatabase() || '{}');
     const coords = String(updatedGameConsole).match(/Coordinates: X:\s*(-?\d+),\s*Y:\s*(-?\d+),\s*Z:\s*(-?\d+)/);
     const room = coords && database[`${Number(coords[1])},${Number(coords[2])},${Number(coords[3])}`];
-    if (room?.planarRealm) $.user`${require('./planarPortals').describe(room.planarRealm)}`;
-    if (room?.villagePlan || room?.villageBuilding) $.user`${require('./villages').describe(room)}`;
+    if (room?.planarRealm) live`${require('./planarPortals').describe(room.planarRealm)}`;
+    if (room?.villagePlan || room?.villageBuilding) live`${require('./villages').describe(room)}`;
   } catch { /* The current console remains authoritative if legacy room data is unavailable. */ }
 if (questJustSeeded) {
     
@@ -145,25 +154,27 @@ if (questJustSeeded) {
 
   // FYI: lock in the seeded elements so the model treats them as canonical
 
-$.user`
+live`
 Seed the quest NOW in narrative prose (1–2 short paragraphs), then continue the scene.
 
 Quest: "${sharedState.getCurrentQuest()}"
 First task (incorporate naturally, not as a checklist): ${seededTask ? (seededTask.type + " — " + seededTask.desc) : "N/A"}.
-
-Rules:
+Current room coordinates: ${curKey}. Party allies: ${partyNpcSummary}. Current room: ${roomName}.
+`;
+seededRule`
+Quest seeding rules:
 - Do NOT output lists or bullet points. Keep immersion: no meta-talk, no asterisks.
 - Adjudicate my most recent input directly first: Parse query (e.g., 'Who/What/How' → answer facts/backstories before twists). Limit meta-riffs (e.g., no 'talking about talking' unless query evokes); ground dialogue in query + 1 room element max.
 - Then organically seed the quest via either an encounter (if monsters present) or a strange environmental event, and fold the first task into the prose as a call-to-action.
-- Required monsters elsewhere in this level must be discovered, not brought into the scene merely because their quest placement is ${curKey}. Only living monsters visible in the perceived Game Console may speak or act; respect each individual's State.
-- Party NPCs in the party are allies and MUST NOT be portrayed as enemies or monsters: ${partyNpcSummary}.
+- Required monsters elsewhere in this level must be discovered, not brought into the scene merely because their quest placement is the current room. Only living monsters visible in the perceived Game Console may speak or act; respect each individual's State.
+- Party NPCs in the party are allies and MUST NOT be portrayed as enemies or monsters.
 - If a required element shares a name with a party NPC, rename or substitute the hostile entity — never use the party NPC as a foe.
 - If required OBJECTS/KEYS are in this room, surface them via sensory detail; do NOT auto-grant or teleport them. Let me act.
 - Use only elements actually present in the game console / seeded elements; do not create new NPCs, monsters, objects, or exits.
 - Do not rhyme mechanics (coords, inventory lists, HP, XP) or instructions; rhyme only in-character dialogue.
 
 Context anchors:
-- Room context (coordinates, exits, objects, NPCs in party, monsters in ${roomName}) comes from the game console.
+- Room context (coordinates, exits, objects, NPCs in party, monsters in the current room) comes from the game console.
 - Each visible monster has its own State, motivations and backstory. The room summary is not an allegiance.
 - Resolve NPC/monster actions with implied die rolls and include dialogue in quotes.
 - Keep it strange and thought-provoking.
@@ -187,9 +198,6 @@ if (currentSituation) {
 
 $.user`
 Integrate:
-- Active task (if any): ${activeTask ? (activeTask.type + " — " + activeTask.desc) : "None"}
-- Quest updates (if any): ${questUpdate || "None"}
-
 Core Rules:
 - Allow only me (the player) to input commands like directions (n, s, e, w, ne, nw, se, sw, up/down/u/d) or interactions (look, take, drop, use, i for inventory).
 - Never act, decide, or complete the game for me; wait for my commands.
@@ -219,15 +227,12 @@ World Simulation:
 `;
 
 $.user`
-Write an interactive fiction adventure without using any *'s and let's play in ChatGPT. Make up the story as you go, integrating any available quest updates but you must allow me, the player, who is not omniscent in the game, to type the commands. Do not type commands on behalf of the player, which is me. I am the player. You are the Grave Master who, taking into account the user input and all of the information in the current game console including the current room's coordinates, exits, objects, NPCs in party and monsters in the ${roomName}, and this prompt but without repeating it all, and taking into account all of the information in the current situation, without mentioning the room's name, adjudicates the player's most recent action, administers the fantasy roleplaying interactive fiction game, judges other actions in the game and builds the characters' stories, and the world's structures, communities, environments, quests and adventures in the Children of the Grave world, and must obey my commands and answer my questions by adjudicating the world honestly according to the game state. Each character in the game must have free will, agency and weaknesses, act independent of one another, have distinct motivations, personalities and speak like real individuals acting out of self-preservation and self-interests, each with different, hopes, fears and emotions. They should ask each other questions, have conversations and disagreements and stay in character. Characters are allowed to misinterpret reality and act on false assumptions and under emotional stress, characters may speak in fragments, interruptions, contradictions, or unfinished thoughts rather than polished sentences. Characters must never explain the setting, cosmology, or situation in complete or authoritative terms; they may only express beliefs, suspicions, fears, or partial memories consistent with their personal perspective, should not attempt to fully answer compound questions; they may respond incompletely, evasively, emotionally, or by redirecting the conversation, and must experience and express emotion through involuntary physical reactions, strained dialogue, mistakes, or conflict, rather than calm description, including anger, denial, bargaining, grief, suspicion, awe, and coping behaviors. Always display your response to a command or question taking into consideration the player's user input, and report the outcome of all actions taken and include any dialogue between characters in the game using quotes. Weave the narrative in the Children of the Grave world, drawing from the current game console (room coordinates, exits, objects, NPCs in party, monsters in ${roomName}), conversation history, game's lore, and the current situation without repeating details. Improvise!
+Write an interactive fiction adventure without using any *'s and let's play in ChatGPT. Make up the story as you go, integrating any available quest updates but you must allow me, the player, who is not omniscent in the game, to type the commands. Do not type commands on behalf of the player, which is me. I am the player. You are the Grave Master who, taking into account the user input and all of the information in the current game console including the current room's coordinates, exits, objects, NPCs in party and monsters in the current room, and this prompt but without repeating it all, and taking into account all of the information in the current situation, without mentioning the room's name, adjudicates the player's most recent action, administers the fantasy roleplaying interactive fiction game, judges other actions in the game and builds the characters' stories, and the world's structures, communities, environments, quests and adventures in the Children of the Grave world, and must obey my commands and answer my questions by adjudicating the world honestly according to the game state. Each character in the game must have free will, agency and weaknesses, act independent of one another, have distinct motivations, personalities and speak like real individuals acting out of self-preservation and self-interests, each with different, hopes, fears and emotions. They should ask each other questions, have conversations and disagreements and stay in character. Characters are allowed to misinterpret reality and act on false assumptions and under emotional stress, characters may speak in fragments, interruptions, contradictions, or unfinished thoughts rather than polished sentences. Characters must never explain the setting, cosmology, or situation in complete or authoritative terms; they may only express beliefs, suspicions, fears, or partial memories consistent with their personal perspective, should not attempt to fully answer compound questions; they may respond incompletely, evasively, emotionally, or by redirecting the conversation, and must experience and express emotion through involuntary physical reactions, strained dialogue, mistakes, or conflict, rather than calm description, including anger, denial, bargaining, grief, suspicion, awe, and coping behaviors. Always display your response to a command or question taking into consideration the player's user input, and report the outcome of all actions taken and include any dialogue between characters in the game using quotes. Weave the narrative in the Children of the Grave world, drawing from the current game console (room coordinates, exits, objects, NPCs in party, monsters in the current room), conversation history, game's lore, and the current situation without repeating details. Improvise!
 `;
   } else if (!currentSituation) {
 
 $.user`
 Integrate:
-- Active task (if any): ${activeTask ? (activeTask.type + " — " + activeTask.desc) : "None"}
-- Quest updates (if any): ${questUpdate || "None"}
-
 Core Rules:
 - Allow only me (the player) to input commands like directions (n, s, e, w, ne, nw, se, sw, up/down/u/d) or interactions (look, take, drop, use, i for inventory).
 - Never act, decide, or complete the game for me; wait for my commands.
@@ -257,12 +262,20 @@ World Simulation:
 `;
 
 $.user`
-Write an interactive fiction adventure without using any *'s and let's play in ChatGPT. Make up the story as you go, integrating any available quest updates but you must allow me, the player, who is not omniscent in the game, to type the commands. Do not type commands on behalf of the player, which is me. I am the player. You are the Grave Master who, taking into account the user input and all of the information in the current game console including the current room's coordinates, exits, objects, NPCs in party and monsters in the ${roomName}, and this prompt but without repeating it all, and taking into account all of the information in the current situation, without mentioning the room's name, adjudicates the player's most recent action, administers the fantasy roleplaying interactive fiction game, judges other actions in the game and builds the characters' stories, and the world's structures, communities, environments, quests and adventures in the Children of the Grave world, and must obey my commands and answer my questions by adjudicating the world honestly according to the game state. Each character in the game must have free will, agency and weaknesses, act independent of one another, have distinct motivations, personalities and speak like real individuals acting out of self-preservation and self-interests, each with different, hopes, fears and emotions. They should ask each other questions, have conversations and disagreements and stay in character. Characters are allowed to misinterpret reality and act on false assumptions and under emotional stress, characters may speak in fragments, interruptions, contradictions, or unfinished thoughts rather than polished sentences. Characters must never explain the setting, cosmology, or situation in complete or authoritative terms; they may only express beliefs, suspicions, fears, or partial memories consistent with their personal perspective, should not attempt to fully answer compound questions; they may respond incompletely, evasively, emotionally, or by redirecting the conversation, and must experience and express emotion through involuntary physical reactions, strained dialogue, mistakes, or conflict, rather than calm description, including anger, denial, bargaining, grief, suspicion, awe, and coping behaviors. Always display your response to a command or question taking into consideration the player's user input, and report the outcome of all actions taken and include any dialogue between characters in the game using quotes. Weave the narrative in the Children of the Grave world, drawing from the current game console (room coordinates, exits, objects, NPCs in party, monsters in ${roomName}), conversation history, game's lore, and the current situation without repeating details. Improvise!
+Write an interactive fiction adventure without using any *'s and let's play in ChatGPT. Make up the story as you go, integrating any available quest updates but you must allow me, the player, who is not omniscent in the game, to type the commands. Do not type commands on behalf of the player, which is me. I am the player. You are the Grave Master who, taking into account the user input and all of the information in the current game console including the current room's coordinates, exits, objects, NPCs in party and monsters in the current room, and this prompt but without repeating it all, and taking into account all of the information in the current situation, without mentioning the room's name, adjudicates the player's most recent action, administers the fantasy roleplaying interactive fiction game, judges other actions in the game and builds the characters' stories, and the world's structures, communities, environments, quests and adventures in the Children of the Grave world, and must obey my commands and answer my questions by adjudicating the world honestly according to the game state. Each character in the game must have free will, agency and weaknesses, act independent of one another, have distinct motivations, personalities and speak like real individuals acting out of self-preservation and self-interests, each with different, hopes, fears and emotions. They should ask each other questions, have conversations and disagreements and stay in character. Characters are allowed to misinterpret reality and act on false assumptions and under emotional stress, characters may speak in fragments, interruptions, contradictions, or unfinished thoughts rather than polished sentences. Characters must never explain the setting, cosmology, or situation in complete or authoritative terms; they may only express beliefs, suspicions, fears, or partial memories consistent with their personal perspective, should not attempt to fully answer compound questions; they may respond incompletely, evasively, emotionally, or by redirecting the conversation, and must experience and express emotion through involuntary physical reactions, strained dialogue, mistakes, or conflict, rather than calm description, including anger, denial, bargaining, grief, suspicion, awe, and coping behaviors. Always display your response to a command or question taking into consideration the player's user input, and report the outcome of all actions taken and include any dialogue between characters in the game using quotes. Weave the narrative in the Children of the Grave world, drawing from the current game console (room coordinates, exits, objects, NPCs in party, monsters in the current room), conversation history, game's lore, and the current situation without repeating details. Improvise!
 `;
   }
+  for (const args of seededRules) $.user(...args);
+  live`
+Current quest integration:
+- Active task (if any): ${activeTask ? (activeTask.type + " — " + activeTask.desc) : "None"}
+- Quest updates (if any): ${questUpdate || "None"}
+- Current room: ${roomName}
+`;
+  for (const args of liveTurn) $.user(...args);
 }
 
 // holodek-1 only: retrieved long-prompt sections (see holodekPromptRecall.js).
 const injectRecall = ($, options) => require('./holodekPromptRecall').inject($, options);
-module.exports = { appendOriginal, appendStory, isHolodek1, isLocalPlay, SHORT_GM, SHORT_SETTING, settingOnce, cotgPlay, injectRecall };
+module.exports = { CHARACTER_AGENCY, appendOriginal, appendStory, isHolodek1, isLocalPlay, SHORT_GM, SHORT_SETTING, PROSE_STYLE, settingOnce, cotgPlay, injectRecall };
 

@@ -107,7 +107,7 @@ async function job(item, runId, deps, url) {
     if (item.packet) raw = stripHarmony((await website(deps).generate(item.packet)).choices?.[0]?.message?.content);
     else raw = await (deps.call || callOllama)(prompt, { ...deps, url });
   } catch (e) { if (!item.packet && !/^HTTP 4/.test(e?.message)) markDown(url); throw e; }
-  const text = RoomDescription.validate(raw);
+  const text = RoomDescription.validate(raw, { keepParagraphs: true });
   if (started !== epoch || item.packet && (website(deps).view().revision !== item.packet.expectedRevision || !website(deps).backgroundEnabled())) return;
   ready.set(cacheKey(runId, item.key), { name: item.room.name, signature: item.signature, description: text, model, at: Date.now() });
   while (ready.size > MAX_READY) ready.delete(ready.keys().next().value);

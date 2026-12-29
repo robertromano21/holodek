@@ -7,7 +7,7 @@ const Readables = require('../assets/readableItems');
 const Pantheon = require('../assets/pantheonCharacters');
 const Factions = require('./factionMemory');
 const Defeats = require('./questDefeatEvidence');
-const { prepare: prepareRead } = require('./readableActions');
+const { prepare: prepareRead, stageReadableName } = require('./readableActions');
 const { isReservedBossKeyName } = require('./bossGate');
 const Q = () => require('./questProgress');
 const DialogueAudience = require('../assets/dialogueAudience');
@@ -225,7 +225,7 @@ function describe(task,database) {
   if(!stage)return '';
   if(task.story.family==='regional-v1') {
     const spoken=r?.contactConversation?.stageId===stage.id;
-    const action=stage.kind==='read'?`Read "${stage.name}"`:stage.kind==='encounter'?`Defeat ${stage.targets.join(' and ')}`:
+    const action=stage.kind==='read'?`Read "${stageReadableName(database,stage)}"`:stage.kind==='encounter'?`Defeat ${stage.targets.join(' and ')}`:
       stage.kind==='escort'?`Escort ${stage.actor} alive, in the party`:stage.kind==='objective'?stage.text:stage.kind==='complete'?'Regional obligation resolved':
       spoken?`${stage.id==='resolution'?'Choose the conclusion':'Choose how to respond'} with ${stage.actor}`:`Speak with ${stage.actor}`;
     const dead=stage.actor&&stage.fallback&&(database[stage.roomKey]?.inhabitants?.actors?.[stage.actor]?.status==='dead'||roomSheets(database[stage.roomKey]).some(a=>a.name===stage.actor&&I.state(a)==='Dead'));
@@ -239,8 +239,8 @@ function describe(task,database) {
   const fallback=stage.actor && !Q().deliveryBindings(task).some(b=>b.recipient===stage.actor) &&
     (database[stage.roomKey]?.inhabitants?.actors?.[stage.actor]?.status==='dead'||roomSheets(database[stage.roomKey]).some(a=>a.name===stage.actor&&I.state(a)==='Dead'));
   const spoken=r?.contactConversation?.stageId===stage.id;
-  const action=fallback?`Read "${task.story.fallback.name}" to continue after ${stage.actor}'s death`:stage.kind==='read'?`Read "${stage.name}"`:stage.kind==='encounter'?`Defeat or recruit ${stage.targets.join(' and ')}`:
-    stage.kind==='objective'?stage.text:stage.kind==='complete'?'Story resolved':spoken?`${stage.id==='resolution'?'Choose the conclusion':'Choose how to respond'} with ${speaker}`:stage.actor?`Speak with ${speaker}`:`Read "${stage.name}" and close the record`;
+  const action=fallback?`Read "${stageReadableName(database,{...task.story.fallback,roomKey:stage.roomKey})}" to continue after ${stage.actor}'s death`:stage.kind==='read'?`Read "${stageReadableName(database,stage)}"`:stage.kind==='encounter'?`Defeat or recruit ${stage.targets.join(' and ')}`:
+    stage.kind==='objective'?stage.text:stage.kind==='complete'?'Story resolved':spoken?`${stage.id==='resolution'?'Choose the conclusion':'Choose how to respond'} with ${speaker}`:stage.actor?`Speak with ${speaker}`:`Read "${stageReadableName(database,stage)}" and close the record`;
   const encounter=task.story.stages.find(s=>s.kind==='encounter'),resolution=task.story.stages.find(s=>s.id==='resolution');
   const finalBinding=Q().deliveryBindings(task).find(b=>b.recipient===resolution.actor&&b.coords===resolution.roomKey);
   const finalDead=!finalBinding&&resolution.actor&&(database[resolution.roomKey]?.inhabitants?.actors?.[resolution.actor]?.status==='dead'||
@@ -304,7 +304,7 @@ function dialogueOffer(state,input,dialogue) {
   const c=context(state,a,s.actor);
   if(c.error||!c.actor)return null;
   const audience=DialogueAudience.resolve(input,c.roster,[c.actor.name]);
-  if(!audience.directed||!audience.responders.some(name=>key(name)===key(c.actor.name)))return null;
+  if(!audience.directed||audience.kind==='room'||!audience.responders.some(name=>key(name)===key(c.actor.name)))return null;
   if(!dialogue.some(row=>key(row.speaker)===key(c.actor.name)&&typeof row.line==='string'&&row.line.trim()&&
     (!row.recipient||key(row.recipient)==='pc'||key(row.recipient)===key(c.pc.name))))return null;
   if(a.record.contactConversation?.stageId!==s.id) {

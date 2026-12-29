@@ -234,14 +234,13 @@ test('coverage matrix: different worlds use different mechanics', () => {
 // ---------- Validation, failure paths, saves, flags and scoping ----------
 const issuesOf = (plan, caps, w) => S.check(plan, { caps, planNames: S.planNames(w.reg().district.plan) }).map(i => i.path);
 
-test('local work orders bind the move to a valid destination and resolve colliding command names in one answer', async t => {
+test('local work orders use separate move and moveTarget enums and resolve colliding command names in one answer', async t => {
   const models=require('../retort/gameModels'), previous=models.current().id;
   t.after(()=>models.restore(previous));
   const w=campaign(['fantasy'], 'local-situation-first-pass'), caps=capsOf(w);
   const plan=situationFor(caps, 112);
   const planNames=['wickhaven chime'];
-  const wire={...plan, move:plan.move+'|'+plan.moveTarget, leadName:'The wickhaven chime!'};
-  delete wire.moveTarget;
+  const wire={...plan, leadName:'The wickhaven chime!'};
   models.restore('qwen3.5-2b');
   const fake=model({'district-situation':[wire]});
   const accepted=await S.author(fake.$,{caps,planNames},{request:fake.request,dir:tmp});
@@ -249,8 +248,16 @@ test('local work orders bind the move to a valid destination and resolve collidi
   assert.equal(accepted.moveTarget,plan.moveTarget);
   assert.equal(accepted.leadName,'wickhaven chime lead');
   assert.equal(fake.log.length,1);
-  assert.ok(fake.log[0].parameters.move.enum.includes(wire.move));
-  assert.equal(fake.log[0].parameters.moveTarget,undefined);
+  assert.ok(fake.log[0].parameters.move.enum.every(v => !v.includes('|')));
+  assert.ok(Array.isArray(fake.log[0].parameters.moveTarget?.enum));
+  assert.ok(fake.log[0].parameters.moveTarget.enum.includes(plan.moveTarget));
+  // Legacy pipe-joined move|target still decodes cleanly if present.
+  const plan2=situationFor(caps, 113); const legacy={...plan2, move:plan2.move+'|'+plan2.moveTarget};
+  delete legacy.moveTarget;
+  const fakeLegacy=model({'district-situation':[legacy]});
+  const acceptedLegacy=await S.author(fakeLegacy.$,{caps,planNames},{request:fakeLegacy.request,dir:tmp});
+  assert.equal(acceptedLegacy.move,plan2.move);
+  assert.equal(acceptedLegacy.moveTarget,plan2.moveTarget);
 });
 test('invalid and unreachable plans are rejected with precise issues', () => {
   const w = campaign(['western'], 41), caps = capsOf(w), good = situationFor(caps, 101);

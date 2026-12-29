@@ -201,7 +201,8 @@
     }
 
     const state = () => ({ kind: selected?.kind, composing: !!selected && !playing, source: playing?.composition, title: playing?.title });
-    return { launch, review, stop, syncVolume, state };
+    const current = () => playing ? { kind: selected?.kind || null, title: playing.title || null, buffer: playing.source.buffer || null } : null;
+    return { launch, review, stop, syncVolume, state, current };
   }
 
   return { create, identity, characterScore };

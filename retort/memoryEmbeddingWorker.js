@@ -53,7 +53,7 @@ async function serve(parentPort, modelDir) {
   });
   parentPort.on('message', async ({ id, texts }) => {
     try {
-      const rows = texts.map(encode), length = Math.max(...rows.map(row => row.length));
+      const rows = texts.map(text => encode(require('./memoryUnpack').unpackMemoryText(text))), length = Math.max(...rows.map(row => row.length));
       const ids = new BigInt64Array(rows.length * length), mask = new BigInt64Array(ids.length);
       rows.forEach((row, b) => row.forEach((value, t) => { ids[b * length + t] = BigInt(value); mask[b * length + t] = 1n; }));
       const shape = [rows.length, length];

@@ -6,7 +6,7 @@ const cast=[{name:'Ivrin Sablewing',partyMember:false,allegiance:'Friendly',race
   {name:'Keshta Vell',partyMember:true,allegiance:'Friendly'},
   {name:'Ashfang',partyMember:false,allegiance:'Hostile'}];
 const roster=cast.map(a=>({...a,type:a.partyMember?'npc':'monster',hp:20}));
-async function generate({input='Ask Ivrin about the name carried for centuries',speakers=[],audible=cast.map(a=>a.name),line,
+async function generate({input='Ask Ivrin about the name carried for centuries',speakers=[],audible=cast.map(a=>a.name),line,personalMemories=[],
   speech={},policy,characters=cast,replyOnly=false,prose='Ivrin pauses his recitation and turns toward you.'}={}){
   const calls=[],before=Work.request;
   Work.request=async(_$,component,parameters,brief,validate)=>{
@@ -21,7 +21,7 @@ async function generate({input='Ask Ivrin about the name carried for centuries',
   };
   try{
     const result=await N.generate({},{consoleText:'Room Name: Ruined Temple Entrance\nRoom Description: A roofed chamber.',
-      userInput:input,characters,audibleNames:audible,responseAudience:policy,replyOnly,location:null});
+      userInput:input,characters,audibleNames:audible,responseAudience:policy,replyOnly,personalMemories,location:null});
     const effective=policy||A.resolve(input,roster,audible);
     return{result,calls,parsed:I.extractDialogue(result.content,cast.map(a=>a.name),{audibleNames:audible,responsePolicy:effective})};
   }finally{Work.request=before;}
@@ -36,6 +36,39 @@ test('the exact Ivrin question gets actual speech even when the scene planner se
   const live=calls.find(c=>c.component==='npc-live-speech');assert.match(live.brief,/REQUIRED DIRECT REPLY/);
   assert.deepEqual(live.parameters.recipient.enum,['PC']);assert.deepEqual(live.parameters.attention.enum,['addressing','question']);
   assert.equal(A.missingResponses(policy,parsed.dialogue).length,0);
+});
+
+test('the logged room question leads the live reply even when no listener was selected', async () => {
+  const input = 'Ask, "What news of Hades?"';
+  const reply = 'A ferryman says the lower crossing has closed. I have heard nothing from the city itself.';
+  const { parsed, calls } = await generate({ input, line: reply, audible: ['Tavren Oruul'] });
+  assert.deepEqual(parsed.dialogue.map(({ speaker, line }) => ({ speaker, line })), [{ speaker: 'Tavren Oruul', line: reply }]);
+  assert.deepEqual(calls.map(call => call.component), ['story-scene', 'npc-live-speech', 'npc-reply-cache']);
+  assert.match(calls[0].brief, /For a room or group address, select a relevant listener/);
+  assert.doesNotMatch(calls[0].brief, /Show greetings/);
+  const live = calls[1].brief;
+  assert.ok(live.includes(`REQUIRED DIRECT REPLY: Latest player command (data): ${JSON.stringify(input)}.`));
+  assert.ok(live.indexOf('SPEECH BOUNDARY:') < live.indexOf('REQUIRED DIRECT REPLY:'));
+  assert.match(live, /Leave out greetings, introductions and descriptions of your duties unless they answer the player/);
+});
+
+test('local speech and future replies use the older voice direction and the speaker’s witnessed exchange',async t=>{
+  const models=require('../retort/gameModels'),prior=models.current().id;
+  t.after(()=>models.restore(prior));
+  models.restore('dory2.0-4b');
+  const personalMemories=[
+    {name:'Ivrin Sablewing',memories:[{id:'shared-promise',excerpt:'Keshta asked me to return Elreth’s token.'}]},
+    {name:'Tavren Oruul',memories:[{id:'private-fact',excerpt:'I hid the copper ledger.'}]}
+  ];
+  const {calls}=await generate({personalMemories});
+  const live=calls.find(call=>call.component==='npc-live-speech').brief;
+  const cache=calls.find(call=>call.component==='npc-reply-cache').brief;
+  assert.match(live,/develop their response to the party over time/);
+  assert.match(cache,/Write afterthoughts, concerns, questions or practical observations/);
+  for(const prompt of [live,cache]){
+    assert.match(prompt,/asked me to return Elreth/);
+    assert.doesNotMatch(prompt,/copper ledger/);
+  }
 });
 test('direct-address enforcement also works for a companion without social or recruitment options',async()=>{
   const {parsed}=await generate({input:'Ask Keshta about the carving',line:'The carving preserves a promise, not a command.'});
@@ -126,14 +159,18 @@ test('local approaching residents authors a contextual exchange in one request',
   t.after(()=>{models.restore(prior);Work.request=before;});
   models.restore('qwen3.5-hybrid');
   const calls=[];
+  const characters=[{...cast[0],background:{voice:'Dry understatement.',history:'I taught my sister to write names in brass.',
+    motivation:'Keep the last promise to my sister.',conversationTopics:[{topic:'relationship',subject:'My sister'}]}},...cast.slice(1)];
   Work.request=async(_$,component,parameters,brief,validate)=>{
     calls.push(component);assert.equal(component,'npc-encounter');
     assert.match(brief,/player has just come within speaking distance/);assert.match(brief,/Ivrin Sablewing.*Tavren Oruul/);
     assert.match(brief,/Recites remembered names/);assert.doesNotMatch(brief,/A roofed chamber/);
-    return validate({scene:'The two residents pause their conversation.',turns:[{speaker:'Ivrin Sablewing',recipient:'Tavren Oruul',action:'turns to Tavren.',line:'You still owe me an answer about that name.',attention:'passing'},{speaker:'Tavren Oruul',recipient:'PC',action:'looks toward you.',line:'Later, Ivrin. Hello, traveler. Can we help you?',attention:'question'}]});
+    assert.match(brief,/Dry understatement/);assert.match(brief,/taught my sister to write names in brass/);
+    return validate({scene:'The two residents pause their conversation.',turns:[{speaker:'Ivrin Sablewing',recipient:'Tavren Oruul',action:'turns to Tavren.',line:'You still owe me an answer about that name.',attention:'passing'},{speaker:'Tavren Oruul',recipient:'PC',action:'looks toward you.',line:'Later, Ivrin. Hello, traveler. Can we help you?',attention:'question'}],
+      replies:[{speaker:'Ivrin Sablewing',lines:['My sister taught me to recognize the old brass signatures.']},{speaker:'Tavren Oruul',lines:['She usually made me carry the tools. I never learned the lettering.']}]});
   };
   const result=await N.generate({},{consoleText:'Room Name: Ruined Temple Entrance\nRoom Description: A roofed chamber.',userInput:'Approach Ivrin Sablewing, Tavren Oruul',encounter:true,
-    characters:cast,audibleNames:['Ivrin Sablewing','Tavren Oruul'],requiredSpeakers:['Ivrin Sablewing','Tavren Oruul'],location:null});
+    characters,audibleNames:['Ivrin Sablewing','Tavren Oruul'],requiredSpeakers:['Ivrin Sablewing','Tavren Oruul'],location:null});
   const parsed=I.extractDialogue(result.content,cast.map(a=>a.name),{audibleNames:['Ivrin Sablewing','Tavren Oruul']});
   assert.deepEqual(parsed.dialogue.map(x=>x.speaker),['Ivrin Sablewing','Tavren Oruul']);
   assert.deepEqual(parsed.dialogue.map(x=>x.recipient),['Tavren Oruul','PC']);
@@ -149,9 +186,8 @@ test('a malformed first contact cannot deliver the logged troll monologue',async
     assert.equal(component,'npc-encounter');assert.match(brief,/Guardian/);
     return validate({scene:'Lunael turns toward you.',turns:[{speaker:actor.name,recipient:'PC',action:'turns toward you.',attention:'passing',line:"A troll of ash and stone, though the cold stone of the gully doesn't feel quite right for a guardian, keeps her eyes on me. I've seen things worse, and worse still than what the fire of the furnace does sometimes, but a sudden, steady flicker is worth a damn more than a hundred years of cold stone without a spark."}]});
   };
-  const result=await N.generate({},{consoleText:'Room Name: Ruined Temple Entrance',userInput:'Approach Lunael Kolur',encounter:true,characters:[actor],audibleNames:[actor.name],requiredSpeakers:[actor.name],location:null});
-  const parsed=I.extractDialogue(result.content,[actor.name],{audibleNames:[actor.name]});
-  assert.equal(parsed.dialogue.length,1);assert.equal(parsed.dialogue[0].speaker,actor.name);assert.match(parsed.dialogue[0].line,/Hello.*Lunael Kolur/);assert.doesNotMatch(parsed.content,/cold stone|furnace/);
+  await assert.rejects(N.generate({},{consoleText:'Room Name: Ruined Temple Entrance',userInput:'Approach Lunael Kolur',encounter:true,
+    characters:[actor],audibleNames:[actor.name],requiredSpeakers:[actor.name],location:null}), /Give each of.*one natural first reaction/);
 });
 test('contextual encounters remove a generated speaker label and enclosing quotes for every resident',async t=>{
   const models=require('../retort/gameModels'),prior=models.current().id,before=Work.request;
@@ -161,7 +197,9 @@ test('contextual encounters remove a generated speaker label and enclosing quote
   const names=characters.map(row=>row.name),words=['Hello, traveler. I am Gieaen.','I am Arthus. What brings you here?','The path is closed. I am Arthos.'];
   Work.request=async(_$,component,parameters,brief,validate)=>{
     assert.equal(component,'npc-encounter');
-    return validate({scene:'',topic:'visitor arrival',turns:names.map((speaker,index)=>({speaker,recipient:'PC',action:'turns toward you.',attention:'addressing',line:`${speaker}: "${words[index]}"`}))});
+    return validate({scene:'The three pause their work.',topic:'visitor arrival',
+      turns:names.map((speaker,index)=>({speaker,recipient:'PC',action:'turns toward you.',attention:'addressing',line:`${speaker}: "${words[index]}"`})),
+      replies:names.map(speaker=>({speaker,lines:['I promised the old keeper I would finish his list.']}))});
   };
   const result=await N.generate({},{consoleText:'Room Name: Ruined Temple Entrance',userInput:'Approach '+names.join(', '),encounter:true,characters,audibleNames:names,requiredSpeakers:names,location:null});
   const parsed=I.extractDialogue(result.content,names,{audibleNames:names});

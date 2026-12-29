@@ -2,54 +2,6 @@
   "version": 1,
   "plans": [
     {
-      "signature": "[\"children-of-the-grave\",\"witness\",\"the slate of the district of shattered wakes has been scraped and splintered in the hands of the district. this has caused the heavy stone blocks above to become unstable, prone to tipping under the weight of wind-blown debris. the district board, a direct stop with a marked hazard, and an installed control have been moved to a safe archive. the slate is fixed, and the people of kael's district are safe\",\"broken slate\",\"the slate of the district of shattered wakes has been scraped and splintered. this has caused the heavy stone blocks above to become unstable. the district board has been moved. the slate is fixed.\"]",
-      "genre": "children-of-the-grave",
-      "proof": "witness",
-      "issue": "The slate of the District of Shattered Wakes has been scraped and splintered in the hands of the district. This has caused the heavy stone blocks above to become unstable, prone to tipping under the weight of wind-blown debris. The District Board, a direct stop with a marked hazard, and an installed control have been moved to a safe archive. The slate is fixed, and the people of Kael's District are safe",
-      "record": "Broken Slate",
-      "window": "The slate of the District of Shattered Wakes has been scraped and splintered. This has caused the heavy stone blocks above to become unstable. The District Board has been moved. The slate is fixed."
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"dispatch\",\"whether the choir should spend its scarce hands repairing the warning bell now or keep the silt beds covered by relying on hand signals and night watches\",\"ashwind arrival and bell duty roll\",\"the slack bronze clapper pinned beneath a split twig on the district board\"]",
-      "genre": "children-of-the-grave",
-      "proof": "dispatch",
-      "issue": "whether the Choir should spend its scarce hands repairing the warning bell now or keep the silt beds covered by relying on hand signals and night watches",
-      "record": "Ashwind Arrival and Bell Duty Roll",
-      "window": "the slack bronze clapper pinned beneath a split twig on the district board"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"witness\",\"the anchored gate of the anchor walk is failing. the stele, once a solid marker, wobbles precariously as the deep drift winds erode its base, threatening to collapse the entrance for all travelers. simultaneously, the basin's rim has warped under eternal heat, causing it to leak instead of channeling the cooling night air, leaving the community exposed to the scorch. the district needs intervention: either restore the stele's stability to secure the passage to the throne room, or repair the basin to provide the necessary respite from the heat\",\"anchored gate ledger\",\"from this vantage point above the wobbly stele, the yellowish sky of tartarus seems closer, the vast mountains looming as silent judges over the ash wastes. the dark magics swirling below feel more tangible, the ferocious monsters and dragons of legend waiting just beyond the next drift. here, in the anchor walk, the very earth is a memory of something that was, something that could be restored if the right proof were brought.\"]",
-      "genre": "children-of-the-grave",
-      "proof": "witness",
-      "issue": "The Anchored Gate of The Anchor Walk is failing. The Stele, once a solid marker, wobbles precariously as the Deep Drift winds erode its base, threatening to collapse the entrance for all travelers. Simultaneously, the Basin's rim has warped under eternal heat, causing it to leak instead of channeling the cooling night air, leaving the community exposed to the scorch. The district needs intervention: either restore the Stele's stability to secure the passage to the Throne Room, or repair the Basin to provide the necessary respite from the heat",
-      "record": "Anchored Gate Ledger",
-      "window": "From this vantage point above the wobbly Stele, the yellowish sky of Tartarus seems closer, the vast mountains looming as silent judges over the ash wastes. The dark magics swirling below feel more tangible, the ferocious monsters and dragons of legend waiting just beyond the next drift. Here, in The Anchor Walk, the very earth is a memory of something that was, something that could be restored if the right proof were brought."
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"repair\",\"the broken column cannot anchor the warning beacon high enough, meaning the sandstorm warnings are too faint to be seen from miles away\",\"warped-ash-column\",\"1\"]",
-      "genre": "children-of-the-grave",
-      "proof": "repair",
-      "issue": "The broken column cannot anchor the warning beacon high enough, meaning the sandstorm warnings are too faint to be seen from miles away",
-      "record": "Warped-Ash-Column",
-      "window": "1"
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"witness\",\"the district is currently in a state of failure due to the misaligned lens and seized gates\",\"ocular keep incident log\",\"the player sees the fractured lens, the wall of smoke, vaelen and korin, the district board, and the hazard markers. the grief-strain leak silent ledger is visible nearby, suggesting hidden connections.\"]",
-      "genre": "children-of-the-grave",
-      "proof": "witness",
-      "issue": "The district is currently in a state of failure due to the misaligned lens and seized gates",
-      "record": "Ocular Keep incident log",
-      "window": "The player sees the fractured lens, the wall of smoke, Vaelen and Korin, the district board, and the hazard markers. The Grief-Strain Leak Silent Ledger is visible nearby, suggesting hidden connections."
-    },
-    {
-      "signature": "[\"children-of-the-grave\",\"witness\",\"the broken wind-harp from elara stoneweaver and the sunken ledger from torin black scabbard must be obtained to restore the chime, activate the control, and move toward the safer archive before the next gale\",\"wickhaven-wind-silence-leader\",\"the district of wickhaven is a dying throat. its plan is not written in ink but sung by the absence of sound. twenty years ago, the first storm tore the clay walls apart, a *ting* that saved elara stoneweaver. now that sound is dead; the central wind chime's rods snap like dry twigs, leaving the community blind to the coming gales that strip their roofs and scatter them into the wasteland. simultaneously, torin black scabbard, who traded his memories for coins, sits amidst the silence, unable to record aid while his neighbors starve. the district needs the broken wind-harp from the widow and the sunken ledger from the keeper, brought back to the fixed engine route to restore the chime's rod, activate the control, and move toward the safer archive before the yellow sky closes in with another breathless wind.\"]",
-      "genre": "children-of-the-grave",
-      "proof": "witness",
-      "issue": "The broken wind-harp from Elara Stoneweaver and the sunken ledger from Torin Black Scabbard must be obtained to restore the chime, activate the control, and move toward the safer archive before the next gale",
-      "record": "WICKHAVEN-WIND-SILENCE-LEADER",
-      "window": "The district of Wickhaven is a dying throat. Its plan is not written in ink but sung by the absence of sound. Twenty years ago, the first storm tore the clay walls apart, a *ting* that saved Elara Stoneweaver. Now that sound is dead; the central wind chime's rods snap like dry twigs, leaving the community blind to the coming gales that strip their roofs and scatter them into the wasteland. Simultaneously, Torin Black Scabbard, who traded his memories for coins, sits amidst the silence, unable to record aid while his neighbors starve. The district needs the broken wind-harp from the widow and the sunken ledger from the keeper, brought back to the fixed engine route to restore the chime's rod, activate the control, and move toward the safer archive before the yellow sky closes in with another breathless wind."
-    },
-    {
       "signature": "[\"children-of-the-grave\",\"witness\",\"the filtration basin is clogged with fine ash and shattered bone shards, allowing only a trickle of stagnant sludge through\",\"filtration basin is a lung of black rock and bone choked with the finest grit of the ashfalls and the jagged teeth of the dead the great filter is a cathedral of clogging where water fights a war against ash and bone before surrendering to stagnation the trickles that do emerge are dark reeking of rot and insufficient to save the children of the silica ward\",\"a narrow, cracked aperture in the basin's rim, framed by jagged bone shards and fine ash, offering only a glimpse of the black sludge churning below. the water struggles upward with each gust of the ashfalls, fighting against the clog. the elders watch from the high terraces, their faces pale and lined with a thirst that no amount of prayer can quench. they fear the cisterns will burst under the pressure of the last drops, washing away the remaining children with the stagnant, poisonous sludge before they can reach the temple of atinus. the silence of the clogged pipe is a heavy, suffocating weight. the great eye above scorches the dunes, its cracked lens failing to provide warmth, while the ashfalls below bury the basin in new layers of death with every passing hour. elara stands at the edge of the clogged aperture, her hands stained with the black sludge of failure, watching the water struggle against the clogs. she whispers to kaelen, the lens-cleaner who watches the great eye scorch the dunes. 'we are not just dying of thirst,' she says. 'we are dying of the things we tried to filter out. the ash is the ash, but the bone in the pipes is what kills the blood. i need a grate, something sharp and dark, to scrape away the bone-shards that no machine can break. if we do not get the obsidian grate by tomorrow's dust-cycle, the cisterns will burst from the pressure of the sludge, and the ward will end before the first child steps toward the temple of atinus. it is not a matter of wanting; it is a matter of the physics of the dying.'\"]",
       "genre": "children-of-the-grave",
       "proof": "witness",
@@ -192,6 +144,54 @@
       "issue": "the ash gusts' irregular silences and the jammed Ashwind Turning Frame",
       "record": "Vane-Watch Record",
       "window": "Ashglass Wind-Slip"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"dispatch\",\"the missing warning interval between the ashglass wind harp's first faltering note and the sift crews' retreat to shelter\",\"ashglass wind-slip record\",\"the ashglass wind harp's last clear warning-note before the next gritfall\"]",
+      "genre": "children-of-the-grave",
+      "proof": "dispatch",
+      "issue": "the missing warning interval between the Ashglass Wind Harp's first faltering note and the sift crews' retreat to shelter",
+      "record": "Ashglass Wind-Slip Record",
+      "window": "the Ashglass Wind Harp's last clear warning-note before the next gritfall"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the lost meltwater and the cracked sluice lip at ashwind weir\",\"ashwind weir loss book\",\"the split sluice tooth, a bronze wedge pinned to the board beneath a strip of saffron cloth\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "the lost meltwater and the cracked sluice lip at Ashwind Weir",
+      "record": "Ashwind Weir Loss Book",
+      "window": "the split sluice tooth, a bronze wedge pinned to the board beneath a strip of saffron cloth"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the ashwind baffle's failure and tarel's account of the peat cakes swallowed by the grit gust\",\"ashwind baffle loss record\",\"the split lower brace, still wedged against its socket before the next full grit squall\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "the Ashwind Baffle's failure and Tarel's account of the peat cakes swallowed by the grit gust",
+      "record": "Ashwind Baffle Loss Record",
+      "window": "the split lower brace, still wedged against its socket before the next full grit squall"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"survey\",\"the silent warning plates and the lost safe-work interval before ash squalls\",\"ashwind plate and work-tide record\",\"the saffron wind-slip\"]",
+      "genre": "children-of-the-grave",
+      "proof": "survey",
+      "issue": "the silent warning plates and the lost safe-work interval before ash squalls",
+      "record": "Ashwind Plate and Work-Tide Record",
+      "window": "The Saffron Wind-Slip"
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"the broken tally record\",\"broken tally record\",\"the watchers must remember when the hourstone’s break was made and when the drift changed beneath it.\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "The Broken Tally Record",
+      "record": "Broken Tally Record",
+      "window": "the watchers must remember when the hourstone’s break was made and when the drift changed beneath it."
+    },
+    {
+      "signature": "[\"children-of-the-grave\",\"witness\",\"ashen grove has no complete signal frame to transmit a shared reference across the wastes, and its people cannot hear or coordinate during a storm\",\"ashen grove signal frame\",\"ashen grove\"]",
+      "genre": "children-of-the-grave",
+      "proof": "witness",
+      "issue": "Ashen Grove has no complete signal frame to transmit a shared reference across the wastes, and its people cannot hear or coordinate during a storm",
+      "record": "Ashen Grove Signal Frame",
+      "window": "Ashen Grove"
     }
   ]
 }

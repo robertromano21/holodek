@@ -2,7 +2,7 @@
 const { AsyncLocalStorage } = require('node:async_hooks');
 const hostedOnly = process.env.HOLODEK_HOSTED_MODELS === '1';
 const DORY_MODEL = 'dory2.0-4b';
-const DORY_URL = 'http://127.0.0.1:11844/v1';
+const DORY_URL = (process.env.HOLODEK_MODEL_URL || 'http://127.0.0.1:11844/v1').replace(/\/+$/, '');
 
 // Capability allowlist checked against official model pages on 2026-10-14.
 // Account discovery supplies availability, never guesses reasoning/tool support.
@@ -63,6 +63,67 @@ const fullCatalog = Object.freeze([
   [DORY_MODEL, 'NVIDIA Nemotron Dory 2.0 4B (local)', 'Local NVIDIA Dory 2.0 4B via llama.cpp', false, null,
     { local: 'llama.cpp', provider: 'local', apiModel: DORY_MODEL, pcOnly: true, singleLeadingSystem: true, stripThink: true,
       documentation: 'https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-GGUF', note: 'Free, offline, runs on this PC using its Dory llama.cpp server' }],
+  // Shipped standalone ~MP3 models. Manual opt-in; Luna remains the default.
+  // The original Dory entry above remains the :11844 fallback.
+  ['qwen3.5-4b-mp3', 'Qwen3.5 4B (~MP3, local)', 'Standalone Qwen3.5 4B ~MP3 (Q4_K_M) via Ollama', false, null,
+    { local: 'ollama', provider: 'local', apiModel: 'qwen3.5-4b-mp3', pcOnly: true, singleLeadingSystem: true, stripThink: true, reasoningEffort: 'none',
+      microscopeVersion: 3,
+      gguf: 'C:/Users/rober/holodek/qwen3.5-4b/Qwen3.5-4B-mp3-io-Q4_K_M.gguf',
+      documentation: 'https://ollama.com/library/qwen3.5',
+      note: 'Free, offline, ~MP3 packed input and output; loads automatically through PC Ollama' }],
+  ['qwen3.5-4b-mp3-struct', 'Qwen3.5 4B (~MP3 structured, local)', 'Standalone Qwen3.5 4B ~MP3 tuned for structured JSON (Q4_K_M) via Ollama', false, null,
+    { local: 'ollama', provider: 'local', apiModel: 'qwen3.5-4b-mp3-struct', pcOnly: true, singleLeadingSystem: true, stripThink: true, reasoningEffort: 'none',
+      microscopeVersion: 3,
+      gguf: 'C:/Users/rober/holodek/qwen3.5-4b/Qwen3.5-4B-mp3-struct-v3-Q4_K_M.gguf',
+      documentation: 'https://ollama.com/library/qwen3.5',
+      note: 'Free, offline, ~MP3 packed input and output, tuned for structured JSON; loads automatically through PC Ollama' }],
+  ['dory2.0-4b-mp3', 'NVIDIA Nemotron Dory 2.0 4B (~MP3, local)', 'Standalone NVIDIA Dory 2.0 4B ~MP3 (Q4_K_M) via llama.cpp', false, null,
+    { local: 'llama.cpp', provider: 'local', apiModel: 'dory2.0-4b', pcOnly: true, singleLeadingSystem: true, stripThink: true,
+      microscopeVersion: 3, autoStart: true,
+      gguf: 'C:/Users/rober/holodek/dory2.0-4b/NVIDIA-Nemotron-Labs-Dory2.0-4B-mp3-io-Q4_K_M.gguf',
+      documentation: 'https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-GGUF',
+      note: 'Free, offline, ~MP3 packed input and output; Holodek starts its Dory llama.cpp runtime automatically' }],
+  ['dory2.0-4b-mp3-struct', 'NVIDIA Nemotron Dory 2.0 4B (~MP3 structured, local)', 'Standalone NVIDIA Dory 2.0 4B ~MP3 tuned for structured JSON (Q4_K_M) via llama.cpp', false, null,
+    { local: 'llama.cpp', provider: 'local', apiModel: 'dory2.0-4b', pcOnly: true, singleLeadingSystem: true, stripThink: true,
+      microscopeVersion: 3, autoStart: true,
+      gguf: 'C:/Users/rober/holodek/dory2.0-4b/NVIDIA-Nemotron-Labs-Dory2.0-4B-mp3-struct-v3-Q4_K_M.gguf',
+      documentation: 'https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-GGUF',
+      note: 'Free, offline, ~MP3 packed input and output, tuned for structured JSON; reuses :11844 or starts its Dory llama.cpp runtime automatically' }],
+  // Opt-in compressed KV cache. Both entries share one automatically started runtime.
+  ["dory2.0-4b-kvbits", "NVIDIA Nemotron Dory 2.0 4B (kvbits, local)", "Local NVIDIA Nemotron Dory 2.0 4B (kvbits, local) with compressed KV cache", false, null,
+    {"local": "llama.cpp", "provider": "local", "apiModel": "dory2.0-4b-kvbits", "pcOnly": true, "singleLeadingSystem": true, "stripThink": true, "gguf": "C:/Users/rober/holodek/dory2.0-4b/NVIDIA-Nemotron-Labs-Dory2.0-4B-Q4_K_M.gguf", "kvbits": {"model": "dory", "codec": "C:/Users/rober/holodek/kvbits-proto/dory-r512.hkv", "aliases": "dory2.0-4b-kvbits,dory2.0-4b", "cacheK": "q8_0", "cacheV": "q8_0"}, "note": "Experimental compressed KV cache; starts automatically. Higher precision fixes generation, but saves little or no total VRAM on Dory"}],
+  ["qwen3.5-4b-kvbits", "Qwen3.5 4B (kvbits, local)", "Local Qwen3.5 4B (kvbits, local) with compressed KV cache", false, null,
+    {"local": "llama.cpp", "provider": "local", "apiModel": "qwen3.5-4b-kvbits", "pcOnly": true, "singleLeadingSystem": true, "stripThink": true, "gguf": "C:/Users/rober/holodek/qwen3.5-4b/Qwen3.5-4B-Q4_K_M.gguf", "kvbits": {"model": "qwen", "codec": "C:/Users/rober/holodek/kvbits-proto/qwen-r512.hkv", "aliases": "qwen3.5-4b-kvbits,qwen3.5-4b", "cacheK": "q5_0", "cacheV": "q5_0"}, "note": "Optional compressed KV cache; starts automatically when selected"}],
+  // Plain-English Retort v1 local models (LoRA-tuned on plain-English Retort examples, no ~MP3 packing). Manual opt-in; Luna stays default.
+  ['qwen3.5-4b-retort-v1', 'Qwen 3.5 4B Retort v1', 'Local Qwen3.5 4B Retort v1 (plain English, Q4_K_M) via Ollama; free, runs on this PC', false, null,
+    { local: 'ollama', provider: 'local', apiModel: 'qwen3.5-4b-retort:v1', singleLeadingSystem: true, pcOnly: true, reasoningEffort: 'none', stripThink: true, plainEnglish: true,
+      gguf: 'C:/Users/rober/Documents/holodek/holodek-1/.retort-data/lora-distill/gguf/Qwen3.5-4B-retort-v1-Q4_K_M.gguf',
+      documentation: 'https://ollama.com/library/qwen3.5', note: 'Free, offline, plain-English Retort v1 fine-tune (no ~MP3); loads through PC Ollama; thinking off' }],
+  ['qwen3.5-2b-retort-v1', 'Qwen 3.5 2B Retort v1', 'Local Qwen3.5 2B Retort v1 (plain English, Q4_K_M) via Ollama; free, runs on this PC', false, null,
+    { local: 'ollama', provider: 'local', apiModel: 'qwen3.5-2b-retort:v1', singleLeadingSystem: true, pcOnly: true, reasoningEffort: 'none', stripThink: true, plainEnglish: true,
+      gguf: 'C:/Users/rober/Documents/holodek/holodek-1/.retort-data/lora-distill/gguf/Qwen3.5-2B-retort-v1-Q4_K_M.gguf',
+      documentation: 'https://ollama.com/library/qwen3.5', note: 'Free, offline, plain-English Retort v1 fine-tune (no ~MP3); loads through PC Ollama; thinking off' }],
+  // Dory Retort v1 is served by its own llama.cpp runtime, started on demand on a free port (never :11844, which keeps its current GGUF).
+  ['dory2.0-4b-retort-v1', 'Dory 4B Retort v1', 'Local NVIDIA Dory 2.0 4B Retort v1 (plain English, Q4_K_M) via its own llama.cpp runtime', false, null,
+    { local: 'llama.cpp', provider: 'local', apiModel: 'dory2.0-4b', pcOnly: true, singleLeadingSystem: true, stripThink: true, plainEnglish: true,
+      dedicatedGguf: true, autoStart: true,
+      gguf: 'C:/Users/rober/holodek/dory2.0-4b/NVIDIA-Nemotron-Labs-Dory2.0-4B-retort-v1-Q4_K_M.gguf',
+      documentation: 'https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-GGUF',
+      note: 'Free, offline, plain-English Retort v1 fine-tune (no ~MP3); Holodek starts a separate Dory llama.cpp runtime for this GGUF without changing :11844' }],
+  // Retort v1 hybrid splits: the 2B is the cache neural splicer for ordinary turns, dialogue and NPC live speech;
+  // the 4B (Qwen or Dory Retort v1) handles heavy structured generation, adjudication and rich narration.
+  ['retort-v1-qwen-hybrid', 'Qwen 4B / Qwen 2B', 'Retort v1 hybrid via Ollama (Qwen 3.5 4B Retort v1 heavy structured/narration + Qwen 3.5 2B Retort v1 turns/dialogue splicer); free, runs on this PC', false, null,
+    { local: 'ollama', provider: 'local', apiModel: 'qwen3.5-2b-retort:v1', requiresLocalModels: ['qwen3.5-4b-retort:v1', 'qwen3.5-2b-retort:v1'],
+      hybridRoutes: Object.freeze({ heavy: 'qwen3.5-4b-retort:v1', ordinary: 'qwen3.5-2b-retort:v1', fast: 'qwen3.5-2b-retort:v1' }),
+      retortV1Hybrid: true, cacheSplicer: 'qwen3.5-2b-retort:v1', plainEnglish: true,
+      singleLeadingSystem: true, pcOnly: true, reasoningEffort: 'none', stripThink: true, documentation: 'https://ollama.com/library/qwen3.5',
+      note: 'Free, offline, plain English; 4B Retort v1 for heavy structured work and narration, 2B Retort v1 cache splicer for turns/dialogue with a stable prefix' }],
+  ['retort-v1-dory-hybrid', 'Dory 4B / Qwen 2B', 'Retort v1 hybrid (Dory 4B Retort v1 heavy structured/narration via llama.cpp + Qwen 3.5 2B Retort v1 turns/dialogue splicer via Ollama); free, runs on this PC', false, null,
+    { local: 'ollama', provider: 'local', apiModel: 'qwen3.5-2b-retort:v1', requiresLocalModels: ['qwen3.5-2b-retort:v1'],
+      hybridRoutes: Object.freeze({ heavy: 'dory2.0-4b', ordinary: 'qwen3.5-2b-retort:v1', fast: 'qwen3.5-2b-retort:v1' }),
+      hybridHeavyModelId: 'dory2.0-4b-retort-v1', retortV1Hybrid: true, cacheSplicer: 'qwen3.5-2b-retort:v1', plainEnglish: true,
+      singleLeadingSystem: true, pcOnly: true, reasoningEffort: 'none', stripThink: true,
+      note: 'Free, offline, plain English; Dory 4B Retort v1 for heavy structured work and narration, 2B Retort v1 cache splicer for turns/dialogue with a stable prefix' }],
   ['groq-gpt-oss-120b', 'GPT-OSS 120B (Groq)', 'Groq-hosted base model; separate from the local holodek-1 fine-tune', false, null,
     { provider:'groq', apiModel:'openai/gpt-oss-120b', reasoningEffort:'low', documentation:'https://console.groq.com/docs/model/openai/gpt-oss-120b', note:'Paid Groq inference; 131,072-token context; needs GROQ_API_KEY' }],
   // xAI non-reasoning model (docs.x.ai/docs/models, checked 2026-10-20: $1.25 in / $2.50 out per 1M tokens under 200k prompt tokens).
@@ -76,6 +137,8 @@ const catalog = hostedOnly ? Object.freeze(fullCatalog.filter(row => !row.local)
 const canRestore = id => id === 'original' || fullCatalog.some(row => row.id === id);
 const OLLAMA_URL = () => (process.env.HOLODEK_OLLAMA_URL || 'http://127.0.0.1:11434/v1').replace(/\/+$/, '');
 let localClient, doryClient, xaiClient, groqClient;
+const kvbitsClients = new Map();
+const mp3Clients = new Map();
 // Provider keys: an environment key (e.g. `$env:OPENAI_API_KEY=...; pm2 start server.js`) always wins. A key typed in the game is
 // saved to <HOLODEK_KEY_DIR or ./keys>/<provider>.key only when no env key exists, and is never logged or returned.
 const KEY_ENV = { openai: 'OPENAI_API_KEY', xai: 'XAI_API_KEY', groq: 'GROQ_API_KEY' }, keySource = {};
@@ -115,12 +178,71 @@ function getGroqClient(){
 const groqRows=(env=process.env)=>env.GROQ_API_KEY?catalog.filter(row=>row.provider==='groq'):[];
 const xaiRows = (env = process.env) => env.XAI_API_KEY ? catalog.filter(row => row.provider === 'xai') : [];
 const providerOf = row => row.provider || 'openai';
+const dedicatedClients = new Map();
+const hybridClients = new Map();
+const ollamaClient = () => localClient ||= new (require('openai').OpenAI)({ apiKey: 'ollama-local', baseURL: OLLAMA_URL(), timeout: 600000, maxRetries: 0 });
+// A dedicated llama.cpp runtime for one plain-English GGUF. doryMP3Host reuses a server only when it serves the same
+// GGUF file (checked via /props model_path) and otherwise starts one on :11846 or another free port; :11844 is left as it is.
+function dedicatedGgufClient(row) {
+  if (!dedicatedClients.has(row.id)) {
+    const clients = new Map();
+    dedicatedClients.set(row.id, { chat: { completions: { create: async (body, options) => {
+      const baseURL = await require('./doryMP3Host').ensure(row, options?.signal);
+      if (!clients.has(baseURL)) clients.set(baseURL, new (require('openai').OpenAI)({ apiKey: 'dory-local', baseURL, timeout: 600000, maxRetries: 0 }));
+      return clients.get(baseURL).chat.completions.create({ ...body, model: row.apiModel }, options);
+    } } } });
+  }
+  return dedicatedClients.get(row.id);
+}
 function getLocalClient(profileOrId) { // Remote engines proxy back through Website AI; holodek-1 inference stays on the PC.
   if (hostedOnly) throw problem('Choose a model from a hosted API provider.');
   const id = typeof profileOrId === 'string' ? profileOrId : profileOrId?.id || service.snapshot().id;
   if (id === DORY_MODEL) {
     if (process.env.HOLODEK_REMOTE_ENGINE === '1') throw problem('Dory requires the PC game server.');
     return doryClient ||= new (require('openai').OpenAI)({ apiKey: 'dory-local', baseURL: DORY_URL, timeout: 600000, maxRetries: 0 });
+  }
+  const dedicated = catalog.find(row => row.id === id && row.dedicatedGguf);
+  if (dedicated) {
+    if (process.env.HOLODEK_REMOTE_ENGINE === '1') throw problem(dedicated.name + ' requires the PC game server.');
+    return dedicatedGgufClient(dedicated);
+  }
+  const doryHybrid = catalog.find(row => row.id === id && row.hybridHeavyModelId);
+  if (doryHybrid) {
+    if (process.env.HOLODEK_REMOTE_ENGINE === '1') throw problem(doryHybrid.name + ' requires the PC game server.');
+    if (!hybridClients.has(id)) {
+      const heavy = catalog.find(row => row.id === doryHybrid.hybridHeavyModelId);
+      hybridClients.set(id, { chat: { completions: { create: async (body, options) =>
+        (body?.model === doryHybrid.hybridRoutes.heavy ? dedicatedGgufClient(heavy) : ollamaClient()).chat.completions.create(body, options) } } });
+    }
+    return hybridClients.get(id);
+  }
+  const kvbits = catalog.find(row => row.id === id && row.kvbits);
+  if (kvbits) {
+    if (process.env.HOLODEK_REMOTE_ENGINE === '1') throw problem(kvbits.name + ' requires the PC game server.');
+    if (!kvbitsClients.has(id)) {
+      const clients = new Map();
+      kvbitsClients.set(id, { chat: { completions: { create: async (body, options) => {
+        const baseURL = await require('./kvbitsHost').ensure(kvbits, options?.signal);
+        if (!clients.has(baseURL)) clients.set(baseURL, new (require('openai').OpenAI)({ apiKey: 'kvbits-local', baseURL, timeout: 600000, maxRetries: 0 }));
+        return clients.get(baseURL).chat.completions.create({ ...body, model: kvbits.apiModel }, options);
+      } } } });
+    }
+    return kvbitsClients.get(id);
+  }
+  const mp3 = catalog.find(row => row.id === id && row.microscopeVersion === 3);
+  if (mp3) {
+    if (process.env.HOLODEK_REMOTE_ENGINE === '1') throw problem(mp3.name + ' requires the PC game server.');
+    if (mp3.local === 'ollama') return localClient ||= new (require('openai').OpenAI)({ apiKey: 'ollama-local', baseURL: OLLAMA_URL(), timeout: 600000, maxRetries: 0 });
+    if (!mp3Clients.has(id)) {
+      const clients = new Map();
+      const clientFor = async signal => {
+        const baseURL = await require('./doryMP3Host').ensure(mp3, signal);
+        if (!clients.has(baseURL)) clients.set(baseURL, new (require('openai').OpenAI)({ apiKey: 'mp3-local', baseURL, timeout: 600000, maxRetries: 0 }));
+        return clients.get(baseURL);
+      };
+      mp3Clients.set(id, { chat: { completions: { create: async (body, options) => (await clientFor(options?.signal)).chat.completions.create(body, options) } } });
+    }
+    return mp3Clients.get(id);
   }
   if (id === 'holodek-1' && process.env.HOLODEK_REMOTE_ENGINE !== '1') return require('./pcModelHost').modelClient();
   const pcOnly = catalog.some(row => row.id === id && row.pcOnly);
@@ -151,10 +273,24 @@ async function probeLocal(fetchImpl = globalThis.fetch) { // which local catalog
       return Array.isArray(data) && data.some(model => model?.id === DORY_MODEL);
     } catch { return false; }
   };
-  const [onPC, onWebsite, hasDory] = await Promise.all([pc(), remote ? web() : Promise.resolve(null), dory()]);
+  const mp3 = async () => {
+    const ready = new Set();
+    if (process.env.HOLODEK_REMOTE_ENGINE === '1') return ready;
+    for (const row of catalog) if (row.microscopeVersion === 3 && row.autoStart && require('./doryMP3Host').installed(row)) ready.add(row.id);
+    return ready;
+  };
+  const [onPC, onWebsite, hasDory, readyMP3] = await Promise.all([pc(), remote ? web() : Promise.resolve(null), dory(), mp3()]);
   return catalog.filter(row => {
     if (!row.local) return false;
     if (row.id === DORY_MODEL) return hasDory;
+    if (row.kvbits) return process.env.HOLODEK_REMOTE_ENGINE !== '1' && require('./kvbitsHost').installed(row);
+    if (row.microscopeVersion === 3 && row.autoStart) return readyMP3.has(row.id);
+    if (row.dedicatedGguf) return process.env.HOLODEK_REMOTE_ENGINE !== '1' && require('./doryMP3Host').installed(row);
+    if (row.hybridHeavyModelId) {
+      const heavy = catalog.find(r => r.id === row.hybridHeavyModelId);
+      return process.env.HOLODEK_REMOTE_ENGINE !== '1' && !!heavy && require('./doryMP3Host').installed(heavy) &&
+        row.requiresLocalModels.every(m => onPC.has(m) || onPC.has(m + ':latest'));
+    }
     const have = row.id === 'holodek-1' || row.pcOnly || !remote ? onPC : onWebsite;
     if (Array.isArray(row.requiresLocalModels) && row.requiresLocalModels.length)
       return row.requiresLocalModels.every(m => have.has(m) || have.has(m + ':latest'));
@@ -243,6 +379,12 @@ function createModelService({ clientFor = getClient, now = Date.now, initial = D
       throw problem('holodek-1 is not installed or available in PC Ollama. Check the PC loopback HOLODEK_OLLAMA_URL. No other model was substituted.', 409);
     if (row?.id === DORY_MODEL && !list.models.some(r => r.id === id))
       throw problem('Dory 2.0 is unavailable. Start its PC llama.cpp server and refresh the model list.', 409);
+    if (row?.microscopeVersion === 3 && !list.models.some(r => r.id === id))
+      throw problem(row.name + ' is unavailable. ' + (row.local === 'ollama' ? 'Check that ' + row.apiModel + ' is installed in PC Ollama' : 'Check its installed Dory llama.cpp runtime and ~MP3 GGUF') + ' and refresh the model list. No other model was substituted.', 409);
+    if ((row?.dedicatedGguf || row?.hybridHeavyModelId) && !list.models.some(r => r.id === id))
+      throw problem(row.name + ' is unavailable. Check its Dory llama.cpp runtime, the Retort v1 GGUF, and that qwen3.5-2b-retort:v1 is installed in PC Ollama. No other model was substituted.', 409);
+    if (row?.kvbits && !list.models.some(r => r.id === id))
+      throw problem(row.name + ' is unavailable. Check its installed kvbits runtime, model, and codec. No other model was substituted.', 409);
     if (row?.pcOnly && !list.models.some(r => r.id === id))
       throw problem(row.id + ' is not installed or available in PC Ollama. No other model was substituted.', 409);
     if (row?.local && row.id !== 'holodek-1' && !row.pcOnly && require('./websiteAi').service().useForGameModels() && !list.models.some(r => r.id === id))
@@ -301,7 +443,14 @@ function install(app, models = service) {
 }
 const QWEN35_MODEL_IDS = Object.freeze(new Set(['qwen3.5-9b', 'qwen3.5-4b', 'qwen3.5-2b', 'qwen3.5-0.8b', 'qwen3.5-hybrid', 'qwen3.5-hybrid-r2', 'qwen3.5-hybrid-pilot']));
 const isQwen35Model = id => QWEN35_MODEL_IDS.has(typeof id === 'string' ? id : id?.id);
-const authoredTempleModels = new Set(['qwen3.5-4b', 'qwen3.5-2b', 'qwen3.5-0.8b', 'qwen3.5-hybrid', 'qwen3.5-hybrid-r2', 'qwen3.5-hybrid-pilot']);
+const MP3_MODEL_IDS = Object.freeze(new Set(['qwen3.5-4b-mp3', 'qwen3.5-4b-mp3-struct', 'dory2.0-4b-mp3', 'dory2.0-4b-mp3-struct']));
+const KVBITS_MODEL_IDS = new Set(["dory2.0-4b-kvbits", "qwen3.5-4b-kvbits"]);
+const RETORT_V1_MODEL_IDS = Object.freeze(new Set(['qwen3.5-4b-retort-v1', 'qwen3.5-2b-retort-v1', 'dory2.0-4b-retort-v1', 'retort-v1-qwen-hybrid', 'retort-v1-dory-hybrid']));
+const isRetortV1Model = id => RETORT_V1_MODEL_IDS.has(typeof id === 'string' ? id : id?.id);
+const usesCompactLocalGeneration = id => id === DORY_MODEL || KVBITS_MODEL_IDS.has(id) || MP3_MODEL_IDS.has(id) || isQwen35Model(id) || isRetortV1Model(id);
+const usesBoundedLocalGeneration = id => id !== 'qwen3.5-9b' && usesCompactLocalGeneration(id);
+const prioritizesGameplay = usesBoundedLocalGeneration;
+const authoredTempleModels = new Set(['qwen3.5-4b', 'qwen3.5-2b', 'qwen3.5-0.8b', 'qwen3.5-hybrid', 'qwen3.5-hybrid-r2', 'qwen3.5-hybrid-pilot', DORY_MODEL, ...MP3_MODEL_IDS, ...KVBITS_MODEL_IDS, ...RETORT_V1_MODEL_IDS]);
 const usesAuthoredTempleRoute = id => authoredTempleModels.has(typeof id === 'string' ? id : id?.id);
 const HYBRID_HEAVY_COMPONENTS = Object.freeze(new Set([
   'room-illustration', 'physical-puzzle', 'quest-required-placement', 'regional-adventure',
@@ -314,14 +463,24 @@ const HYBRID_HEAVY_COMPONENTS = Object.freeze(new Set([
 const HYBRID_FAST_COMPONENTS = Object.freeze(new Set([
   'dialogue-cache', 'npc-reply-cache', 'object-name', 'book-cover', 'texture-spec'
 ]));
+// Retort v1 hybrids: extra heavy structured/narration components on top of the shared heavy set.
+const RETORT_V1_HEAVY_COMPONENTS = Object.freeze(new Set([
+  'custom-tiles', 'inhabitants', 'inhabitant-name', 'inhabitant-race-class', 'resident-plan', 'portable-items',
+  'room-description', 'room-entry', 'final-story', 'narrate-encounter', 'encounter-narration', 'death-story', 'world-death-story',
+  'master-prompt', 'instructions-expand', 'world-abilities', 'book-chapter', 'deity-biography', 'genre-scenery', 'spell-flavor',
+  'ornaments', 'blueprint-ornaments'
+]));
 function resolveHybridModel(profileOrId, { component = null, tier = null } = {}) {
   const row = typeof profileOrId === 'string' ? fullCatalog.find(r => r.id === profileOrId) : profileOrId;
-  const normalizedComponent = component ? String(component).split('|')[0].trim() : null;
+  let normalizedComponent = component ? String(component).split('|')[0].trim() : null;
   if (!row?.hybridRoutes) return { model: row?.apiModel || row?.id || null, tier: null, component: normalizedComponent };
+  // Split work parts (component + '-part') follow their parent component on the Retort v1 hybrids.
+  if (row.retortV1Hybrid && normalizedComponent && normalizedComponent.endsWith('-part')) normalizedComponent = normalizedComponent.slice(0, -5);
   let resolvedTier = tier && Object.hasOwn(row.hybridRoutes, tier) ? tier : null;
   if (!resolvedTier) {
     if (normalizedComponent && (HYBRID_HEAVY_COMPONENTS.has(normalizedComponent) ||
-        normalizedComponent.startsWith('blueprint-') || normalizedComponent.startsWith('menu-music-'))) {
+        normalizedComponent.startsWith('blueprint-') || normalizedComponent.startsWith('menu-music-') ||
+        (row.retortV1Hybrid && RETORT_V1_HEAVY_COMPONENTS.has(normalizedComponent)))) {
       resolvedTier = 'heavy';
     } else if (normalizedComponent && HYBRID_FAST_COMPONENTS.has(normalizedComponent)) {
       resolvedTier = 'fast';
@@ -331,7 +490,7 @@ function resolveHybridModel(profileOrId, { component = null, tier = null } = {})
   }
   return { model: row.hybridRoutes[resolvedTier] || row.apiModel, tier: resolvedTier, component: normalizedComponent };
 }
-const isLocalHybrid = id => { const k = typeof id === 'string' ? id : id?.id; return k === 'qwen3.5-hybrid' || k === 'qwen3.5-hybrid-r2' || k === 'qwen3.5-hybrid-pilot'; };
+const isLocalHybrid = id => { const k = typeof id === 'string' ? id : id?.id; return k === 'qwen3.5-hybrid' || k === 'qwen3.5-hybrid-r2' || k === 'qwen3.5-hybrid-pilot' || k === 'retort-v1-qwen-hybrid' || k === 'retort-v1-dory-hybrid'; };
 const decisionRouteListeners = new Set();
 function onDecisionRoute(listener) {
   if (typeof listener !== 'function') return () => {};
@@ -343,4 +502,4 @@ function recordDecisionRoute(entry) {
   const payload = { at: new Date().toISOString(), ...entry };
   for (const listener of decisionRouteListeners) { try { listener(payload); } catch {} }
 }
-module.exports = { ...service, DEFAULT_MODEL, catalog, hostedOnly, canRestore, createModelService, install, getDirectOpenAIClient, getLocalClient, getXaiClient, getGroqClient, providerOf, probeLocal, OLLAMA_URL, chooseStartupDefault, LOCAL_DEFAULT, saveKey, keys, storedKeys, loadSavedKeys, QWEN35_MODEL_IDS, isQwen35Model, usesAuthoredTempleRoute, HYBRID_HEAVY_COMPONENTS, HYBRID_FAST_COMPONENTS, resolveHybridModel, isLocalHybrid, onDecisionRoute, recordDecisionRoute };
+module.exports = { ...service, DEFAULT_MODEL, catalog, hostedOnly, canRestore, createModelService, install, getDirectOpenAIClient, getLocalClient, getXaiClient, getGroqClient, providerOf, probeLocal, OLLAMA_URL, chooseStartupDefault, LOCAL_DEFAULT, saveKey, keys, storedKeys, loadSavedKeys, QWEN35_MODEL_IDS, isQwen35Model, RETORT_V1_MODEL_IDS, isRetortV1Model, RETORT_V1_HEAVY_COMPONENTS, usesCompactLocalGeneration, usesBoundedLocalGeneration, prioritizesGameplay, usesAuthoredTempleRoute, HYBRID_HEAVY_COMPONENTS, HYBRID_FAST_COMPONENTS, resolveHybridModel, isLocalHybrid, onDecisionRoute, recordDecisionRoute };

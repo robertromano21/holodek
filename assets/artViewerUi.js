@@ -67,7 +67,13 @@
     const size = root.SurfaceArt.rasterSize(art), c = canvas(size.width, size.height);
     // Render the saved pigment/geometry directly, without world lamps, fog or projection.
     root.SurfaceArt.paint(c.getContext('2d'), canvas, art, {}, [], { retro: root.RetroGraphics?.fullbright?.() === true });
-    const muralTitle = art.title || art.label, muralText = art.backstory || [art.description, art.text].filter(Boolean).join(' ');
+    let muralTitle = art.title || art.label, muralText = art.backstory || [art.description, art.text].filter(Boolean).join(' ');
+    if (art.kind === 'mosaic' || art.kind === 'fresco') {
+      const readable = value => typeof value === 'string'
+        ? value.replace(/\b[a-z0-9]+(?:_[a-z0-9]+)+\b/gi, word => word.replaceAll('_', ' ')).trim() : '';
+      muralTitle = readable(muralTitle) || (art.kind === 'fresco' ? 'Fresco' : 'Mosaic');
+      muralText = [...new Set([readable(art.backstory || art.description), readable(art.text)].filter(Boolean))].join(' ');
+    }
     const shown = open({ src: source(c), title: muralTitle, description: muralText });
     const figures = shown && art.world1 ? (root.SurfaceArt.figureBoxes?.(art) || []).filter(f => f.name) : [];
     if (!figures.length) return shown;

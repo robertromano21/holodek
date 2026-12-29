@@ -157,25 +157,20 @@ test('retrieval remains available and a distant or quest-protected target is nev
 });
 
 test('an approached starter contact greets the player without offering recruitment or inventing an invitation',async()=>{
-  const f=fixture(),original=Work.request,schemas=[];
+  const f=fixture(),original=Work.request;
   Work.request=async(_$,component,schema,brief,validate)=>{
-    schemas.push(schema);
-    if(component==='story-scene'){
-      assert.match(brief,/Required existing speakers:.*Vyth Aerir/);
-      return validate({prose:'The resident turns to you.',interaction:'conversation',speakers:['Vyth Aerir']});
-    }
-    if(component==='npc-live-speech'){
-      assert.deepEqual(schema.socialAction.enum,['none']);assert.deepEqual(schema.playerInvited.enum,[false]);
-      assert.match(brief,/NO PLAYER INVITATION/);assert.doesNotMatch(brief,/offer-favor is required/);
-      return validate({action:'gestures toward the threshold.',line:'Hello. The threshold stones carry the sound of the wind.',
-        remember:'',socialAction:'none',playerInvited:false,recipient:'PC',attention:'passing',conditions:[],favorTitle:'',favorFocus:''});
-    }
-    return validate({lines:['The threshold is still here.','There is time to observe it.']});
+    assert.equal(component,'npc-encounter');
+    assert.match(brief,/automatic approach decides no player action, dialogue, bargain, roll or outcome/);
+    assert.ok(!schema.socialAction);
+    return validate({scene:'Vyth Aerir puts away the stone he was examining.',topic:'the unfinished survey',
+      turns:[{speaker:'Vyth Aerir',recipient:'PC',action:'turns toward you.',line:'Hello, traveler. I am finishing a survey for my sister.',attention:'addressing'}],
+      replies:[{speaker:'Vyth Aerir',lines:['She used to mark her measurements in red chalk.']}]});
   };
   try{
-    await Narration.generate({},{consoleText:f.state.getUpdatedGameConsole(),encounter:true,userInput:'approach Vyth Aerir',
+    const result = await Narration.generate({},{consoleText:f.state.getUpdatedGameConsole(),encounter:true,userInput:'approach Vyth Aerir',
       characters:[{name:'Vyth Aerir',partyMember:false}],audibleNames:['Vyth Aerir'],socialInteractions:F.dialogueOptions(f.state,['Vyth Aerir'],{userInput:'approach Vyth Aerir'}),
       onSocialAction:(event,option)=>F.applyDialogue(f.state,f.service,event,option),location:null});
+    assert.match(result.content,/Hello, traveler. I am finishing a survey/);
     assert.equal(mission(f),undefined);
   }finally{Work.request=original;}
 });

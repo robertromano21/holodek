@@ -68,6 +68,8 @@ test('the existing helper isolates naming and rejects unstructured room prose be
   assert.equal(requests[0].parameters.name.type,String);assert.equal(requests[0].strictParameters,true);
   assert.equal(requests[0].parameters.name.maxLength,undefined,'No authored character limit is restored.');
   assert.match(prompts[0],/NAME AUTHORING ONLY/);assert.match(prompts[0],/No sentences/);
+  assert.match(prompts[0],/Generate a unique name and nothing else with no punctuation or description/);
+  assert.match(prompts[0],/once used by Mortacia or other individual deities/);
   assert.match(prompts[0],/1,0,1/);assert.doesNotMatch(prompts.join('\n'),/PARENT DESCRIPTION MUST NOT LEAK/);
 });
 
@@ -82,4 +84,38 @@ test('legacy prompt leakage is removed from room names and adjacent console entr
     'Room Name: Ruined Temple Entrance\nAdjacent Rooms: north: Ruined Temple Gate Chamber (locked), east: East Corridor');
   const localNaming=source.slice(source.indexOf('const localNaming ='),source.indexOf('// Direction map (unchanged)'));
   assert.match(localNaming,/StoryPrompts\.isLocalPlay/);
+});
+
+test('neighbor naming preserves the accepted titles and asks for a different name only where it conflicts',async()=>{
+  const db={'0,0,0':{name:'Ruined Temple Entrance'},'0,0,1':{name:'Known Loft'}};
+  const replies=[{ north:'Hall of Brass', east:'Known Loft', west:'Hall of Brass' },{ fix_0:'Ash Court', fix_1:'Undercroft' }];
+  const fields=[];
+  const agent={user(){},assistant:{generation:async options=>{
+    fields.push(Object.keys(options.parameters));
+    return {content:JSON.stringify(replies.shift())};
+  }}};
+  const result=await Work.adjacentNames(agent,{database:db,sourceKey:'0,0,0',directions:['north','east','west'],batch:true});
+  assert.deepEqual(result,{north:'Hall of Brass',east:'Ash Court',west:'Undercroft'});
+  assert.deepEqual(fields,[['north','east','west'],['fix_0','fix_1']]);
+});
+
+test('neighbor name repair lists accepted siblings and remembers previous collisions', async () => {
+  const database = {'0,0,0': {name: 'Ruined Temple Entrance'}};
+  const prompts = [], fields = [];
+  const replies = [
+    {southwest: 'Copper Well', east: 'Copper Ford', north: 'Copper Ford', southeast: 'Cinder Rest'},
+    {fix_0: 'Copper Well'},
+    {fix_0: 'Broken Bell Steps'}
+  ];
+  const agent = {user: (parts, ...values) => prompts.push(typeof parts === 'string' ? parts : String.raw({raw: parts}, ...values)),
+    assistant: {generation: async options => {
+      fields.push(Object.keys(options.parameters));
+      return {content: JSON.stringify(replies.shift())};
+    }}};
+  const result = await Work.adjacentNames(agent, {database, sourceKey: '0,0,0',
+    directions: ['southwest', 'east', 'north', 'southeast'], batch: true});
+  assert.deepEqual(result, {southwest: 'Copper Well', east: 'Copper Ford', southeast: 'Cinder Rest', north: 'Broken Bell Steps'});
+  assert.deepEqual(fields.slice(1), [['fix_0'], ['fix_0']]);
+  assert.match(prompts.find(text => text.includes('Reserved sibling titles')), /"southeast":"Cinder Rest"/);
+  assert.match(prompts.at(-1), /Rejected titles for this direction: \["Copper Ford","Copper Well"\]/);
 });

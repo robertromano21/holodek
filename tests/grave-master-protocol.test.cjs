@@ -89,6 +89,12 @@ test('both original bottom action/dialogue prompts remain complete and verbatim'
   assert.equal(actionPrompts.length, 2);
   for (const text of actionPrompts) {
     assert.equal(crypto.createHash('sha256').update(text).digest('hex'),
+      'a21e0323f9e5f97d28e4d9b4122cb29ee1aaaa0b025cad8df725fef24cc7f497');
+    // Only the two room references changed, to keep the prefix stable across rooms.
+    const originalAction = text
+      .replace('in the current room, and this prompt', 'in the $'+'{roomName}, and this prompt')
+      .replace('monsters in the current room), conversation history,', 'monsters in $'+'{roomName}), conversation history,');
+    assert.equal(crypto.createHash('sha256').update(originalAction).digest('hex'),
       'c70f72e97ae83f1fc123c6b1817b51db5f51c48c100c627c7217ee24d7a03827');
     assert.ok(text.endsWith('Improvise!\n'));
   }

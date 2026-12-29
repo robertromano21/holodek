@@ -65,7 +65,7 @@ test('qwen3.5-9b structured stream uses grammar-constrained json_schema with thi
   assert.equal(sent.response_format?.type, 'json_schema');
   assert.equal(sent.response_format.json_schema.strict, true);
   assert.deepEqual(sent.response_format.json_schema.schema.required, ['room']);
-  assert.deepEqual(sent.messages, [{ role: 'system', content: 'gm\n\nlater system note' }, { role: 'user', content: 'x' }], 'qwen merges later system notes into leading system message without adding schema prose');
+  assert.deepEqual(sent.messages, [{ role: 'system', content: 'gm' }, { role: 'user', content: 'x' }, { role: 'user', content: 'Backend context and instructions:\nlater system note' }], 'qwen keeps later system notes after the leading system message without adding schema prose');
   assert.deepEqual(JSON.parse(out), { room: 'Crypt' });
 });
 
@@ -91,7 +91,7 @@ test('qwen3.5-9b fix-only retry schema is sent as json_schema and plain JSON tex
   assert.deepEqual(JSON.parse(out), { fix_0: '4,4,4,8,8' });
 });
 
-test('holodek-1 keeps its json_schema path and other local models keep the tool-call path', async () => {
+test('holodek-1 and gpt-oss-20b use the native json_schema path', async () => {
   let sent;
   const s = svc(async body => { sent = body; return contentChunks(['{"room":"Crypt"}']); });
   await s.select('holodek-1', 0);
@@ -99,10 +99,12 @@ test('holodek-1 keeps its json_schema path and other local models keep the tool-
   assert.equal(sent.response_format?.type, 'json_schema');
   assert.ok(sent.messages.some(m => m.role === 'system' && /Reply with ONLY one JSON object/.test(m.content)), 'holodek-1 schema instruction kept');
   sent = undefined;
-  const s2 = svc(async body => { sent = body; return chunksOf(['{"room":', '"Crypt"}'], true); });
+  const s2 = svc(async body => { sent = body; return contentChunks(['{"room":', '"Crypt"}']); });
   await s2.select('gpt-oss-20b', 0);
   assert.deepEqual(JSON.parse(await collect(s2, { name: 'answer', parameters: { room: String } })), { room: 'Crypt' });
-  assert.ok(sent.tools?.length === 1 && !sent.response_format);
+  assert.equal(sent.response_format?.type, 'json_schema');
+  assert.equal(sent.tools, undefined);
+  assert.equal(sent.tool_choice, undefined);
 });
 test('qwen3.5-9b not in PC Ollama: selection is refused, no other model substituted', async () => {
   const s = Models.createModelService({ clientFor: () => null, localProbe: async () => Models.catalog.filter(r => r.id === 'gpt-oss-20b') });
@@ -179,7 +181,7 @@ test('qwen3.5-hybrid routes heavy structured components to 4B and ordinary/fast/
   assert.equal(heavySent.model, 'qwen3.5-4b');
   assert.equal(heavySent.response_format?.type, 'json_schema');
   assert.equal(heavySent.reasoning_effort, 'none');
-  assert.deepEqual(heavySent.messages, [{ role: 'system', content: 'sys1\n\nsys2' }, { role: 'user', content: 'draw' }]);
+  assert.deepEqual(heavySent.messages, [{ role: 'system', content: 'sys1' }, { role: 'user', content: 'draw' }, { role: 'user', content: 'Backend context and instructions:\nsys2' }]);
   assert.equal('component' in heavySent, false);
   // Untagged ordinary turn routes to 2B
   await collect(s, { name: 'answer', parameters: { ok: Boolean }, strictParameters: true }, [{ role: 'user', content: 'look around' }]);

@@ -62,7 +62,7 @@ function policy(website, modelId = require('./gameModels').snapshot().id) {
     location: (website?.view?.().remoteBuild ?? website?.remoteBuildEnabled?.()) ? 'website' : 'local',
     revision: 0
   };
-  return settings.location === 'website' && require('./gameModels').catalog.some(row => row.id === modelId && row.local === 'llama.cpp')
+  return settings.location === 'website' && require('./gameModels').prioritizesGameplay(modelId)
     ? { ...settings, location: 'local' } : settings;
 }
 module.exports = { create, service, policy, isLocalModel };

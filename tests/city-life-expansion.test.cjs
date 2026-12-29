@@ -186,17 +186,19 @@ test('CotG and science-fiction venue staffing fit real holodek-1 input and outpu
   }
 });
 
-test('names omitted from the compact local prompt still trigger an unused name without dropping the resident',async()=>{
+test('a name collision with a resident omitted from the compact context requests a model-authored replacement',async()=>{
   const Models=require('../retort/gameModels'),Generation=require('../retort/inhabitantGeneration'),{batchRows}=require('./fixtures/inhabitant-batch.cjs');
   const previous=Models.current().id;Models.restore('holodek-1');Setting.setActive(null);
   const rows=require('./fixtures/inhabitants.cjs')(8,[{slot:0,name:'Long Ago Citizen'}]);
   const names=['Long Ago Citizen',...Array.from({length:800},(_,i)=>'Earlier Citizen '+i)];
-  const $={user(){},assistant:{generation:async request=>({content:JSON.stringify({inhabitants:batchRows(rows,request)})})}};
+  const $={user(){},assistant:{generation:async request=>({content:JSON.stringify(request.parameters.fix_0
+    ? {fix_0:'Edris Mallow'} : {inhabitants:batchRows(rows,request)})})}};
   try{
     const result=await Generation.generateInhabitants($,{roomName:'A public hall',roomDescription:'A public hall with residents.',
       geoKey:'1,0,31',indoor:true,usedNames:names},{random:min=>min,level:()=>1,sex:()=> 'Female',xp:()=>0,equipment:async()=>null});
     const actors=Object.values(result.population.actors);
     assert.equal(actors.length,8);
+    assert.equal(actors[0].name,'Edris Mallow');
     assert.ok(actors.every(actor=>!names.includes(actor.name)));
   }finally{Models.restore(previous);}
 });

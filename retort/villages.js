@@ -102,8 +102,8 @@ Only supplied unused directions can become building entrances. Preserve all exis
   const result = await Contracts.request($, { component: 'village-plan', context: { geoKey: sourceKey }, maxTokens: 1800,
     localWork: { brief: `Choose a story-appropriate village, not a compulsory settlement. Saved source: ${JSON.stringify({ name: source.name, region: require('./holodekRoomWork').region(source.campaignSetting) })}. Allowed building sites: ${JSON.stringify(planned.sites)}. Author neutral residents' needs and varied pressures, not new actors or quest events. Buildings must use available directions and templates; preserve every existing route, lock and bound quest. For village:false return empty descriptive strings and no buildings.`,
       arrays: { buildings: { count: (_root, prior) => prior.village === false ? 0 : undefined, min: 0, max: planned.sites.length, batch: 1 } } },
-    parameters: { village: Boolean, name: { type: String, maxLength: 80 }, history: { type: String, maxLength: 400 },
-      sustenance: { type: String, maxLength: 240 }, pressure: { type: String, maxLength: 240 }, population: { type: String, maxLength: 400 },
+    parameters: { village: Boolean, name: { type: String }, history: { type: String },
+      sustenance: { type: String }, pressure: { type: String }, population: { type: String },
       buildings: Contracts.list({ direction: Contracts.choice(planned.sites.map(s => s.direction)), template: Contracts.choice(BUILDINGS),
         name: Contracts.text(80), purpose: Contracts.text(240) }) }, validate: raw => validate(raw, planned, database) });
   if (!result.value) throw Error(`Village planning failed: ${result.error?.message || 'invalid plan'}`);

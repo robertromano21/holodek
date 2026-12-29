@@ -148,6 +148,36 @@ test('opening introductions keep authored names and text beyond the former field
   assert.ok(Object.values(requests[0].parameters).every(p=>p.maxLength===undefined));
 });
 
+for (const model of ['qwen3.5-4b', 'qwen3.5-hybrid', 'dory2.0-4b', 'gpt-6-luna']) test(`${model} repairs an echoed opening premise without replacing the bound task`, async t => {
+  const s = fixture(t), Models = require('../retort/gameModels'), prior = Models.current().id;
+  Models.restore(model);
+  t.after(() => Models.restore(prior));
+  s.service.begin();
+  await tick();
+  const artifact = s.artifact(), objective = artifact.task.desc;
+  const premise = 'The player stands at the ruined temple and must find the hidden stairway.';
+  s.state.setCurrentQuest(premise);
+  s.state.setRoomNameDatabase(JSON.stringify(artifact.rooms));
+  const calls = [], prompts = [];
+  const $ = { user: text => prompts.push(text), run: work => work($), assistant: { generation: async request => {
+    calls.push(Object.keys(request.parameters));
+    return { content: JSON.stringify(calls.length === 1 ? {
+      title: 'An Old Promise', name: premise, hook: premise, resolution: 'The witness accepts the token.',
+      completion: 'The ivory token has been found.', acceptLabel: 'Look for the token', finishLabel: 'Close the record'
+    } : { fix_0: 'ivory witness tablet', fix_1: 'Bring back the ivory token from the entrance.' }) };
+  } } };
+  await Opening.authorIntroduction($, s.state, artifact.task);
+  assert.deepEqual(calls[1], ['fix_0', 'fix_1']);
+  assert.equal(calls.length, 2);
+  assert.match(prompts[0], /story title in title/);
+  const task = s.state.getCurrentTasks()[0];
+  assert.equal(task.desc, objective);
+  assert.deepEqual(task.hardRequirements, artifact.task.hardRequirements);
+  assert.equal(task.story.title, 'An Old Promise');
+  assert.equal(task.story.hook.name, 'ivory witness tablet');
+  assert.equal(task.story.stages.find(stage => stage.kind === 'read').text, 'Bring back the ivory token from the entrance.');
+});
+
 test('duplicate room-display receipts can restart the quest helper without rebuilding adjacent rooms',async t=>{
   const s=fixture(t),endpoints={},Module=require('node:module'),vm=require('node:vm');
   const file=require.resolve('../retort/roomPrefetchRoutes'),native=Module.createRequire(file);let queued=0;

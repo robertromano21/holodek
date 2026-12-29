@@ -13,7 +13,7 @@ test('authored quest names are not rejected for character or word counts',()=>{
   assert.ok(name.split(' ').length>5);assert.equal(Work.questName(name),name);
   assert.equal(Work.questName(name+' of the Fallen Kingdoms Beyond the Sea'),name+' of the Fallen Kingdoms Beyond the Sea');
   for(const value of ['', 'None','Unknown','Unassigned Boss','bad\nname'])assert.throws(()=>Work.questName(value),/name:/);
-  for(const value of ['', 'None','Unknown','bad\nparagraph'])assert.throws(()=>Work.questDescription(value),/description:/);
+  for(const value of ['', 'None','Unknown','bad\nparagraph','{"name":"The Hollow Webs"}'])assert.throws(()=>Work.questDescription(value),/description:/);
 });
 
 test('quest schemas remove text ceilings without changing enums, list bounds, patterns or the original schema',()=>{

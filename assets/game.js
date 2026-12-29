@@ -2310,6 +2310,9 @@ class MainScene extends Phaser.Scene {
         
         const artKey = window.RoomArtUi?.key(coordinates);
         const artRoom = roomNameDatabase.get(artKey);
+        const prose = artRoom?.descriptionProse;
+        const displayedDescription = typeof prose === 'string' && prose.replace(/\s+/g, ' ') === roomDescription
+            ? prose : roomDescription;
         const artName = artRoom?.name || roomName;
         const artDescription = window.RoomIllustration?.description(artRoom, roomDescription) || roomDescription;
         const imageHtml = `<div id="room-art-slot">${window.RoomArtUi?.markup({ coordinates, name: artName, description: artDescription }) || ''}</div>`;
@@ -2432,7 +2435,7 @@ Room: ${roomName}
 
 ${imageHtml} 
 
-Room Description: ${roomDescription}
+Room Description: ${escapedText(displayedDescription)}
 
 Coordinates: ${coordinates}
 

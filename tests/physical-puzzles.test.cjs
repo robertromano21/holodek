@@ -140,8 +140,8 @@ test('the retired ash/ember/bone design is rejected; seeded fallback varies its 
 test('one generated metadata response supplies both description and solution; malformed designs retry then fall back', async () => {
   let calls = 0; const prompts = [];
   const context = { roomName: 'Archive', seed: 'test', quest: 'Recover the existing artifact.' },expected=P.fallback(context.seed,context.roomName);
-  const agent = { user(parts, ...values) { prompts.push(String.raw({ raw: parts }, ...values)); }, assistant: { generation: async ({ maxTokens }) => {
-    assert.equal(maxTokens, 4200); calls++; return { content: JSON.stringify(expected) };
+  const agent = { user(parts, ...values) { prompts.push(String.raw({ raw: parts }, ...values)); }, assistant: { generation: async ({ outputTokenLimit }) => {
+    assert.equal(outputTokenLimit, 4200); calls++; return { content: JSON.stringify(expected) };
   } } };
   const result=await generateDesign(agent, context);
   assert.equal(result.kind, expected.kind);assert.deepEqual(result.controls,expected.controls);assert.equal(result.readables.length,4);assert.equal(calls, 1);
@@ -149,6 +149,31 @@ test('one generated metadata response supplies both description and solution; ma
   assert.ok((await generateDesign(agent, context)).id); assert.equal(calls, 5);
   assert.ok(prompts.some(s => /rejected|failed validation/.test(s)));
   assert.match(designPrompt(context), /retryable/); assert.match(P.HINT_POLICY, /Never volunteer the solution/);
+});
+test('Dory and the Qwen hybrid use the same isolated compact puzzle contract', async t => {
+  const Models = require('../retort/gameModels'), runtime = require('../retort/gameRetort');
+  const prior = Models.current().id, { run, retort } = runtime;
+  t.after(() => { Models.restore(prior); Object.assign(runtime, { run, retort }); });
+  const context = { roomName: 'Ruined Temple Entrance', description: 'A vault covers the temple.', seed: 'shared-puzzle', geoKey: '0,0,0' };
+  const response = P.fallback(context.seed, context.roomName);
+  const requests = [];
+  const parent = { user() { assert.fail('Compact puzzle briefs belong in a fresh conversation.'); } };
+  runtime.retort = callback => callback;
+  runtime.run = callback => callback({ system() {}, user() {}, assistant: { generation(options) {
+    requests.push(options);
+    return { content: JSON.stringify(response) };
+  } } });
+  for (const model of ['qwen3.5-hybrid', 'dory2.0-4b']) {
+    Models.restore(model);
+    const puzzle = await generateDesign(parent, context);
+    assert.equal(puzzle.kind, response.kind);
+    assert.equal(puzzle.moduleKit, response.moduleKit);
+  }
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[0], requests[1]);
+  assert.equal(requests[1].outputTokenLimit, 4200);
+  assert.equal(requests[1].stopAfterJSON, true);
+  assert.ok(!Object.hasOwn(requests[1].parameters, 'sculptures'));
 });
 test('mouse picking selects the actual reachable control, not sky, a remote apparatus or a prop behind a wall', () => {
   global.PhysicalPuzzles = P;

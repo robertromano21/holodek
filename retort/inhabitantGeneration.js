@@ -3,6 +3,7 @@ const Pantheon = require('../assets/pantheonCharacters');
 const SpellRules = require('./genreAbilities').rules;
 const GeneratedNames = require('./generatedNames');
 const Contracts = require('./generationContracts');
+const Repair = require('./generationRepair');
 const Lore = require('./underworldLore');
 const Policy = require('./generationPolicy');
 const Balance = require('./encounterBalance');
@@ -12,7 +13,8 @@ const Profiles = require('../assets/characterProfiles');
 const { RetortMessage } = require('retort-js/dist/message');
 const BATCH_SIZE = 4;
 const NAME_LENGTH = 70;
-const cleanName = value => typeof value === 'string' ? GeneratedNames.clean(value).slice(0, NAME_LENGTH).trimEnd() : '';
+const cleanName = value => typeof value === 'string' && !/[\r\n\[\]{}:"]/.test(value) && !/^(?:none|null|undefined|unknown|unnamed|n\/a)$/i.test(value.trim())
+  ? GeneratedNames.clean(value).slice(0, NAME_LENGTH).trimEnd() : '';
 function needsStartingResidents(room, geoKey, homebrew) {
   if (!homebrew || geoKey !== '0,0,0' || !room || room.cityFloorContext) return false;
   const population = room.inhabitants;
@@ -44,11 +46,13 @@ async function generateInhabitantsScoped($, { roomName, roomDescription, geoKey,
   const venue=starting?null:rooms[geoKey]?.cityRoom?.venue||campaignSetting?.city?.venue;
   const market = !starting && !encounter && require('./serviceRoles').market(rooms[geoKey], campaignSetting);
   const Models = require('./gameModels');
-  const qwen = Models.isQwen35Model(Models.snapshot().id);
+  const selectedModel = Models.snapshot().id;
+  const compact = Models.usesCompactLocalGeneration(selectedModel);
   const fineTuned = require('./graveMasterStoryPrompts').isHolodek1();
-  const local = fineTuned || qwen, batchSize = fineTuned ? 1 : BATCH_SIZE;
+  const local = fineTuned || compact, batchSize = fineTuned ? 1 : BATCH_SIZE;
   const cotg = !require('./settingLayer').current() && rooms['0,0,0']?.setting?.kind !== 'homebrew';
   const catalogBound = !!encounter && !(cotg && encounter.cotgAuthorship && !encounter.identity);
+  const originalIdentityOrder = cotg && !catalogBound && !campaignSetting?.planarRealm && Models.usesBoundedLocalGeneration(selectedModel);
   const floorProgram=rooms[geoKey]?.cityRoom?.floorProgram;
   const floorResidents=Number.isInteger(floorProgram?.residents)?Math.max(8,Math.min(24,floorProgram.namedResidents??floorProgram.residents)):8;
   const hostileTemple = !starting && require('./campaignSetting').hostileTemple(campaignSetting, roomName);
@@ -65,7 +69,8 @@ async function generateInhabitantsScoped($, { roomName, roomDescription, geoKey,
     allegiance: starting ? 'Friendly' : hostileTemple ? 'Hostile' : i < 3 ? 'Neutral' : i === 6 ? 'Friendly' : campaignSetting?.inhabited ?
       campaignSetting.faction?.allegiance === 'Hostile' || i === count - 1 ? 'Hostile' : 'Neutral' : i < 6 || i < 10 && i > 6 ? 'Hostile' : 'Neutral',
     encounterId: i === 0 && questSeed ? 'quest-contact' : i < 3 ? 'residents' : i < 6 ? 'guards' : i === 6 ? 'pilgrim' : i < 10 ? 'raiders' : i < 13 ? 'wayfarers' : 'keepers' }));
-  const accepted = [], totalCount = count, originalUsedNames = usedNames, introduceQuest = questSeed;
+  const roomNames = [...Object.keys(rooms[geoKey]?.inhabitants?.actors || {}), ...(rooms[geoKey]?.regionalSite?.actors || []).map(actor => actor.name)];
+  const accepted = [], totalCount = count, originalUsedNames = originalIdentityOrder ? roomNames : usedNames, introduceQuest = questSeed;
   const starterPlan=starting&&cotg?require('./cotgStarterRecruitment').plan(slots):null;
   if (market && !hostileTemple) Object.assign(slots[1], { serviceRole: 'shop', encounterId: 'market-vendor' });
   if(!encounter&&venue&&!hostileTemple){
@@ -99,10 +104,15 @@ async function generateInhabitantsScoped($, { roomName, roomDescription, geoKey,
   }
   require('./livingRegion').reserveSlots(slots,rooms,geoKey,{encounter,starting,questSeed,hostileTemple}); // living region (on by default; HOLODEK_LIVING_REGION=0 disables); fixed regional identities only
   const regionalNames = new Set(slots.flatMap(slot => slot.regionalIdentity ? [slot.regionalIdentity.name.toLowerCase()] : []));
+  const identities = new Map();
+  const reservedNames = new Set([...partyNames, ...originalUsedNames, ...regionalNames].map(name => String(name).toLowerCase()));
   const originalLore = $.messages?.find(message => message instanceof RetortMessage &&
     ['user', 'system'].includes(message.role) && message.content.startsWith('Instructions for the Grave Master:'));
   async function requestBatch(agent, batch, retryReason) {
-    const $ = agent, count = batch.length, slots = batch.map(slot=>({...slot,creativeSuggestions:Grounding.angles(`${geoKey}:${roomName}`,slot.slot).slice(0,fineTuned?1:2)}));
+    const $ = agent, count = batch.length, slots = batch.map(slot => ({
+      ...slot, creativeSuggestions: Grounding.angles(`${geoKey}:${roomName}`, slot.slot).slice(0, fineTuned ? 1 : 2),
+      ...(identities.has(slot.slot) ? { authoredIdentity: identities.get(slot.slot) } : {})
+    }));
     const usedNames = [...accepted.map(row => row.name), ...originalUsedNames];
     const promptUsedNames=local?[...accepted.slice(fineTuned?-4:-8).map(row=>row.name),...originalUsedNames.slice(fineTuned?-6:-12)]:usedNames;
     const promptAccepted=local?accepted.slice(fineTuned?-1:-3).map(row=>fineTuned?{name:row.name,race:row.race,job:row.job,slot:row.slot}:row):accepted;
@@ -125,7 +135,7 @@ async function generateInhabitantsScoped($, { roomName, roomDescription, geoKey,
       accepted.filter(requirement.qualifies).length - (civilianTotal - accepted.filter(row=>!row.engineEncounter).length - slots.filter(slot=>!slot.engineEncounter).length)) }));
     $.model = 'gpt-4.1-mini';
     $.temperature = 0.85;
-    if(cotg&&!encounter?.identity){
+    if(cotg&&!encounter?.identity&&!originalIdentityOrder){
       await $.user`${CotgAuthoring.foundation(roomName,{resident:true})}`;
       if(slots.some(slot=>slot.cotgAuthorship))await $.user`${CotgAuthoring.guidance(slots)}`;
     }
@@ -152,7 +162,8 @@ async function generateInhabitantsScoped($, { roomName, roomDescription, geoKey,
       recent: require('./inhabitantVariety').brief(rooms, geoKey, { includeCurrent: !!encounter }) }));
     else if (local) await $.user(require('./holodekPopulationPrompt').prompt({ roomName, roomDescription:placeReference, indoor, campaignSetting,
       slots, quest, questSeed, encounter, partyNames, usedNames:promptUsedNames, accepted:promptAccepted, starting, hostileTemple, homeSites,
-      recent: require('./inhabitantVariety').brief(rooms, geoKey, { includeCurrent: !!encounter }) }));
+      recent: require('./inhabitantVariety').brief(rooms, geoKey, { includeCurrent: !!encounter }), compactIdentity: compact,
+      authoredIdentities: originalIdentityOrder }));
     else {
     await $.user`Create the inhabitants of this ${indoor ? 'indoor dungeon complex' : 'outdoor biome'} in Children of the Grave.
 ${Lore.GUIDANCE}
@@ -176,7 +187,7 @@ Neutrals have work or business of their own, tolerate looting and stand aside du
 Invent occupations and ways of life from this particular place, each individual's nature, interests, relationships and history, not a fixed list of trades. Sacred architecture does not require maintenance workers; open country does not require resource disputes. Use the quest as context without inventing quest completion, new keys, rewards, exits or facts the speaker cannot know.
 ${questSeed ? 'Slot 0 is the single NEUTRAL or FRIENDLY quest contact near the arrival path. For this slot only, you may include "allegiance":"Friendly" if their role calls for an ally; otherwise they remain Neutral. Their first greeting introduces the EXISTING quest trouble and invites the player to ask about it. Explain a useful next lead supported by the given quest; do not invent prerequisites, rewards, keys, a new boss or completed tasks.' : 'No quest is being newly introduced here. Residents continue their own activities; do not stage an automatic quest-giver welcoming committee.'}
 Nearby hostiles confront intruders in their own distinct voices, with intimidating trash talk, contempt, territorial warning or another response that reveals why they care. A warning or taunt is dialogue, not an automatic attack or a combat outcome.
-Before dialogue, use concern to develop a specific subject on this individual's mind today; freely choose a desire, opinion, problem, pleasure, choice or tie. Each slot's creativeSuggestions are possibilities only; choose them, combine them or invent better ones. A sensation alone is scenery; show what the individual values or what choice or opinion it informs. Provide exactly three nonempty, distinct dialogue remarks: a first greeting or threat, an aspect of the speaker's own life here and another personal observation, opinion or emotion. Use the words the speaker needs; there is no word-count limit. A local remark should reveal the individual, not restate room prose. No combat stats, items, geometry, markdown or extra prose.`;
+Before dialogue, use concern to develop a specific subject on this individual's mind today; freely choose a desire, opinion, problem, pleasure, choice or tie. Each slot's creativeSuggestions are possibilities only; choose them, combine them or invent better ones. A sensation alone is scenery; show what the individual values or what choice or opinion it informs. Provide exactly three nonempty, distinct dialogue remarks, starting with a fully written first remark (never leave any dialogue entry empty or whitespace): a first greeting or threat, an aspect of the speaker's own life here and another personal observation, opinion or emotion. Use the words the speaker needs; there is no word-count limit. A local remark should reveal the individual, not restate room prose. No combat stats, items, geometry, markdown or extra prose.`;
     await $.user`Population contract: return exactly ${count} inhabitants with slot IDs ${slots.map(s => s.slot).join(', ')}, each used once, no extra residents or duplicate slots.${encounter ? ' Only skip:true may return an empty inhabitants array.' : ''}
 Each individual needs a UNIQUE short history and personality that suit their race, occupation and allegiance. Write as much relevant personal history as needed; there is no history word-count limit. Connect it to a personal relationship, choice, regret or achievement, not an identical death story for everyone. Native creatures need not have been human or mortal. These are character background memories, not completed campaign events, current inventory, puzzle answers or privileged knowledge about the party.`;
     const Variety = require('./inhabitantVariety');
@@ -184,7 +195,7 @@ Each individual needs a UNIQUE short history and personality that suit their rac
     }
     if(starterPlan&&!local)await $.user`${require('./cotgStarterRecruitment').guidance(slots)}`;
     if(encounter?.required)await $.user('ENGINE-SELECTED ENCOUNTER: author every requested slot with the supplied cohort allegiance. This encounter was already rolled by the engine; skip:true is not permitted. Do not reroll its disposition or replace it with peaceful workers.');
-    if(local)await $.user`${cotg?`Author new races and custom class titles from the CotG foundation and secondary-influence plans, without a fixed lineage or name palette. Preserve existing citizen identities and any explicit encounter enum. Author their own names, lives and voices; never rename a saved character.`:`Use each supplied slot.lineage as its exact race, when present. slot.nameSuggestion is optional for NEW random individuals. Vary first names, surnames and sound patterns. Author their own lives and voices. Preserve all fixed quest contacts, cultivated characters and saved names; never rename them.`}`;
+    if(local&&!originalIdentityOrder)await $.user`${cotg?`Author new races and custom class titles from the CotG foundation and secondary-influence plans, without a fixed lineage or name palette. Preserve existing citizen identities and any explicit encounter enum. Author their own names, lives and voices; never rename a saved character.`:`Use each supplied slot.lineage as its exact race, when present. slot.nameSuggestion is optional for NEW random individuals. Vary first names, surnames and sound patterns. Author their own lives and voices. Preserve all fixed quest contacts, cultivated characters and saved names; never rename them.`}`;
     else{
       if(require('./settingLayer').current())await $.user`${GeneratedNames.instructions}`;
       if(slots.some(s=>s.nameSuggestion))await $.user`OPTIONAL PROCEDURAL NAME SUGGESTIONS: ${JSON.stringify(slots.filter(s=>s.nameSuggestion).map(s=>({slot:s.slot,name:s.nameSuggestion})))}. You may use or improve these unused names for NEW random individuals. They do not replace fixed quest contacts, saved identities, species names or the cultivated campaign cast. Author each individual's own history, personality and voice; no prefab biography is implied.`;
@@ -197,13 +208,15 @@ Each individual needs a UNIQUE short history and personality that suit their rac
       strictAnswer: true,
       retryHint: 'For each resident, dialogue must be an array of exactly 3 separate, nonblank authored remarks: a greeting or threat, a local remark, and a personal remark. Do not return one combined entry, duplicate a remark, pad missing entries, or split one sentence to fake three remarks. There is no dialogue word-count limit.',
       maxTokens: encounter ? 4000 : 8000,
-      parameters: { ...(encounter && !encounter.required ? { skip: Boolean } : {}), inhabitants: { type: Contracts.list({ slot: { type: Number, minimum: slots[0].slot, maximum: slots.at(-1).slot, enum: slots.map(s => s.slot), multipleOf: 1 }, name: encounter?.identity ? Contracts.choice([encounter.identity.name]) : { type: String, nullable: true },
-        race: catalogBound ? Contracts.choice(encounter.races) : Contracts.nonblankText(undefined, 'A concise race or species name only. Put ancestry and personal details in history, not race.'), class: Contracts.nonblankText(80), combatRole: Contracts.choice(['Warrior', 'Spellcaster']),
+      parameters: { ...(encounter && !encounter.required ? { skip: Boolean } : {}), inhabitants: { type: Contracts.list({ slot: { type: Number, minimum: slots[0].slot, maximum: slots.at(-1).slot, enum: slots.map(s => s.slot), multipleOf: 1 }, ...(!originalIdentityOrder ? { name: encounter?.identity ? Contracts.choice([encounter.identity.name]) :
+        Contracts.text(NAME_LENGTH, fineTuned ? undefined : 'A personal name suited to the resident’s race and class. Separate name parts and epithets with spaces.'),
+        race: catalogBound ? Contracts.choice(encounter.races) : Contracts.nonblankText(undefined, 'A concise race or species name only. Put ancestry and personal details in history, not race.'), class: Contracts.nonblankText(80) } : {}),
+        combatRole: Contracts.choice(['Warrior', 'Spellcaster']),
         combatArchetype: Contracts.choice(SpellRules.archetypes), spellPreferences: [String],
         job: Contracts.nonblankText(70), activity: Contracts.nonblankText(140), personality: Contracts.nonblankText(220), voice: Contracts.nonblankText(140),
         concern:{...Contracts.nonblankText(undefined,'A specific personal concern before dialogue. No invented quest, present actor or completed action.'),optional:true},
         history: Contracts.nonblankText(), motivation: Contracts.nonblankText(), routine: Contracts.choice(['guard', 'patrol', 'work', 'forage', 'wander', 'rest']),
-        dialogue: { type: [Contracts.nonblankText()], minItems: 3, maxItems: 3 }, allegiance: Contracts.choice(encounter?.allegiance?[encounter.allegiance]:['Friendly', 'Neutral', 'Hostile']),
+        dialogue: { type: [Contracts.nonblankText(undefined, 'A complete spoken sentence in this inhabitant’s own voice. Never an empty string.')], minItems: 3, maxItems: 3, description: 'Exactly three separate, nonblank spoken remarks: first a greeting or threat, second a remark about life here, third a personal observation. Fill every entry.' }, allegiance: Contracts.choice(encounter?.allegiance?[encounter.allegiance]:['Friendly', 'Neutral', 'Hostile']),
         encounterId: Contracts.nonblankText(40), homeSite: Contracts.choice(homeSites) }), minItems: encounter && !encounter.required ? 0 : count, maxItems: count } },
       validate: parsed => {
         if (encounter && parsed.skip === true) {
@@ -216,9 +229,11 @@ Each individual needs a UNIQUE short history and personality that suit their rac
         const rows = parsed.inhabitants;
         if (!Array.isArray(rows) || rows.length !== count) throw Error(`Expected exactly ${count} inhabitants.`);
         const used = new Set([...partyNames, ...usedNames, '__proto__', 'constructor', 'prototype'].map(name => String(name).toLowerCase()));
-        const occupied = new Set([...used, ...regionalNames, ...rows.map(row => cleanName(row?.name).toLowerCase())]);
         const bySlot = new Map();
-        for (const row of rows) {
+        const nameIssues = [];
+        for (const [index, authored] of rows.entries()) {
+          const identity = identities.get(authored?.slot);
+          const row = identity ? { ...authored, name: identity.name, race: identity.race, class: identity.className } : authored;
           if(encounter?.identity&&(row.name!==encounter.identity.name||row.race!==encounter.identity.race))throw Error('Preserve the existing citizen name and race.');
           const slot = slots.find(slot => slot.slot === row?.slot);
           if (!slot || bySlot.has(row.slot)) throw Error('Unknown or duplicate inhabitant slot: ' + String(row?.slot));
@@ -239,33 +254,27 @@ Each individual needs a UNIQUE short history and personality that suit their rac
           const lineage=slot.lineage;
           if(lineage&&row.race!==lineage)throw Error(`Slot ${row.slot} race must match its saved world population sample: ${lineage}.`);
           const fixedName = encounter?.identity?.name || slot.regionalIdentity?.name;
-          let name = fixedName || cleanName(row.name);
+          const name = fixedName || cleanName(row.name);
           if (!name || used.has(name.toLowerCase()) || Pantheon.name(name) || (!fixedName && regionalNames.has(name.toLowerCase()))) {
             if (fixedName) throw Error(`Slot ${row.slot} conflicts with the established name ${fixedName}.`);
-            // Only replace the uncommitted name. Keep the model's character, role and history.
-            const base = GeneratedNames.generate({ seed: `${table?.seed || roomName}:${geoKey}:name-repair:${row.slot}`,
-              profile: nameProfiles.get(row.slot) || (encounter?.races?.length === 1 ? encounter.catalog?.[0]?.nameParts : null),
-              isReserved: name => !!Pantheon.name(name) });
-            name = base;
-            for (let number = 2; occupied.has(name.toLowerCase()); number++) {
-              const suffix = ` ${number}`;
-              name = base.slice(0, NAME_LENGTH - suffix.length).trimEnd() + suffix;
-            }
-            occupied.add(name.toLowerCase());
+            nameIssues.push(Repair.issue(`$.inhabitants[${index}].name`, 'an unused personal name', row.name,
+              `Author a new personal name for slot ${row.slot}${name ? ` instead of ${JSON.stringify(name)}` : ''}.`));
+          } else {
+            used.add(name.toLowerCase());
           }
-          used.add(name.toLowerCase());
           bySlot.set(row.slot, { ...row, name });
         }
+        if (nameIssues.length) throw Repair.invalid(nameIssues);
         const descriptors = [];
         for (const slot of slots) {
           const row = bySlot.get(slot.slot);
           const group = Balance.constraint(slot, [...accepted, ...descriptors]);
           if (group.allegiance && row.allegiance && row.allegiance !== group.allegiance) {
-            if (!qwen) throw Error(`Slot ${slot.slot} must preserve its routine cohort allegiance: ${group.allegiance}.`);
+            if (!compact) throw Error(`Slot ${slot.slot} must preserve its routine cohort allegiance: ${group.allegiance}.`);
             row.allegiance = group.allegiance;
           }
           if (slot.peaceful && row.allegiance === 'Hostile') {
-            if (!qwen) throw Error(`Slot ${slot.slot} is a peaceful resident, not an unrelated solo hostile.`);
+            if (!compact) throw Error(`Slot ${slot.slot} is a peaceful resident, not an unrelated solo hostile.`);
             row.allegiance = 'Neutral';
           }
           const fixed = starting || hostileTemple || !encounter && slot.slot < 3;
@@ -273,7 +282,8 @@ Each individual needs a UNIQUE short history and personality that suit their rac
             group.allegiance || (fixed ? slot.allegiance : row.allegiance || (slot.peaceful ? 'Neutral' : slot.allegiance));
           const concern=typeof row.concern==='string'&&!/\[\[|\]\]|^\s*(?:OUTPUT SCHEMA|SYSTEM PROMPT)/i.test(row.concern)?row.concern.trim():'';
           const motivation=concern&&!row.motivation.toLowerCase().includes(concern.toLowerCase())?`${concern} ${row.motivation}`:row.motivation;
-          descriptors.push({ ...row, ...slot, motivation, encounterId: slot.serviceRole ? slot.encounterId : group.encounterId ||
+          const className = starting && originalIdentityOrder ? SpellRules.monsterClass(row.class, row.combatRole === 'Warrior' ? 'Fighter' : row.combatArchetype) : row.class;
+          descriptors.push({ ...row, ...slot, className, motivation, encounterId: slot.serviceRole ? slot.encounterId : group.encounterId ||
             (slot.cohort ? `${slot.cohort}:${row.encounterId || slot.encounterId}` : row.encounterId || slot.encounterId),
             homeSite: group.homeSite || row.homeSite || 'commons', allegiance, state: allegiance, profile: { name: row.name,
             personality: row.personality, voice: row.voice, history: row.history, motivation, source: 'llm' } });
@@ -288,6 +298,10 @@ Each individual needs a UNIQUE short history and personality that suit their rac
   try {
     for (let offset = 0; offset < count; offset += batchSize) {
       const batch = slots.slice(offset, offset + batchSize);
+      if (originalIdentityOrder) for (const slot of batch)
+        identities.set(slot.slot, await CotgAuthoring.identity($, {
+          roomName, geoKey, slot, sex: rules.sex(), previous: [...identities.values()], reservedNames
+        }));
       for (let attempt = 1, retryReason = ''; attempt <= require('./generationPolicy').ATTEMPTS; attempt++) {
         const work = async agent => {
           if (agent !== $ && originalLore && !local) await agent.user(originalLore.content);
@@ -331,9 +345,10 @@ Each individual needs a UNIQUE short history and personality that suit their rac
     }
   }
   const characters = [], equipment = [];
+  const sexByName = new Map([...identities.values()].map(identity => [identity.name, identity.sex]));
   for (const descriptor of normalized) {
     const level = rules.level(descriptor), hp = Array.from({ length: level }, () => rules.random(1, SpellRules.nativeHp[descriptor.combatArchetype] + 1)).reduce((a,b) => a+b, 0);
-    const actor = { Name: descriptor.name, Sex: rules.sex(), Race: descriptor.race, Class: descriptor.className,
+    const actor = { Name: descriptor.name, Sex: sexByName.get(descriptor.name) || rules.sex(), Race: descriptor.race, Class: descriptor.className,
       Level: level, AC: 10 + Math.floor(level / 10), XP: rules.xp(level, descriptor.combatArchetype), HP: hp, MaxHP: hp, State: descriptor.allegiance,
       Equipped: { Weapon: null, Armor: null, Shield: null, Other: null },
       Attack: Math.floor(level / (descriptor.combatArchetype === 'Fighter' ? 2 : 4)),

@@ -79,9 +79,12 @@ async function semantic(query, rows) {
   return result && result.size ? result : null;
 }
 function queryFrom({ userInput = '', consoleText = '', task = null, focus = '' } = {}) {
-  const c = String(consoleText || '');
+  const unpack = require('./memoryUnpack').unpackMemoryText;
+  userInput = unpack(userInput); focus = unpack(focus);
+  const c = unpack(String(consoleText || ''));
   const room = (c.match(/^Room Name:[ \t]*(.*)$/m) || [])[1] || '';
   const desc = ((c.match(/^Room Description:[ \t]*(.*)$/m) || [])[1] || '').slice(0, 400);
+  if (task) task = { ...task, type: unpack(task.type), desc: unpack(task.desc) };
   const t = task ? `${task.type || ''} ${task.desc || ''}` : '';
   return [focus, userInput, room, desc, t].filter(Boolean).join('\n').slice(0, 1200);
 }

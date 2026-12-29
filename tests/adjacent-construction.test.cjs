@@ -5,7 +5,7 @@ const Build = require('../retort/roomBuildState'), Queue = require('../retort/ro
 const Adapter = require('../retort/websiteRoomBuild');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 async function until(fn) { for (let n = 0; n < 100 && !fn(); n++) await tick(); assert.ok(fn()); }
-function setup(t, pending = false, local = false) {
+function setup(t, pending = false, local = false, model = 'offline') {
   let db = { '0,0,0': { name: 'Entry Hall', visited: true, exits: {
     north: { targetCoordinates: '0,1,0' }, south: { targetCoordinates: '0,-1,0' }, southeast: { targetCoordinates: '1,-1,0' } } },
   '0,1,0': { name: 'Provisional alley', indoor: false, ...(pending ? { namePending: true } : {}) },
@@ -21,7 +21,7 @@ function setup(t, pending = false, local = false) {
     setRoomPopulation() {}, setRoomMusic() {},
     exportSaveState: () => ({ roomNameDatabaseString: JSON.stringify(db), lastCoords: { ...here }, roomDungeonDatabase: {} }) };
   const service = Queue.createService(state, { concurrency: 3, retryDelayMs: 0,
-    models: { current: () => ({ id: 'offline', revision: 1 }), catalog: [{ id: 'offline', local }] },
+    models: { current: () => ({ id: model, revision: 1 }), catalog: [{ id: model, local }] },
     website: { backgroundEnabled: () => true, view: () => ({ revision: 1 }) },
     spawn: (job, snapshot) => { const worker = new EventEmitter(); worker.terminate = () => {};
       workers.push(worker); spawned.push({ job, snapshot }); return worker; },
@@ -31,6 +31,33 @@ function setup(t, pending = false, local = false) {
   return { state, service, workers, spawned, logs, db: () => db, dungeons,
     move: c => { here = c; }, quest: value => { quest = value; }, newRun: () => { run = 'new'; } };
 }
+
+test('foreground dialogue yields one speculative local worker and resumes from its committed room checkpoint', async t => {
+  const s = setup(t, false, 'llama.cpp', 'dory2.0-4b');
+  s.service.queueNeighbors({ currentKey: '0,0,0', exits: ['north', 'south'] });
+  await until(() => s.workers.length === 1);
+  const { job } = s.spawned[0];
+  s.workers[0].emit('message', { type: 'checkpoint', artifact: artifact(job, 'population') });
+  const previous = s.db()[job.key].preparedBuild;
+  const release = s.service.prioritize(), another = s.service.prioritize();
+  assert.equal(s.service.status().find(row => row.key === job.key).phase, 'queued');
+  release(); await tick();
+  assert.equal(s.workers.length, 1);
+  assert.deepEqual(s.db()[job.key].preparedBuild, previous);
+  another(); await until(() => s.workers.length === 2);
+  assert.equal(s.spawned[1].job.id, previous.id);
+  assert.equal(s.spawned[1].job.resumeStage, 'population');
+  s.workers[0].emit('message', { type: 'failed', reason: 'Obsolete worker' });
+  assert.equal(s.service.status().find(row => row.key === job.key).phase, 'running');
+  const arrival = s.service.join(job.key);
+  const releaseDuringEntry = s.service.prioritize();
+  assert.equal(s.service.status().find(row => row.key === job.key).phase, 'running');
+  s.workers[1].emit('message', { type: 'checkpoint', artifact: artifact(job, 'complete') });
+  s.workers[1].emit('message', { type: 'done' });
+  await arrival;
+  releaseDuringEntry();
+  assert.equal(s.db()[job.key].preparedBuild.ready, true);
+});
 function artifact(job, stage = 'population') {
   const rooms = structuredClone(job.base), room = rooms[job.key];
   Object.assign(room, { populationComplete: true, description: 'An authored open court beneath a stone arcade.',

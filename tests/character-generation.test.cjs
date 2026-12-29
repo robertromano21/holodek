@@ -18,11 +18,12 @@ const rules = { level: () => 1, random: min => min, sex: () => 'Female', xp: () 
 const context = { geoKey: '0,0,0', roomName: 'Ruined Temple Entrance', roomDescription: 'A ruined temple vault.', indoor: true, partyNames: ['Mortacia'] };
 const authored = name => ({ name, personality: 'Patient and curious.', voice: 'Warm practical observations.',
   history: 'Restored a memorial bridge. Trained the local apprentices.', motivation: 'Finish rebuilding the bridge.' });
-function agent(reply) {
+function agent(reply, correctName) {
   const prompts = [], requests = [];
   return { prompts, requests, user: (parts, ...values) => prompts.push(templateContent(parts, ...values)),
     assistant: { generation: async options => {
       requests.push(options);
+      if (options.parameters?.fix_0 && correctName) return { content: JSON.stringify({ fix_0: correctName }) };
       const value = Array.isArray(reply?.inhabitants) && options.parameters?.inhabitants ? { ...reply, inhabitants: batchRows(reply.inhabitants, options) } : reply;
       return { content: typeof value === 'string' ? value : JSON.stringify(value) };
     } } };
@@ -96,25 +97,25 @@ test('malformed inhabitant JSON and API failures propagate rather than returning
   await assert.rejects(generateInhabitants(a, context, rules), /provider unavailable/);
 });
 
-for (const name of ['Artihus', 'Mortacia']) test(`the name ${name} is replaced before an authored resident enters the game`, async () => {
+for (const name of ['Artihus', 'Mortacia']) test(`the model corrects the reserved name ${name} before the resident enters the game`, async () => {
   const rows = inhabitants(2);
   rows[0].name = name;
-  const a = agent({ inhabitants: rows });
+  const a = agent({ inhabitants: rows }, 'Dorsa Kite');
   const result = await generateInhabitants(a, context, rules);
   const actors = Object.values(result.population.actors);
-  assert.equal(a.requests.length, 1);
+  assert.equal(a.requests.length, 2);
   assert.equal(actors.length, 2);
-  assert.notEqual(actors[0].name, name);
+  assert.equal(actors[0].name, 'Dorsa Kite');
   assert.equal(actors[0].history, rows[0].history);
 });
 
 test('duplicate resident names keep both authored characters and duplicate slots still fail', async () => {
   const rows = inhabitants(8); rows[1].name = rows[0].name;
-  const result = await generateInhabitants(agent({ inhabitants: rows }), { ...context, geoKey: '1,0,0' }, rules);
+  const result = await generateInhabitants(agent({ inhabitants: rows }, 'Saren Fisk'), { ...context, geoKey: '1,0,0' }, rules);
   const actors = Object.values(result.population.actors);
   assert.equal(actors.length, rows.length);
   assert.equal(actors[0].name, rows[0].name);
-  assert.notEqual(actors[1].name, rows[0].name);
+  assert.equal(actors[1].name, 'Saren Fisk');
   assert.equal(actors[1].history, rows[1].history);
   rows[1].name = 'Unique Resident'; rows[1].slot = 0;
   await assert.rejects(generateInhabitants(agent({ inhabitants: rows }), { ...context, geoKey: '1,0,0' }, rules), /duplicate inhabitant slot/);

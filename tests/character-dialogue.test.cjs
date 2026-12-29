@@ -248,7 +248,11 @@ for (const enteringRoom of [true, false]) test(`${enteringRoom ? 'entry' : 'ordi
 });
 
 test('the actual five-minute cache pipeline retrieves specific witnessed exchanges without another model call', async () => {
-  const f = personalFixture(), a = agent({ ...reply, spoken: [] }), captured = [];
+  const f = personalFixture(), a = agent({ ...reply, spoken: [], replies: [
+    { speaker: 'Companion', lines: ['a_ambition', 'Stay close to the lantern.'] }
+  ] }), captured = [];
+  f.state.getPersonalNarrative = () => '$.user `Ask about the mason\'s apprenticeship.`\n$.assistant `He learned from his sister.`';
+  f.state.getActiveTask = () => ({ type: 'find', desc: 'Find the missing mason.', status: 'active', hiddenSolution: 'secret' });
   const memory = { ...CampaignMemory, dialogueContext: (...args) => { const rows = CampaignMemory.dialogueContext(...args); captured.push(rows); return rows; } };
   const context = { Inhabitants: I, DialogueMemory: Memory, CampaignMemory: memory, describeCharacters, generateCharacterDialogue, sharedState: f.state,
     populationService: { get: () => f.p, save() {} }, sanitizeLiveWorldStateForPrompt: v => v,
@@ -257,6 +261,11 @@ test('the actual five-minute cache pipeline retrieves specific witnessed exchang
   const result = await context.runNpcAutonomyTick();
   assert.equal(result.refreshed, true); assert.equal(a.requests.length, 1); assert.equal(result.dialogue.length, 0);
   assert.match(a.prompts.join('\n'), /missing mason is my brother/);
+  assert.match(a.prompts.join('\n'), /He learned from his sister/);
+  assert.match(a.prompts.join('\n'), /INTERMITTENT DIALOGUE ONLY/);
+  assert.match(a.prompts.join('\n'), /Find the missing mason\./);
+  assert.doesNotMatch(a.prompts.join('\n'), /hiddenSolution/);
+  assert.deepEqual(f.p.companions.Companion.dialogue, ['Stay close to the lantern.']);
   assert.ok(captured[0].find(row => row.name === 'Near Mason').memories.some(row => row.id === 'mason-promise'));
   assert.deepEqual(captured[0].find(row => row.name === 'Distant Guard').memories, []);
 });

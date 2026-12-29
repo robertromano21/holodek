@@ -104,8 +104,8 @@ async function coverWith($, ctx) {
 Write an original in-world title (no real books, authors, games or people), the author ONLY if a writer is established in the supplied canon (otherwise "Anonymous" or "Unknown"), ${ctx.world?'writtenYear: a year and calendar belonging to this saved world, or "Unknown" if none is established. Do not import another setting\'s calendar or gods':'publishedSR: the year of writing in Surface Reckoning (integer 1..899, before the present year)'}, an authored backstory, and ${ctx.contents?.length?`exactly these existing chapter titles, in order: ${JSON.stringify(ctx.contents)}`:'a table of contents of 4..9 original chapter titles about relevant local life, history or discoveries'}. ${ctx.world?'World: '+JSON.stringify({name:ctx.world.name,genres:ctx.world.genres,realm:ctx.world.realm}):'This is Children of the Grave; its established underworld history can inform this book.'} Different books and new games have fresh titles, voices and subjects. Seed: ${JSON.stringify(ctx.seed)}.${avoid} Optionally up to 3 NEW background facts. Never promise new exits, quest rewards, usable spells, hidden keys or engine events.`);
   const r = await Contracts.request($, { component: 'book-cover', maxTokens: 900, parameters: { title: Contracts.text(90), author: Contracts.text(60),
     ...(ctx.world?{writtenYear:Contracts.text(80)}:{publishedSR:{type:Number,minimum:1,maximum:899}}),
-    backstory: Contracts.text(300), contents: {type:[{type:String,minLength:ctx.contents?.length?1:3,maxLength:70}],minItems:ctx.contents?.length||4,maxItems:ctx.contents?.length||9},
-    newFacts: {type:[{type:String,maxLength:300}],maxItems:3} }, validate: v => validateCover(v, ctx) });
+    backstory: Contracts.text(300), contents: {type:[{type:String,minLength:ctx.contents?.length?1:3}],minItems:ctx.contents?.length||4,maxItems:ctx.contents?.length||9},
+    newFacts: {type:[{type:String}],maxItems:3} }, validate: v => validateCover(v, ctx) });
   if (!r.value) throw Error('Book cover was not generated: ' + (r.error?.message || 'invalid'));
   return r.value;
 }
@@ -121,7 +121,7 @@ function validateCover(v, ctx) {
 }
 async function chapterWith($, ctx) {
   await $.user(`BOOK CHAPTER. Book: ${JSON.stringify({ title: ctx.record.title, author: ctx.record.author, published: ctx.record.published, contents: ctx.record.chapters.map(c => c.title) })}. Write a significant part of chapter ${ctx.chapter}: ${JSON.stringify(ctx.record.chapters[ctx.chapter - 1].title)} as several complete paragraphs in the book's voice, consistent with earlier chapters ${JSON.stringify(ctx.record.chapters.filter(c => c.text).map(c => c.text.slice(0, 200)))} and with this canon (may foreshadow, never contradict): ${JSON.stringify(ctx.facts)}. No real authors, books, games or people. Optionally up to 3 NEW facts this chapter establishes.`);
-  const r = await Contracts.request($, { component: 'book-chapter', maxTokens: 1600, parameters: { text: Contracts.text(CAP.chapterMax), newFacts: [{ type: String, maxLength: 300 }] },
+  const r = await Contracts.request($, { component: 'book-chapter', maxTokens: 1600, parameters: { text: Contracts.text(CAP.chapterMax), newFacts: [{ type: String }] },
     validate: v => { if (typeof v?.text !== 'string' || !v.text.trim()) throw Error('Chapter text must contain authored prose.'); return { text: v.text.trim(), newFacts: (v.newFacts || []).slice(0, 3) }; } });
   if (!r.value) throw Error('Book chapter was not generated: ' + (r.error?.message || 'invalid'));
   return r.value;
